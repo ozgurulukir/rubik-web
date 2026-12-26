@@ -30,6 +30,9 @@ Every change in this repository MUST preserve these invariants:
 - `rubik-web` consumes `rubik` strictly through its public Ruby API (`Rubik::Config`, `Rubik::Buffer::Manager`, `Rubik::Tools::Registry`, `Rubik::LLM::Router`, `Rubik::Orchestrator::Loop`, `Rubik::Runtime::Manager`, `Rubik::EventBus`).
 - Never shell out to `bin/rubik` or scrape TTY/ANSI output.
 - Never monkey-patch `rubik` internals; if an embedder contract is missing (e.g., cancellation, interactive approval callback, `on_step` event types), add a clean UI-agnostic contract in the `rubik` repo instead.
+- **Upstream API Gap Issue Workflow:** Whenever a missing or incomplete public API contract is discovered in `rubik`:
+  1. Open an enhancement issue in `ozgurulukir/rubik` proposing the clean, UI-agnostic public contract (describe it in general embedder / non-TTY terms — do **not** mention `rubik-web`).
+  2. Open a matching follow-up tracking issue in `ozgurulukir/rubik-web` linking to the upstream issue, noting what to wire up once the upstream contract ships.
 
 ### 3. Server & Concurrency Invariant (Puma + Rubik Fiber Scheduler)
 - **Thread-based server only (Puma 8).** Do NOT switch to Fiber-based servers (e.g., Falcon/`async`) that install a global `Fiber.set_scheduler` and collide with `Rubik::Concurrency::Boundary`.
