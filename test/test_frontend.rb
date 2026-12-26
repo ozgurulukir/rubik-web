@@ -50,6 +50,10 @@ class TestFrontend < Minitest::Test
     assert_includes body, 'id="diff-pane"'
     assert_includes body, 'id="composer-form"'
     assert_includes body, 'id="diff-viewer"'
+    assert_includes body, 'id="btn-theme-toggle"'
+    assert_includes body, 'aria-live="polite"'
+    assert_includes body, "Ctrl+Enter"
+    assert_includes body, "Esc"
 
     LOCAL_ASSETS.each do |asset_path|
       assert_includes body, asset_path, "Expected index HTML to reference #{asset_path}"

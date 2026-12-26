@@ -15,8 +15,16 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.4.0"
 
-  spec.files         = Dir["lib/**/*.rb", "public/**/*", "views/**/*", "bin/rubik-web",
-                           "README.md", "LICENSE", "CHANGELOG.md", "docs/**/*.md"]
+  spec.files = Dir[
+    "lib/**/*.rb",
+    "public/**/*",
+    "views/**/*",
+    "bin/rubik-web",
+    "README.md",
+    "LICENSE*",
+    "CHANGELOG.md",
+    "docs/**/*.md"
+  ].select { |f| File.file?(f) }
   spec.bindir        = "bin"
   spec.executables   = ["rubik-web"]
   spec.require_paths = ["lib"]

@@ -34,7 +34,8 @@
     btnRefreshHistory: document.getElementById("btn-refresh-history"),
     subagentCount: document.getElementById("subagent-count"),
     subagentList: document.getElementById("subagent-activity-list"),
-    btnRefreshSubagents: document.getElementById("btn-refresh-subagents")
+    btnRefreshSubagents: document.getElementById("btn-refresh-subagents"),
+    btnThemeToggle: document.getElementById("btn-theme-toggle")
   };
 
   const state = {
@@ -553,11 +554,68 @@
     }
   });
 
+  const THEME_STORAGE_KEY = "rubik-web-theme";
+
+  function readStoredTheme() {
+    try {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      return stored === "light" ? "light" : "dark";
+    } catch (_err) {
+      return "dark";
+    }
+  }
+
+  function applyTheme(theme) {
+    const normalized = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
+    if (els.btnThemeToggle) {
+      els.btnThemeToggle.textContent = normalized === "light" ? "Dark" : "Light";
+      els.btnThemeToggle.setAttribute("aria-pressed", String(normalized === "light"));
+    }
+  }
+
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    const next = current === "light" ? "dark" : "light";
+    applyTheme(next);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch (_err) {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+  }
+
   els.promptInput.addEventListener("keydown", (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+      ev.preventDefault();
       els.composerForm.requestSubmit();
     }
   });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    if (els.btnStop && !els.btnStop.classList.contains("hidden") && !els.btnStop.disabled) {
+      ev.preventDefault();
+      els.btnStop.click();
+      return;
+    }
+
+    let dismissed = false;
+    if (els.conflictBanner && !els.conflictBanner.classList.contains("hidden")) {
+      hideConflicts();
+      dismissed = true;
+    }
+    const errorNotices = els.timeline ? els.timeline.querySelectorAll(".notice-error") : [];
+    if (errorNotices.length > 0) {
+      errorNotices.forEach((el) => el.remove());
+      dismissed = true;
+    }
+    if (dismissed) ev.preventDefault();
+  });
+
+  if (els.btnThemeToggle) {
+    els.btnThemeToggle.addEventListener("click", () => toggleTheme());
+  }
 
   els.btnRefresh.addEventListener("click", () => refreshBuffer());
   if (els.btnStop) {
@@ -772,6 +830,7 @@
     els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
   }
 
+  applyTheme(readStoredTheme());
   connectEvents();
   refreshBuffer();
   refreshModels();

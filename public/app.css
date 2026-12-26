@@ -10,9 +10,40 @@
   --success: #2ea043;
   --warning: #d29922;
   --danger: #f85149;
+  --code-bg: #0b0f14;
+  --warning-text: #e3b341;
+  --danger-text: #ff7b72;
   --radius: 8px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-elevated: #eef1f5;
+  --border: #d0d7de;
+  --text: #1f2328;
+  --text-muted: #59636e;
+  --accent: #0969da;
+  --accent-strong: #0969da;
+  --success: #1a7f37;
+  --warning: #9a6700;
+  --danger: #cf222e;
+  --code-bg: #f0f3f6;
+  --warning-text: #7d4e00;
+  --danger-text: #cf222e;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 *, *::before, *::after {
@@ -83,6 +114,12 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .brand-name {
@@ -396,7 +433,7 @@ html, body {
 }
 
 .message-body pre {
-  background: #0b0f14;
+  background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 12px;
@@ -460,13 +497,13 @@ html, body {
 .notice-warning {
   background: rgba(210, 153, 34, 0.12);
   border-color: rgba(210, 153, 34, 0.4);
-  color: #e3b341;
+  color: var(--warning-text);
 }
 
 .notice-error {
   background: rgba(248, 81, 73, 0.12);
   border-color: rgba(248, 81, 73, 0.4);
-  color: #ff7b72;
+  color: var(--danger-text);
 }
 
 .approval-card {
@@ -606,7 +643,7 @@ html, body {
 .btn-danger {
   background: transparent;
   border-color: rgba(248, 81, 73, 0.5);
-  color: #ff7b72;
+  color: var(--danger-text);
 }
 
 .btn-ghost {
@@ -643,7 +680,7 @@ html, body {
 
 .conflict-title {
   font-weight: 700;
-  color: #e3b341;
+  color: var(--warning-text);
   margin-bottom: 4px;
 }
 

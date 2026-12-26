@@ -18,7 +18,10 @@
           <span class="brand-name">rubik-web</span>
           <span class="badge badge-muted">v<%= h(version) %></span>
         </div>
-        <span id="sse-status" class="status-pill status-connecting">Connecting</span>
+        <div class="header-controls">
+          <button type="button" id="btn-theme-toggle" class="btn btn-ghost btn-sm" aria-label="Toggle color theme" aria-pressed="false" title="Toggle dark/light theme">Light</button>
+          <span id="sse-status" class="status-pill status-connecting" aria-live="polite">Connecting</span>
+        </div>
       </header>
 
       <section class="sidebar-section">
@@ -43,7 +46,7 @@
       <section class="sidebar-section sidebar-history">
         <div class="section-header">
           <h2 class="section-title">Session History</h2>
-          <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">Refresh</button>
+          <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm" aria-label="Refresh session history">Refresh</button>
         </div>
         <ul id="session-history-list" class="file-list history-list">
           <li class="file-empty">No past sessions</li>
@@ -53,7 +56,7 @@
       <section class="sidebar-section sidebar-subagents">
         <div class="section-header">
           <h2 class="section-title">Subagent Activity <span id="subagent-count" class="badge badge-muted">0</span></h2>
-          <button type="button" id="btn-refresh-subagents" class="btn btn-ghost btn-sm">Refresh</button>
+          <button type="button" id="btn-refresh-subagents" class="btn btn-ghost btn-sm" aria-label="Refresh subagent activity">Refresh</button>
         </div>
         <ul id="subagent-activity-list" class="file-list subagent-list">
           <li class="file-empty">No subagent activity</li>
@@ -63,7 +66,7 @@
       <section class="sidebar-section sidebar-files">
         <div class="section-header">
           <h2 class="section-title">Staged Buffer <span id="dirty-count" class="badge badge-muted">0</span></h2>
-          <button type="button" id="btn-refresh-buffer" class="btn btn-ghost btn-sm">Refresh</button>
+          <button type="button" id="btn-refresh-buffer" class="btn btn-ghost btn-sm" aria-label="Refresh staged buffer">Refresh</button>
         </div>
         <ul id="dirty-files-list" class="file-list">
           <li class="file-empty">No staged changes</li>
@@ -74,7 +77,7 @@
     <main id="stream-pane" class="pane pane-stream" aria-label="Agent stream">
       <header class="pane-header">
         <h1 class="pane-title">Session Stream</h1>
-        <span id="turn-status" class="status-pill status-idle">Idle</span>
+        <span id="turn-status" class="status-pill status-idle" aria-live="polite">Idle</span>
       </header>
 
       <section id="timeline" class="timeline" aria-live="polite"></section>
@@ -83,10 +86,10 @@
         <label for="prompt-input" class="sr-only">Prompt</label>
         <textarea id="prompt-input" name="prompt" rows="3" placeholder="Ask Rubik to inspect, plan, or edit your workspace..."></textarea>
         <div class="composer-actions">
-          <span class="composer-hint">Ctrl+Enter to send</span>
+          <span class="composer-hint">Ctrl+Enter / Cmd+Enter to send · Esc to stop or dismiss</span>
           <div class="composer-buttons">
-            <button type="button" id="btn-stop" class="btn btn-danger hidden" disabled>Stop</button>
-            <button type="submit" id="btn-send" class="btn btn-primary">Send</button>
+            <button type="button" id="btn-stop" class="btn btn-danger hidden" aria-label="Stop active turn" disabled>Stop</button>
+            <button type="submit" id="btn-send" class="btn btn-primary" aria-label="Send prompt">Send</button>
           </div>
         </div>
       </form>
@@ -96,14 +99,14 @@
       <header class="pane-header">
         <h2 class="pane-title">Virtual Buffer Diff</h2>
         <div class="segmented-control" role="group" aria-label="Diff view mode">
-          <button type="button" id="btn-diff-unified" class="btn btn-sm active">Unified</button>
-          <button type="button" id="btn-diff-sbs" class="btn btn-sm">Side-by-Side</button>
+          <button type="button" id="btn-diff-unified" class="btn btn-sm active" aria-label="Unified diff view">Unified</button>
+          <button type="button" id="btn-diff-sbs" class="btn btn-sm" aria-label="Side-by-side diff view">Side-by-Side</button>
         </div>
       </header>
 
       <div class="diff-toolbar">
-        <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" disabled>Apply All</button>
-        <button type="button" id="btn-discard-all" class="btn btn-danger btn-sm" disabled>Discard</button>
+        <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Apply all staged changes" disabled>Apply All</button>
+        <button type="button" id="btn-discard-all" class="btn btn-danger btn-sm" aria-label="Discard all staged changes" disabled>Discard</button>
       </div>
 
       <div id="conflict-banner" class="conflict-banner hidden" role="alert">
