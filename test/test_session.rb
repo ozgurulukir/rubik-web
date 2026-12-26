@@ -1,0 +1,161 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+require "fileutils"
+require_relative "test_helper"
+require_relative "support/scripted_provider"
+
+class TestSession < Minitest::Test
+  def setup
+    @workspace_dir = Dir.mktmpdir("rubik-web-workspace-")
+    @snapshot_dir = Dir.mktmpdir("rubik-web-snapshots-")
+  end
+
+  def teardown
+    FileUtils.rm_rf(@workspace_dir) if @workspace_dir && Dir.exist?(@workspace_dir)
+    FileUtils.rm_rf(@snapshot_dir) if @snapshot_dir && Dir.exist?(@snapshot_dir)
+  end
+
+  def test_session_boots_with_snapshot_store_and_does_not_touch_ambient_globals
+    prev_shell = Rubik.current_shell
+    prev_runtime = Rubik.runtime_manager
+
+    provider = ScriptedProvider.new(["hello"])
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    assert_equal File.expand_path(@workspace_dir), session.root_dir
+    assert_instance_of Rubik::Buffer::Manager, session.buffer_manager
+    assert_instance_of Rubik::Buffer::SnapshotStore, session.buffer_manager.snapshot_store
+    assert_same session.snapshot_store, session.buffer_manager.snapshot_store
+    assert_instance_of Rubik::Context::Index, session.context_index
+    assert_instance_of Rubik::Tools::Registry, session.tool_registry
+    assert_instance_of Rubik::Runtime::Manager, session.runtime_manager
+    assert_same prev_shell, Rubik.current_shell
+    assert_same prev_runtime, Rubik.runtime_manager
+  ensure
+    session&.dispose!
+  end
+
+  def test_run_turn_streams_steps_and_preserves_history_across_turns
+    provider = ScriptedProvider.new(["First reply", "Second reply"])
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    steps = []
+    first = session.run_turn("Hello", on_step: ->(ev) { steps << ev })
+    second = session.run_turn("Follow up")
+
+    assert_kind_of Hash, first
+    assert_kind_of Hash, second
+    refute_empty steps
+    assert_equal 2, provider.calls.size
+
+    history = session.conversation_history
+    assert_equal 4, history.size
+    assert_equal "Hello", history[0][:content]
+    assert_equal "First reply", history[1][:content]
+    assert_equal "Follow up", history[2][:content]
+    assert_equal "Second reply", history[3][:content]
+
+    second_call_messages = provider.calls[1][:messages]
+    assert(second_call_messages.any? { |m| m[:role] == "assistant" && m[:content].to_s.include?("First reply") })
+  ensure
+    session&.dispose!
+  end
+
+  def test_concurrent_turn_raises_turn_in_progress_error
+    entered = Queue.new
+    release = Queue.new
+
+    slow_provider = ScriptedProvider.new(
+      [
+        lambda { |_messages, _opts|
+          entered << true
+          release.pop
+          "Slow done"
+        }
+      ]
+    )
+
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: slow_provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    worker = Thread.new { session.run_turn("First turn") }
+    entered.pop
+
+    assert_predicate session, :turn_active?
+    assert_raises(Rubik::Web::Session::TurnInProgressError) do
+      session.run_turn("Concurrent turn")
+    end
+
+    release << true
+    worker.join
+    refute_predicate session, :turn_active?
+  ensure
+    release << true if release.empty?
+    worker&.join(2)
+    session&.dispose!
+  end
+
+  def test_dispose_is_idempotent_and_cleans_up_resources
+    disposed_hooks = []
+    provider = ScriptedProvider.new(["ok"])
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+    session.context.on_dispose { disposed_hooks << :cleaned }
+
+    assert_nil session.dispose!
+    assert_predicate session, :disposed?
+    assert_predicate session.runtime_manager, :disposed?
+    assert_equal [:cleaned], disposed_hooks
+
+    assert_nil session.dispose!
+    assert_equal [:cleaned], disposed_hooks
+
+    assert_raises(Rubik::Web::Session::DisposedError) do
+      session.run_turn("After dispose")
+    end
+  end
+
+  def test_session_manager_lifecycle_and_dispose_all
+    provider = ScriptedProvider.new(["ok"])
+    manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    s1 = manager.default_session
+    assert_same s1, manager.default_session
+    assert_same s1, manager[s1.id]
+    assert_same s1, manager.fetch(s1.id)
+
+    s2 = manager.create(root_dir: @workspace_dir, id: "custom-2")
+    assert_equal 2, manager.size
+    assert_same s2, manager["custom-2"]
+
+    deleted = manager.delete("custom-2")
+    assert_same s2, deleted
+    assert_predicate s2, :disposed?
+    assert_nil manager["custom-2"]
+    assert_equal 1, manager.size
+
+    assert_equal 1, manager.dispose_all!
+    assert_predicate s1, :disposed?
+    assert_equal 0, manager.size
+    assert_equal 0, manager.dispose_all!
+  end
+end

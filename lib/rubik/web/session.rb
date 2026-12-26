@@ -1,0 +1,192 @@
+# frozen_string_literal: true
+
+require "securerandom"
+require "rubik"
+
+module Rubik
+  module Web
+    class Session
+      class TurnInProgressError < Rubik::Web::Error; end
+      class DisposedError < Rubik::Web::Error; end
+
+      # Explicit per-session Shell facade passed to Rubik::Orchestrator::Loop
+      # and Rubik::Tools::Registry.build_default. Never reads or mutates
+      # ambient globals (Rubik.current_shell / Rubik.runtime_manager).
+      ShellFacade = Struct.new(
+        :session_id,
+        :buffer_manager,
+        :config,
+        :runtime_manager,
+        :event_bus,
+        :context_index,
+        :lsp_manager,
+        :tool_registry,
+        keyword_init: true
+      )
+
+      attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
+                  :buffer_manager, :snapshot_store, :context_index, :tool_registry,
+                  :llm_router, :shell
+
+      def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
+                     model: nil, snapshot_dir: nil, event_bus: nil)
+        @id = (id || SecureRandom.hex(8)).to_s
+        @root_dir = File.expand_path(root_dir)
+        @model = model
+        @provider = provider
+        @turn_mutex = Mutex.new
+        @state_mutex = Mutex.new
+        @turn_active = false
+        @disposed = false
+        @conversation_history = []
+
+        @runtime_manager = Rubik::Runtime::Manager.new
+        @context = @runtime_manager.context.extend
+
+        @owns_event_bus = event_bus.nil?
+        @event_bus = event_bus || Rubik::EventBus.new
+        @context.on_dispose { @event_bus.stop } if @owns_event_bus
+
+        @config = config || Rubik::Config.new(root_dir: @root_dir)
+        @config.event_bus = @event_bus
+
+        @buffer_manager = Rubik::Buffer::Manager.new(
+          root_dir: @root_dir,
+          event_bus: @event_bus,
+          config: @config
+        )
+        @snapshot_store = Rubik::Buffer::SnapshotStore.new(
+          storage_dir: snapshot_dir || default_snapshot_dir
+        )
+        @buffer_manager.snapshot_store = @snapshot_store
+
+        @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
+        @shell = ShellFacade.new(
+          session_id: @id,
+          buffer_manager: @buffer_manager,
+          config: @config,
+          runtime_manager: @runtime_manager,
+          event_bus: @event_bus,
+          context_index: @context_index,
+          lsp_manager: nil,
+          tool_registry: nil
+        )
+
+        @tool_registry = Rubik::Tools::Registry.build_default(
+          buffer_manager: @buffer_manager,
+          shell: @shell,
+          runtime_manager: @runtime_manager,
+          config: @config,
+          root_dir: @root_dir,
+          context_index: @context_index
+        )
+        @shell.tool_registry = @tool_registry
+
+        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
+      end
+
+      def turn_active?
+        @state_mutex.synchronize { @turn_active }
+      end
+
+      def disposed?
+        @state_mutex.synchronize { @disposed }
+      end
+
+      def conversation_history
+        @state_mutex.synchronize { @conversation_history.map(&:dup) }
+      end
+
+      def with_buffer_lock(&)
+        @turn_mutex.synchronize(&)
+      end
+
+      def run_turn(prompt, on_step: nil, model: nil, plan_only: false)
+        acquire_turn_slot!
+
+        begin
+          @turn_mutex.synchronize do
+            active_provider, active_model = resolve_provider_and_model(prompt, model)
+            history_snapshot = conversation_history
+
+            loop_runner = Rubik::Orchestrator::Loop.new(
+              provider: active_provider,
+              tool_registry: @tool_registry,
+              model: active_model,
+              on_step: on_step,
+              shell: @shell
+            )
+
+            result = loop_runner.run(
+              prompt,
+              model: active_model,
+              plan_only: plan_only,
+              conversation_history: history_snapshot
+            )
+
+            record_turn_history!(prompt, result)
+            result
+          end
+        ensure
+          release_turn_slot!
+        end
+      end
+
+      def dispose!
+        already_disposed = @state_mutex.synchronize do
+          next true if @disposed
+
+          @disposed = true
+          false
+        end
+        return nil if already_disposed
+
+        @context.dispose
+        @runtime_manager.dispose!
+        nil
+      end
+
+      private
+
+      def default_snapshot_dir
+        File.join(Rubik::Platform.home_dir, ".rubik", "snapshots", "web-#{@id}")
+      end
+
+      def acquire_turn_slot!
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot run turn because session #{@id} is disposed." if @disposed
+          raise TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
+
+          @turn_active = true
+        end
+      end
+
+      def release_turn_slot!
+        @state_mutex.synchronize { @turn_active = false }
+      end
+
+      def resolve_provider_and_model(prompt, requested_model)
+        if @provider
+          [@provider, requested_model || @model]
+        else
+          routed = @llm_router.route(prompt: prompt)
+          [routed[:provider], requested_model || @model || routed[:model]]
+        end
+      end
+
+      def record_turn_history!(prompt, result)
+        assistant_text = extract_assistant_text(result)
+        @state_mutex.synchronize do
+          @conversation_history << { role: "user", content: prompt.to_s }
+          @conversation_history << { role: "assistant", content: assistant_text } unless assistant_text.empty?
+        end
+      end
+
+      def extract_assistant_text(result)
+        return result.to_s unless result.is_a?(Hash)
+
+        (result[:output] || result[:content] || result[:final_answer] || result[:text] || "").to_s
+      end
+    end
+  end
+end

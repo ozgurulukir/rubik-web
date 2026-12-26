@@ -2,11 +2,14 @@
 
 require "rubik"
 require_relative "web/version"
-require_relative "web/app"
-require_relative "web/server"
 
 module Rubik
   module Web
     class Error < Rubik::Error; end
   end
 end
+
+require_relative "web/session"
+require_relative "web/session_manager"
+require_relative "web/app"
+require_relative "web/server"
