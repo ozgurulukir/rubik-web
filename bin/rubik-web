@@ -7,7 +7,10 @@ require_relative "../lib/rubik/web"
 options = {
   host: "127.0.0.1",
   port: 4567,
-  root_dir: Dir.pwd
+  root: Dir.pwd,
+  allow_remote: false,
+  auth_token: nil,
+  open: false
 }
 
 OptionParser.new do |opts|
@@ -15,12 +18,28 @@ OptionParser.new do |opts|
 
   opts.on("--host HOST", "Bind address (default: 127.0.0.1)") { |v| options[:host] = v }
   opts.on("--port PORT", Integer, "Port number (default: 4567)") { |v| options[:port] = v }
-  opts.on("--root DIR", "Workspace root directory (default: current directory)") { |v| options[:root_dir] = File.expand_path(v) }
+  opts.on("--root DIR", "Workspace root directory (default: current directory)") { |v| options[:root] = File.expand_path(v) }
+  opts.on("--allow-remote", "Allow binding to non-loopback interfaces (requires --token)") { options[:allow_remote] = true }
+  opts.on("--token TOKEN", "Authentication token required when --allow-remote is set") { |v| options[:auth_token] = v }
+  opts.on("--open", "Open the web UI in the default browser") { options[:open] = true }
   opts.on("-v", "--version", "Show version") do
     puts "rubik-web #{Rubik::Web::VERSION}"
     exit 0
   end
 end.parse!
 
-puts "rubik-web #{Rubik::Web::VERSION} — workspace: #{options[:root_dir]} (http://#{options[:host]}:#{options[:port]})"
-puts "Server bootstrap not yet implemented — see docs/DESIGN.md and docs/REQUIREMENTS.md."
+begin
+  server = Rubik::Web::Server.new(
+    host: options[:host],
+    port: options[:port],
+    root: options[:root],
+    allow_remote: options[:allow_remote],
+    auth_token: options[:auth_token]
+  )
+rescue ArgumentError => e
+  warn "Error: #{e.message}"
+  exit 1
+end
+
+puts "rubik-web #{Rubik::Web::VERSION} — workspace: #{server.root} (#{server.url})"
+server.start

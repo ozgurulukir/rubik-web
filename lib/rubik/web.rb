@@ -2,6 +2,8 @@
 
 require "rubik"
 require_relative "web/version"
+require_relative "web/app"
+require_relative "web/server"
 
 module Rubik
   module Web
