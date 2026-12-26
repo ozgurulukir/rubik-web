@@ -1,0 +1,10 @@
+# frozen_string_literal: true
+
+require "rubik"
+require_relative "web/version"
+
+module Rubik
+  module Web
+    class Error < Rubik::Error; end
+  end
+end

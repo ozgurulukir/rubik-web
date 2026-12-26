@@ -1,0 +1,38 @@
+# Bundler & Gem builds
+/.bundle/
+/vendor/bundle/
+/pkg/
+/*.gem
+Gemfile.lock
+
+# Test, coverage & lint caches
+/coverage/
+/.rubocop-cache/
+/.rubocop_cache/
+/doc/
+/rdoc/
+/.yardoc/
+/_yardoc/
+
+# Runtime, logs & temporary files
+/tmp/
+/log/
+*.log
+*.pid
+*.pid.lock
+/.rubik/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+.ruby-lsp/
