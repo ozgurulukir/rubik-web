@@ -1,5 +1,7 @@
 # Design Document — rubik-web
 
+Back to [Documentation Index](index.md) | [README](../README.md)
+
 ## 1. Overview & Goals
 
 `rubik-web` is a standalone, publishable Ruby gem that provides a local, zero-build Web UI for the `rubik` AI coding agent runtime.
@@ -52,7 +54,7 @@ flowchart LR
     Loop -- "on_step(event)" --> Queue
     Queue -- "SSE frames" --> Roda
     Loop --> Buffer
-    Roda -- "GET /sessions/:id/diff\nPOST /sessions/:id/apply" --> Buffer
+    Roda -- "GET /sessions/:id/buffer\nPOST /sessions/:id/buffer/apply" --> Buffer
 ```
 
 ---
@@ -68,15 +70,15 @@ flowchart LR
 ### 4.2 `Rubik::Web::App < Roda`
 - Plugins: `:streaming`, `:json`, `:json_parser`, `:render`, `:public`, `:route_csrf`, `:error_handler`, `:halt`.
 - Middleware: `Rack::Protection::HostAuthorization` allowing `localhost`, `127.0.0.1`, `[::1]`.
-- Route groups:
-  - `GET /` — Main workspace UI shell (ERB).
+- Route groups (full reference in [docs/api.md](api.md)):
+  - `GET /`, `GET /health` — Main workspace UI shell (ERB) and health check.
+  - `GET /sessions`, `GET /sessions/:id/transcript`, `POST /sessions/:id/resume` — Session history listing, transcript viewing, and session resume.
   - `GET /sessions/:id/events` — Rack 3 SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
-  - `POST /sessions/:id/turns` — Enqueue a user prompt; starts a background turn worker if idle (returns `409 Conflict` if a turn is already active).
-  - `POST /sessions/:id/cancel` — Signals cancellation to the active turn worker.
-  - `GET /sessions/:id/buffer` — Lists dirty files and unified diffs (`buffer_manager.diff_all`).
-  - `POST /sessions/:id/buffer/apply` — Flushes staged edits to disk (`buffer_manager.apply!`), returning conflict details if any.
-  - `POST /sessions/:id/buffer/discard` — Discards staged edits for selected or all files.
-  - `POST /sessions/:id/approvals/:approval_id` — Resolves a pending interactive approval / user question.
+  - `POST /sessions/:id/turns`, `POST /sessions/:id/cancel` — Start or cancel an agent turn (`409 Conflict` on overlapping turns).
+  - `GET /sessions/:id/buffer`, `POST /sessions/:id/buffer/apply`, `POST /sessions/:id/buffer/discard` — Inspect, apply (with conflict detection), or discard staged edits.
+  - `GET /sessions/:id/approvals`, `POST /sessions/:id/approvals/:approval_id` — List and resolve pending interactive approval / `ask_user` prompts.
+  - `GET /sessions/:id/models`, `POST /sessions/:id/model` — List and switch configured models/roles.
+  - `GET /sessions/:id/subagents` — Live subagent activity snapshot.
 
 ### 4.3 `Rubik::Web::Session` & `SessionManager`
 - Each session binds to a workspace `root_dir` and owns:
@@ -118,10 +120,9 @@ All assets are pinned with version comments and loaded locally from `/vendor/...
 
 ---
 
-## 6. Upstream `rubik` API Enhancements (Incremental)
+## 6. Upstream `rubik` API Enhancements (Tracked)
 
-`rubik-web` can start immediately on `rubik >= 0.22`, and as needed we can upstream small, UI-agnostic improvements into `rubik`:
-1. Documented/frozen `on_step` event vocabulary in `docs/reference/api.md`.
-2. First-class cancellation token for `Orchestrator::Loop#run`.
-3. Pluggable interactive approval / `ask_user` callback so non-TTY hosts never block on stdin.
-4. Optional `Rubik::Host` convenience factory to reduce embedder wiring boilerplate.
+`rubik-web` runs on `rubik >= 0.22` without monkey-patching internals. Missing embedder contracts are tracked via the Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
+1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up `ozgurulukir/rubik-web#1`.
+2. UI-agnostic interactive approval / `ask_user` callback for non-TTY hosts — upstream `ozgurulukir/rubik#1253`, follow-up `ozgurulukir/rubik-web#2`.
+3. Documented/frozen `on_step` event vocabulary and optional `Rubik::Host` convenience factory for future embedder ergonomics.

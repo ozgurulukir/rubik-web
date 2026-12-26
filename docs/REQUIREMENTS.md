@@ -1,5 +1,7 @@
 # Project Requirements — rubik-web
 
+Back to [Documentation Index](index.md) | [README](../README.md)
+
 ## 1. Objective
 
 Deliver a lightweight, installable Ruby gem (`rubik-web`) that exposes a modern, local-first Web UI for the `rubik` coding agent without adding web/frontend dependencies to the core `rubik` repository and without requiring any JavaScript build toolchain.
@@ -80,10 +82,10 @@ Deliver a lightweight, installable Ruby gem (`rubik-web`) that exposes a modern,
 
 ## 5. MVP Acceptance Criteria
 
-- [ ] `bundle exec bin/rubik-web --root <dir>` starts cleanly on `127.0.0.1:4567` with zero external CDN requests.
-- [ ] Submitting a prompt streams assistant tokens and tool calls live over SSE.
-- [ ] File edits made by the agent appear in the `diff2html` panel without touching disk until the user clicks **Apply**.
-- [ ] Clicking **Apply** writes atomically to disk and clears the dirty list; **Discard** reverts staged edits.
-- [ ] Requests with a spoofed `Host` header are rejected (`403`).
-- [ ] `POST` requests without a valid CSRF token are rejected (`403`).
-- [ ] `bundle exec rake test` passes offline using a scripted provider double.
+- [x] `bundle exec bin/rubik-web --root <dir>` starts cleanly on `127.0.0.1:4567` with zero external CDN requests.
+- [x] Submitting a prompt streams assistant tokens and tool calls live over SSE.
+- [x] File edits made by the agent appear in the `diff2html` panel without touching disk until the user clicks **Apply**.
+- [x] Clicking **Apply** writes atomically to disk and clears the dirty list; **Discard** reverts staged edits.
+- [x] Requests with a spoofed `Host` header are rejected (`403`).
+- [x] `POST` requests without a valid CSRF token are rejected (`403`).
+- [x] `bundle exec rake test` passes offline using a scripted provider double.
