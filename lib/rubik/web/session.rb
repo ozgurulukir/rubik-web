@@ -13,11 +13,14 @@ module Rubik
       class TurnInProgressError < Rubik::Web::Error; end
       class DisposedError < Rubik::Web::Error; end
 
+      RecorderFacade = Struct.new(:session_id, keyword_init: true)
+
       # Explicit per-session Shell facade passed to Rubik::Orchestrator::Loop
       # and Rubik::Tools::Registry.build_default. Never reads or mutates
       # ambient globals (Rubik.current_shell / Rubik.runtime_manager).
       ShellFacade = Struct.new(
         :session_id,
+        :recorder,
         :buffer_manager,
         :config,
         :runtime_manager,
@@ -73,6 +76,7 @@ module Rubik
         @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
         @shell = ShellFacade.new(
           session_id: @id,
+          recorder: RecorderFacade.new(session_id: @id),
           buffer_manager: @buffer_manager,
           config: @config,
           runtime_manager: @runtime_manager,
@@ -81,6 +85,7 @@ module Rubik
           lsp_manager: nil,
           tool_registry: nil
         )
+        @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
 
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager,

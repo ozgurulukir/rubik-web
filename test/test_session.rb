@@ -40,6 +40,21 @@ class TestSession < Minitest::Test
     session&.dispose!
   end
 
+  def test_runtime_context_binds_session_shell_coeffect
+    provider = ScriptedProvider.new(["ok"])
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    shell = Rubik::Coeffects.get(session.runtime_manager.context, Rubik::Coeffects::SHELL)
+    assert_same session.shell, shell
+    assert_equal session.id, shell.recorder.session_id
+  ensure
+    session&.dispose!
+  end
+
   def test_run_turn_streams_steps_and_preserves_history_across_turns
     provider = ScriptedProvider.new(["First reply", "Second reply"])
     session = Rubik::Web::Session.new(
