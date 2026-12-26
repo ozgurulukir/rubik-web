@@ -27,7 +27,11 @@
     conflictList: document.getElementById("conflict-list"),
     btnForceApply: document.getElementById("btn-force-apply"),
     btnCancelConflict: document.getElementById("btn-cancel-conflict"),
-    diffViewer: document.getElementById("diff-viewer")
+    diffViewer: document.getElementById("diff-viewer"),
+    activeModel: document.getElementById("active-model"),
+    modelSelect: document.getElementById("model-select"),
+    historyList: document.getElementById("session-history-list"),
+    btnRefreshHistory: document.getElementById("btn-refresh-history")
   };
 
   const state = {
@@ -558,6 +562,131 @@
     renderDiff(state.lastDiff);
   });
 
+  async function refreshModels() {
+    if (!els.modelSelect) return;
+    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const models = Array.isArray(data.models) ? data.models : [];
+
+    els.modelSelect.innerHTML = "";
+    models.forEach((entry) => {
+      const opt = document.createElement("option");
+      opt.value = JSON.stringify({ role: entry.role, model: entry.name });
+      opt.textContent = entry.provider
+        ? `${entry.role}: ${entry.provider}/${entry.name}`
+        : `${entry.role}: ${entry.name}`;
+      if (entry.role === data.active_role && entry.name === data.active_model) {
+        opt.selected = true;
+      }
+      els.modelSelect.appendChild(opt);
+    });
+
+    if (els.activeModel && data.active_model) {
+      els.activeModel.textContent = data.active_model;
+    }
+  }
+
+  function renderTranscriptMessages(messages) {
+    els.timeline.innerHTML = "";
+    messages.forEach((msg) => {
+      if (msg.role === "user") {
+        appendUserMessage(msg.content || "");
+      } else if (msg.role === "assistant") {
+        const card = document.createElement("article");
+        card.className = "message message-assistant";
+        card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body"></div>`;
+        card.querySelector(".message-body").innerHTML = renderMarkdown(msg.content || "");
+        els.timeline.appendChild(card);
+      }
+    });
+    scrollTimeline();
+  }
+
+  async function viewTranscript(targetSessionId) {
+    const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
+    if (!res.ok) {
+      appendNotice(`Failed to load transcript for ${targetSessionId}`, "error");
+      return;
+    }
+    const data = await res.json();
+    renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
+    appendNotice(`Viewing transcript for session ${targetSessionId}`, "warning");
+  }
+
+  async function resumeSession(sourceSessionId) {
+    const res = await apiPost(`/sessions/${encodeURIComponent(sourceSessionId)}/resume`, {
+      target_session_id: sessionId
+    });
+    if (!res.ok) {
+      appendNotice(res.data.error || `Failed to resume session ${sourceSessionId}`, "error");
+      return;
+    }
+    renderTranscriptMessages(Array.isArray(res.data.messages) ? res.data.messages : []);
+    appendNotice(`Resumed session ${sourceSessionId} (${res.data.message_count} messages)`, "warning");
+  }
+
+  async function refreshHistory() {
+    if (!els.historyList) return;
+    const res = await fetch("/sessions");
+    if (!res.ok) return;
+    const data = await res.json();
+    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+
+    els.historyList.innerHTML = "";
+    if (sessions.length === 0) {
+      const li = document.createElement("li");
+      li.className = "file-empty";
+      li.textContent = "No past sessions";
+      els.historyList.appendChild(li);
+      return;
+    }
+
+    sessions.forEach((entry) => {
+      const li = document.createElement("li");
+      li.className = "history-item";
+      const label = entry.last_prompt || entry.id;
+      li.innerHTML = `
+        <button type="button" class="history-link" title="${escapeHtml(entry.id)}">
+          <span class="history-id">${escapeHtml(entry.id)}</span>
+          <span class="history-preview">${escapeHtml(label)}</span>
+        </button>
+        ${entry.active ? '<span class="badge badge-accent">active</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume">Resume</button>'}
+      `;
+      li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
+      const resumeBtn = li.querySelector(".history-resume");
+      if (resumeBtn) {
+        resumeBtn.addEventListener("click", () => resumeSession(entry.id));
+      }
+      els.historyList.appendChild(li);
+    });
+  }
+
+  if (els.modelSelect) {
+    els.modelSelect.addEventListener("change", async () => {
+      let payload = {};
+      try {
+        payload = JSON.parse(els.modelSelect.value);
+      } catch (_err) {
+        payload = { model: els.modelSelect.value };
+      }
+      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
+      if (!res.ok) {
+        appendNotice(res.data.error || "Failed to switch model", "error");
+        return;
+      }
+      if (els.activeModel && res.data.active_model) {
+        els.activeModel.textContent = res.data.active_model;
+      }
+    });
+  }
+
+  if (els.btnRefreshHistory) {
+    els.btnRefreshHistory.addEventListener("click", () => refreshHistory());
+  }
+
   connectEvents();
   refreshBuffer();
+  refreshModels();
+  refreshHistory();
 })();

@@ -5,6 +5,8 @@ require_relative "session"
 module Rubik
   module Web
     class SessionManager
+      attr_reader :default_root_dir
+
       def initialize(default_root_dir: Dir.pwd, **default_session_opts)
         @default_root_dir = File.expand_path(default_root_dir)
         @default_session_opts = default_session_opts

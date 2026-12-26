@@ -37,11 +37,12 @@ module Rubik
                   :llm_router, :shell, :broadcaster, :approval_broker
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
-                     model: nil, snapshot_dir: nil, event_bus: nil)
+                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil)
         @id = (id || SecureRandom.hex(8)).to_s
         validate_id!(@id)
         @root_dir = File.expand_path(root_dir)
         @model = model
+        @role = role || "default"
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
@@ -144,6 +145,46 @@ module Rubik
 
       def conversation_history
         @state_mutex.synchronize { @conversation_history.map(&:dup) }
+      end
+
+      def active_model
+        @state_mutex.synchronize { @model }
+      end
+
+      def active_role
+        @state_mutex.synchronize { @role }
+      end
+
+      def set_model!(model: nil, role: nil)
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot switch model because session #{@id} is disposed." if @disposed
+
+          @model = model.to_s unless model.nil?
+          @role = role.to_s unless role.nil?
+          { model: @model, role: @role }
+        end
+      end
+
+      def load_history!(messages)
+        raise ArgumentError, "History messages must be an Array." unless messages.is_a?(Array)
+
+        normalized = messages.filter_map do |msg|
+          next unless msg.is_a?(Hash)
+
+          role = (msg[:role] || msg["role"]).to_s
+          content = (msg[:content] || msg["content"]).to_s
+          next unless ["user", "assistant"].include?(role) && !content.strip.empty?
+
+          { role: role, content: content }
+        end
+
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot load history because session #{@id} is disposed." if @disposed
+          raise TurnInProgressError, "Cannot load history while a turn is active for session #{@id}." if @turn_active
+
+          @conversation_history = normalized
+          @conversation_history.size
+        end
       end
 
       def with_buffer_lock(&)
@@ -291,11 +332,12 @@ module Rubik
       end
 
       def resolve_provider_and_model(prompt, requested_model)
+        current_model, current_role = @state_mutex.synchronize { [@model, @role] }
         if @provider
-          [@provider, requested_model || @model]
+          [@provider, requested_model || current_model]
         else
-          routed = @llm_router.route(prompt: prompt)
-          [routed[:provider], requested_model || @model || routed[:model]]
+          routed = @llm_router.route(prompt: prompt, task_type: current_role)
+          [routed[:provider], requested_model || current_model || routed[:model]]
         end
       end
 

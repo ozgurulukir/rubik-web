@@ -28,10 +28,26 @@
           <span class="meta-label">Model</span>
           <span id="active-model" class="badge badge-accent"><%= h(active_model) %></span>
         </div>
+        <div class="meta-row meta-row-stack">
+          <label for="model-select" class="meta-label">Model / Role</label>
+          <select id="model-select" class="sidebar-select" aria-label="Model and role">
+            <option value=""><%= h(active_model) %></option>
+          </select>
+        </div>
         <div class="meta-row">
           <span class="meta-label">Session</span>
           <code class="mono-inline"><%= h(session_id) %></code>
         </div>
+      </section>
+
+      <section class="sidebar-section sidebar-history">
+        <div class="section-header">
+          <h2 class="section-title">Session History</h2>
+          <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">Refresh</button>
+        </div>
+        <ul id="session-history-list" class="file-list history-list">
+          <li class="file-empty">No past sessions</li>
+        </ul>
       </section>
 
       <section class="sidebar-section sidebar-files">
