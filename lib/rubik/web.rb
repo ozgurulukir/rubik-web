@@ -10,6 +10,7 @@ module Rubik
 end
 
 require_relative "web/broadcaster"
+require_relative "web/approval_broker"
 require_relative "web/session_events"
 require_relative "web/session"
 require_relative "web/buffer_service"

@@ -121,6 +121,34 @@ module Rubik
             end
           end
 
+          r.on "approvals" do
+            r.is do
+              r.get do
+                { session_id: session.id, approvals: session.approval_broker.pending }
+              end
+            end
+
+            r.on String do |approval_id|
+              r.post do
+                result = session.approval_broker.resolve(
+                  approval_id,
+                  decision: r.params["decision"],
+                  answer: r.params["answer"]
+                )
+                { session_id: session.id, approval: result }
+              rescue ArgumentError => e
+                response.status = 400
+                { error: e.message }
+              rescue ApprovalBroker::NotFoundError
+                response.status = 404
+                { error: "Approval not found" }
+              rescue ApprovalBroker::AlreadyResolvedError
+                response.status = 409
+                { error: "Approval already resolved" }
+              end
+            end
+          end
+
           r.on "events" do
             r.get do
               response["content-type"] = "text/event-stream; charset=utf-8"

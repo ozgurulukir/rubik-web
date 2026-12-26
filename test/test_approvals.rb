@@ -1,0 +1,203 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require_relative "support/scripted_provider"
+require "json"
+require "tmpdir"
+
+class TestApprovals < Minitest::Test
+  include Rack::Test::Methods
+
+  def setup
+    @tmpdir = Dir.mktmpdir("rubik-web-approvals-test")
+    @snapshot_dir = File.join(@tmpdir, ".snapshots")
+    @provider = ScriptedProvider.new(["ok"])
+    @session_manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @tmpdir,
+      provider: @provider,
+      model: "scripted-model",
+      snapshot_dir: @snapshot_dir
+    )
+    @session = @session_manager.create(id: "sess_approval")
+    @rack_app = Rubik::Web::App.build(
+      session_manager: @session_manager,
+      sse_keepalive_interval: 0.1
+    ).freeze.app
+  end
+
+  def teardown
+    @session_manager.dispose_all!
+    FileUtils.rm_rf(@tmpdir)
+  end
+
+  def app
+    @rack_app
+  end
+
+  def fetch_csrf_token
+    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
+    refute_nil match
+    match[1]
+  end
+
+  def post_approval(session_id, approval_id, payload, token:)
+    headers = {
+      "HTTP_HOST" => "127.0.0.1",
+      "CONTENT_TYPE" => "application/json"
+    }
+    headers["HTTP_X_CSRF_TOKEN"] = token if token
+
+    post "/sessions/#{session_id}/approvals/#{approval_id}", JSON.generate(payload), headers
+  end
+
+  def wait_for_pending_approval(session, timeout: 2.0)
+    deadline = Time.now + timeout
+    loop do
+      list = session.approval_broker.pending
+      return list.first unless list.empty?
+      raise "Timed out waiting for pending approval" if Time.now >= deadline
+
+      sleep 0.01
+    end
+  end
+
+  def test_approve_end_to_end_flow
+    token = fetch_csrf_token
+    queue = @session.broadcaster.subscribe
+
+    worker = Thread.new do
+      @session.request_approval(
+        kind: "shell_command",
+        title: "Run bundle exec rake test?",
+        details: { command: "bundle exec rake test" },
+        timeout: 5
+      )
+    end
+
+    pending = wait_for_pending_approval(@session)
+    assert_equal "shell_command", pending[:kind]
+    assert_equal "Run bundle exec rake test?", pending[:title]
+
+    get "/sessions/sess_approval/approvals", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    list_body = JSON.parse(last_response.body)
+    assert_equal 1, list_body["approvals"].size
+    assert_equal pending[:id], list_body["approvals"].first["id"]
+
+    post_approval("sess_approval", pending[:id], { decision: "approve" }, token: token)
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal "approve", body["approval"]["decision"]
+
+    result = worker.value
+    assert_equal "approve", result[:decision]
+    assert_equal pending[:id], result[:id]
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    assert_includes events.map { |ev| ev[:event] }, "approval_requested"
+    assert_includes events.map { |ev| ev[:event] }, "approval_resolved"
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_deny_and_answer_end_to_end_flows
+    token = fetch_csrf_token
+
+    deny_worker = Thread.new do
+      @session.request_approval(kind: "file_write", title: "Write config?", timeout: 5)
+    end
+    deny_pending = wait_for_pending_approval(@session)
+    post_approval("sess_approval", deny_pending[:id], { decision: "deny" }, token: token)
+    assert_equal 200, last_response.status
+    assert_equal "deny", deny_worker.value[:decision]
+
+    ask_worker = Thread.new do
+      @session.request_approval(
+        kind: "ask_user",
+        title: "Which database?",
+        options: ["SQLite", "Postgres"],
+        timeout: 5
+      )
+    end
+    ask_pending = wait_for_pending_approval(@session)
+    post_approval("sess_approval", ask_pending[:id], { decision: "answer", answer: "Postgres" }, token: token)
+    assert_equal 200, last_response.status
+
+    ask_result = ask_worker.value
+    assert_equal "answer", ask_result[:decision]
+    assert_equal "Postgres", ask_result[:answer]
+  end
+
+  def test_approval_timeout_raises_timeout_error
+    assert_raises(Rubik::Web::ApprovalBroker::TimeoutError) do
+      @session.request_approval(kind: "shell_command", title: "Will timeout", timeout: 0.05)
+    end
+    assert_empty @session.approval_broker.pending
+  end
+
+  def test_double_response_returns_409_conflict
+    token = fetch_csrf_token
+    worker = Thread.new do
+      @session.request_approval(kind: "shell_command", title: "Approve once", timeout: 5)
+    end
+    pending = wait_for_pending_approval(@session)
+
+    post_approval("sess_approval", pending[:id], { decision: "approve" }, token: token)
+    assert_equal 200, last_response.status
+    worker.join(2)
+
+    post_approval("sess_approval", pending[:id], { decision: "deny" }, token: token)
+    assert_equal 409, last_response.status
+  end
+
+  def test_invalid_decision_returns_400
+    token = fetch_csrf_token
+    worker = Thread.new do
+      @session.request_approval(kind: "shell_command", title: "Bad decision", timeout: 5)
+    rescue Rubik::Web::ApprovalBroker::CancelledError
+      nil
+    end
+    pending = wait_for_pending_approval(@session)
+
+    post_approval("sess_approval", pending[:id], { decision: "maybe" }, token: token)
+    assert_equal 400, last_response.status
+  ensure
+    @session.approval_broker.cancel_all!
+    worker&.join(1)
+  end
+
+  def test_unknown_approval_id_returns_404
+    token = fetch_csrf_token
+    post_approval("sess_approval", "nonexistent", { decision: "approve" }, token: token)
+    assert_equal 404, last_response.status
+  end
+
+  def test_unknown_session_id_returns_404
+    token = fetch_csrf_token
+    post_approval("unknown_session", "any_id", { decision: "approve" }, token: token)
+    assert_equal 404, last_response.status
+  end
+
+  def test_missing_csrf_returns_403
+    post_approval("sess_approval", "any_id", { decision: "approve" }, token: nil)
+    assert_equal 403, last_response.status
+  end
+
+  def test_session_dispose_cancels_pending_approval_cleanly
+    error = nil
+    worker = Thread.new do
+      @session.request_approval(kind: "ask_user", title: "Disposed while waiting", timeout: 10)
+    rescue Rubik::Web::ApprovalBroker::CancelledError => e
+      error = e
+    end
+
+    wait_for_pending_approval(@session)
+    @session.dispose!
+
+    assert worker.join(2), "Worker thread did not exit promptly after session.dispose!"
+    assert_instance_of Rubik::Web::ApprovalBroker::CancelledError, error
+  end
+end

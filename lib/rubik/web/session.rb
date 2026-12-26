@@ -34,7 +34,7 @@ module Rubik
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell, :broadcaster
+                  :llm_router, :shell, :broadcaster, :approval_broker
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, snapshot_dir: nil, event_bus: nil)
@@ -56,6 +56,11 @@ module Rubik
 
         @broadcaster = Broadcaster.new
         @context.on_dispose { @broadcaster.close }
+
+        @approval_broker = ApprovalBroker.new(
+          on_event: ->(event, data) { @broadcaster.publish(event: event, data: data.merge(session_id: @id)) }
+        )
+        @context.on_dispose { @approval_broker.cancel_all! }
 
         @owns_event_bus = event_bus.nil?
         @event_bus = event_bus || Rubik::EventBus.new
@@ -110,6 +115,12 @@ module Rubik
         @state_mutex.synchronize { @cancel_requested }
       end
 
+      def request_approval(kind:, title:, details: {}, options: nil, timeout: ApprovalBroker::DEFAULT_TIMEOUT)
+        raise DisposedError, "Cannot request approval because session #{@id} is disposed." if disposed?
+
+        @approval_broker.request(kind: kind, title: title, details: details, options: options, timeout: timeout)
+      end
+
       # rubocop:disable-next Naming/PredicateMethod
       def cancel_turn
         worker = nil
@@ -120,6 +131,7 @@ module Rubik
           worker = @worker_thread
           true
         end
+        @approval_broker.cancel_all!
         return false unless active
 
         worker.raise(TurnCancelledError, "Turn cancelled by user") if worker&.alive? && worker != Thread.current
@@ -218,6 +230,7 @@ module Rubik
         end
         return nil if already_disposed
 
+        @approval_broker.cancel_all!
         @broadcaster.close
         cancel_turn
         worker.join(1.0) if worker && worker != Thread.current

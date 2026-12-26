@@ -354,6 +354,54 @@ html, body {
   color: #ff7b72;
 }
 
+.approval-card {
+  border: 1px solid rgba(88, 166, 255, 0.45);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.approval-card.approval-resolved {
+  opacity: 0.78;
+  border-color: var(--border);
+}
+
+.approval-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.approval-options,
+.approval-actions,
+.approval-answer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.approval-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
 .composer {
   padding: 12px 14px;
   border-top: 1px solid var(--border);

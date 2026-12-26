@@ -36,7 +36,8 @@
     dirtyFiles: [],
     currentAssistantEl: null,
     currentAssistantText: "",
-    toolCards: new Map()
+    toolCards: new Map(),
+    approvalCards: new Map()
   };
 
   function escapeHtml(str) {
@@ -187,6 +188,130 @@
     }
 
     scrollTimeline();
+  }
+
+  function renderApprovalCard(data) {
+    const id = data.id;
+    if (!id) return;
+
+    let card = state.approvalCards.get(id);
+    if (card) return;
+
+    const kind = data.kind || "approval";
+    const isAskUser = kind === "ask_user";
+    const options = Array.isArray(data.options) ? data.options : [];
+    const details = data.details && Object.keys(data.details).length > 0 ? formatJson(data.details) : "";
+
+    card = document.createElement("article");
+    card.className = "approval-card";
+    card.dataset.approvalId = id;
+    card.innerHTML = `
+      <div class="approval-header">
+        <span class="badge badge-accent approval-kind"></span>
+        <span class="badge badge-muted approval-status">pending</span>
+      </div>
+      <div class="approval-title"></div>
+      <pre class="tool-pre approval-details hidden"></pre>
+      <div class="approval-options hidden"></div>
+      <div class="approval-answer-row hidden">
+        <input type="text" class="approval-input" placeholder="Type your answer..." />
+        <button type="button" class="btn btn-primary btn-sm approval-submit">Submit</button>
+      </div>
+      <div class="approval-actions"></div>
+    `;
+
+    card.querySelector(".approval-kind").textContent = kind;
+    card.querySelector(".approval-title").textContent = data.title || "Approval requested";
+
+    if (details) {
+      const detailsEl = card.querySelector(".approval-details");
+      detailsEl.textContent = details;
+      detailsEl.classList.remove("hidden");
+    }
+
+    const submitDecision = async (decision, answer) => {
+      card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+      const payload = answer !== undefined ? { decision, answer } : { decision };
+      const res = await apiPost(
+        `/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(id)}`,
+        payload
+      );
+      if (!res.ok) {
+        appendNotice(res.data.error || `Approval failed (${res.status})`, "error");
+        if (res.status !== 409) {
+          card.querySelectorAll("button, input").forEach((el) => { el.disabled = false; });
+        }
+      }
+    };
+
+    if (options.length > 0) {
+      const optionsEl = card.querySelector(".approval-options");
+      optionsEl.classList.remove("hidden");
+      options.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm";
+        btn.textContent = opt;
+        btn.addEventListener("click", () => submitDecision("answer", opt));
+        optionsEl.appendChild(btn);
+      });
+    }
+
+    const actionsEl = card.querySelector(".approval-actions");
+    if (isAskUser) {
+      const answerRow = card.querySelector(".approval-answer-row");
+      answerRow.classList.remove("hidden");
+      const inputEl = card.querySelector(".approval-input");
+      const submitBtn = card.querySelector(".approval-submit");
+      submitBtn.addEventListener("click", () => submitDecision("answer", inputEl.value));
+      inputEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          submitDecision("answer", inputEl.value);
+        }
+      });
+
+      const denyBtn = document.createElement("button");
+      denyBtn.type = "button";
+      denyBtn.className = "btn btn-danger btn-sm";
+      denyBtn.textContent = "Cancel";
+      denyBtn.addEventListener("click", () => submitDecision("deny"));
+      actionsEl.appendChild(denyBtn);
+    } else {
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "btn btn-success btn-sm";
+      approveBtn.textContent = "Approve";
+      approveBtn.addEventListener("click", () => submitDecision("approve"));
+
+      const denyBtn = document.createElement("button");
+      denyBtn.type = "button";
+      denyBtn.className = "btn btn-danger btn-sm";
+      denyBtn.textContent = "Deny";
+      denyBtn.addEventListener("click", () => submitDecision("deny"));
+
+      actionsEl.appendChild(approveBtn);
+      actionsEl.appendChild(denyBtn);
+    }
+
+    els.timeline.appendChild(card);
+    state.approvalCards.set(id, card);
+    scrollTimeline();
+  }
+
+  function resolveApprovalCard(data) {
+    const card = state.approvalCards.get(data.id);
+    if (!card) return;
+
+    card.classList.add("approval-resolved");
+    card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+
+    const statusBadge = card.querySelector(".approval-status");
+    const decision = data.decision || "resolved";
+    const label = data.answer ? `${decision}: ${data.answer}` : decision;
+    statusBadge.textContent = label;
+    const isPositive = decision === "approve" || decision === "answer";
+    statusBadge.className = `badge ${isPositive ? "status-connected" : "status-error"} approval-status`;
   }
 
   async function apiPost(path, body) {
@@ -370,6 +495,14 @@
 
     source.addEventListener("buffer_updated", () => {
       refreshBuffer();
+    });
+
+    source.addEventListener("approval_requested", (ev) => {
+      renderApprovalCard(parseData(ev));
+    });
+
+    source.addEventListener("approval_resolved", (ev) => {
+      resolveApprovalCard(parseData(ev));
     });
   }
 
