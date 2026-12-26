@@ -39,7 +39,7 @@ module Rubik
         ctx = TemplateContext.new(
           session_id: session.id,
           workspace_root: session.root_dir,
-          active_model: extract_model_name(session.config),
+          active_model: resolve_active_model(session),
           csrf_token: csrf_token,
           version: version
         )
@@ -47,6 +47,15 @@ module Rubik
       end
 
       private
+
+      def resolve_active_model(session)
+        if session.respond_to?(:active_model)
+          explicit = session.active_model.to_s.strip
+          return explicit unless explicit.empty?
+        end
+
+        extract_model_name(session.config)
+      end
 
       def extract_model_name(config)
         return "default" if config.nil?

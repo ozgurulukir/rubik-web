@@ -112,4 +112,20 @@ class TestFrontend < Minitest::Test
 
     assert_includes html, "anthropic/claude-sonnet-4"
   end
+
+  def test_view_renderer_prefers_session_active_model_when_present
+    fake_session = Struct.new(:id, :root_dir, :config, :active_model, keyword_init: true).new(
+      id: "sess_active_model",
+      root_dir: @tmpdir,
+      config: nil,
+      active_model: "openai/gpt-4.1"
+    )
+
+    html = Rubik::Web::ViewRenderer.new.render_index(
+      session: fake_session,
+      csrf_token: "csrf-123"
+    )
+
+    assert_includes html, "openai/gpt-4.1"
+  end
 end

@@ -222,4 +222,27 @@ class TestSseRoutes < Minitest::Test
     assert_includes joined, "event: turn_completed"
     assert_equal 0, @session.broadcaster.subscriber_count
   end
+
+  def test_get_events_emits_keepalive_and_cleans_up_on_disconnect
+    env = Rack::MockRequest.env_for(
+      "/sessions/sess_1/events",
+      "HTTP_HOST" => "127.0.0.1"
+    )
+    status, _headers, body = @rack_app.call(env)
+    assert_equal 200, status
+
+    frames = []
+    stream_thread = Thread.new do
+      body.each do |chunk|
+        frames << chunk
+        raise IOError, "client disconnected" if chunk.include?(": keepalive")
+      end
+    end
+
+    stream_thread.join(5)
+    joined = frames.join
+    assert_includes joined, ": connected\n\n"
+    assert_includes joined, ": keepalive\n\n"
+    assert_equal 0, @session.broadcaster.subscriber_count
+  end
 end
