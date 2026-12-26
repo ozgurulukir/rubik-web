@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="<%= h(csrf_token) %>">
+  <meta name="rubik-session-id" content="<%= h(session_id) %>">
+  <title>rubik-web</title>
+  <link rel="stylesheet" href="/vendor/github-dark.min.css">
+  <link rel="stylesheet" href="/vendor/diff2html.min.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app" class="workspace-grid" data-session-id="<%= h(session_id) %>">
+    <aside id="sidebar" class="pane pane-sidebar" aria-label="Workspace sidebar">
+      <header class="sidebar-header">
+        <div class="brand">
+          <span class="brand-name">rubik-web</span>
+          <span class="badge badge-muted">v<%= h(version) %></span>
+        </div>
+        <span id="sse-status" class="status-pill status-connecting">Connecting</span>
+      </header>
+
+      <section class="sidebar-section">
+        <h2 class="section-title">Workspace</h2>
+        <div id="workspace-root" class="mono-value" title="<%= h(workspace_root) %>"><%= h(workspace_root) %></div>
+        <div class="meta-row">
+          <span class="meta-label">Model</span>
+          <span id="active-model" class="badge badge-accent"><%= h(active_model) %></span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Session</span>
+          <code class="mono-inline"><%= h(session_id) %></code>
+        </div>
+      </section>
+
+      <section class="sidebar-section sidebar-files">
+        <div class="section-header">
+          <h2 class="section-title">Staged Buffer <span id="dirty-count" class="badge badge-muted">0</span></h2>
+          <button type="button" id="btn-refresh-buffer" class="btn btn-ghost btn-sm">Refresh</button>
+        </div>
+        <ul id="dirty-files-list" class="file-list">
+          <li class="file-empty">No staged changes</li>
+        </ul>
+      </section>
+    </aside>
+
+    <main id="stream-pane" class="pane pane-stream" aria-label="Agent stream">
+      <header class="pane-header">
+        <h1 class="pane-title">Session Stream</h1>
+        <span id="turn-status" class="status-pill status-idle">Idle</span>
+      </header>
+
+      <section id="timeline" class="timeline" aria-live="polite"></section>
+
+      <form id="composer-form" class="composer" autocomplete="off">
+        <label for="prompt-input" class="sr-only">Prompt</label>
+        <textarea id="prompt-input" name="prompt" rows="3" placeholder="Ask Rubik to inspect, plan, or edit your workspace..."></textarea>
+        <div class="composer-actions">
+          <span class="composer-hint">Ctrl+Enter to send</span>
+          <button type="submit" id="btn-send" class="btn btn-primary">Send</button>
+        </div>
+      </form>
+    </main>
+
+    <aside id="diff-pane" class="pane pane-diff" aria-label="Buffer diff viewer">
+      <header class="pane-header">
+        <h2 class="pane-title">Virtual Buffer Diff</h2>
+        <div class="segmented-control" role="group" aria-label="Diff view mode">
+          <button type="button" id="btn-diff-unified" class="btn btn-sm active">Unified</button>
+          <button type="button" id="btn-diff-sbs" class="btn btn-sm">Side-by-Side</button>
+        </div>
+      </header>
+
+      <div class="diff-toolbar">
+        <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" disabled>Apply All</button>
+        <button type="button" id="btn-discard-all" class="btn btn-danger btn-sm" disabled>Discard</button>
+      </div>
+
+      <div id="conflict-banner" class="conflict-banner hidden" role="alert">
+        <div class="conflict-title">Apply Conflict Detected</div>
+        <p class="conflict-text">One or more files changed on disk since staging:</p>
+        <ul id="conflict-list" class="conflict-list"></ul>
+        <div class="conflict-actions">
+          <button type="button" id="btn-force-apply" class="btn btn-warning btn-sm">Force Overwrite</button>
+          <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+        </div>
+      </div>
+
+      <div id="diff-viewer" class="diff-viewer">
+        <div class="diff-empty">Staged edits will appear here before touching disk.</div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="/vendor/datastar.js"></script>
+  <script src="/vendor/marked.min.js"></script>
+  <script src="/vendor/highlight.min.js"></script>
+  <script src="/vendor/diff2html.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -14,6 +14,7 @@ module Rubik
 
       opts[:session_manager] = nil
       opts[:sse_keepalive_interval] = DEFAULT_SSE_KEEPALIVE_INTERVAL
+      opts[:view_renderer] = ViewRenderer.new
 
       def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL)
         Class.new(self) do
@@ -24,6 +25,10 @@ module Rubik
 
       def self.session_manager
         opts[:session_manager] ||= SessionManager.new(default_root_dir: Dir.pwd)
+      end
+
+      def self.view_renderer
+        opts[:view_renderer] ||= ViewRenderer.new
       end
 
       use Rack::Protection::HostAuthorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS
@@ -53,21 +58,12 @@ module Rubik
         r.root do
           r.get do
             response["content-type"] = "text/html; charset=utf-8"
-            token = Rack::Utils.escape_html(csrf_token)
-            <<~HTML
-              <!DOCTYPE html>
-              <html lang="en">
-              <head>
-                <meta charset="utf-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1">
-                <meta name="csrf-token" content="#{token}">
-                <title>rubik-web</title>
-              </head>
-              <body>
-                <main id="app">rubik-web #{Rack::Utils.escape_html(VERSION)}</main>
-              </body>
-              </html>
-            HTML
+            session = self.class.session_manager.default_session
+            self.class.view_renderer.render_index(
+              session: session,
+              csrf_token: csrf_token,
+              version: VERSION
+            )
           end
 
           r.post do
