@@ -51,14 +51,30 @@ module Rubik
       def extract_model_name(config)
         return "default" if config.nil?
 
-        model = if config.respond_to?(:default_model)
-                  config.default_model
-                elsif config.respond_to?(:model)
-                  config.model
-                end
-
+        model = model_from_spec(config) || model_from_accessor(config)
         value = model.to_s.strip
         value.empty? ? "default" : value
+      end
+
+      def model_from_spec(config)
+        return nil unless config.respond_to?(:model_spec)
+
+        spec = config.model_spec(:default)
+        return nil unless spec.is_a?(Hash)
+
+        name = (spec["name"] || spec[:name]).to_s.strip
+        return nil if name.empty?
+
+        provider = (spec["provider"] || spec[:provider]).to_s.strip
+        provider.empty? ? name : "#{provider}/#{name}"
+      end
+
+      def model_from_accessor(config)
+        if config.respond_to?(:default_model)
+          config.default_model
+        elsif config.respond_to?(:model)
+          config.model
+        end
       end
     end
   end

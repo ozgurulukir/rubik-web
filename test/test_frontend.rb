@@ -88,4 +88,24 @@ class TestFrontend < Minitest::Test
     assert_includes html, "gemini-2.5-pro"
     refute_includes html, secret_value
   end
+
+  def test_view_renderer_formats_provider_and_name_from_model_spec_hash
+    fake_config = Class.new do
+      def model_spec(role)
+        { provider: "anthropic", name: "claude-sonnet-4" } if role == :default
+      end
+    end.new
+    fake_session = Struct.new(:id, :root_dir, :config, keyword_init: true).new(
+      id: "sess_model_spec",
+      root_dir: @tmpdir,
+      config: fake_config
+    )
+
+    html = Rubik::Web::ViewRenderer.new.render_index(
+      session: fake_session,
+      csrf_token: "csrf-123"
+    )
+
+    assert_includes html, "anthropic/claude-sonnet-4"
+  end
 end
