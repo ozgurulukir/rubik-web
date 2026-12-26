@@ -17,6 +17,7 @@
     composerForm: document.getElementById("composer-form"),
     promptInput: document.getElementById("prompt-input"),
     btnSend: document.getElementById("btn-send"),
+    btnStop: document.getElementById("btn-stop"),
     btnRefresh: document.getElementById("btn-refresh-buffer"),
     btnUnified: document.getElementById("btn-diff-unified"),
     btnSbs: document.getElementById("btn-diff-sbs"),
@@ -93,6 +94,10 @@
 
   function setTurnBusy(busy) {
     els.btnSend.disabled = busy;
+    if (els.btnStop) {
+      els.btnStop.disabled = !busy;
+      els.btnStop.classList.toggle("hidden", !busy);
+    }
     els.turnStatus.textContent = busy ? "Running" : "Idle";
     els.turnStatus.className = `status-pill ${busy ? "status-running" : "status-idle"}`;
   }
@@ -347,6 +352,14 @@
       refreshBuffer();
     });
 
+    source.addEventListener("turn_cancelled", () => {
+      state.currentAssistantEl = null;
+      state.currentAssistantText = "";
+      setTurnBusy(false);
+      appendNotice("Turn cancelled.", "warning");
+      refreshBuffer();
+    });
+
     source.addEventListener("turn_error", (ev) => {
       const data = parseData(ev);
       state.currentAssistantEl = null;
@@ -383,6 +396,16 @@
   });
 
   els.btnRefresh.addEventListener("click", () => refreshBuffer());
+  if (els.btnStop) {
+    els.btnStop.addEventListener("click", async () => {
+      els.btnStop.disabled = true;
+      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {});
+      if (!res.ok) {
+        els.btnStop.disabled = false;
+        appendNotice(res.data.error || `Cancel failed (${res.status})`, "error");
+      }
+    });
+  }
   els.btnApplyAll.addEventListener("click", () => applyBuffer(false));
   els.btnDiscardAll.addEventListener("click", () => discardBuffer());
   els.btnForceApply.addEventListener("click", () => applyBuffer(true));

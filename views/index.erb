@@ -58,7 +58,10 @@
         <textarea id="prompt-input" name="prompt" rows="3" placeholder="Ask Rubik to inspect, plan, or edit your workspace..."></textarea>
         <div class="composer-actions">
           <span class="composer-hint">Ctrl+Enter to send</span>
-          <button type="submit" id="btn-send" class="btn btn-primary">Send</button>
+          <div class="composer-buttons">
+            <button type="button" id="btn-stop" class="btn btn-danger hidden" disabled>Stop</button>
+            <button type="submit" id="btn-send" class="btn btn-primary">Send</button>
+          </div>
         </div>
       </form>
     </main>

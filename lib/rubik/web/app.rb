@@ -114,6 +114,13 @@ module Rubik
             end
           end
 
+          r.on "cancel" do
+            r.post do
+              cancelled = session.cancel_turn
+              { session_id: session.id, cancelled: cancelled }
+            end
+          end
+
           r.on "events" do
             r.get do
               response["content-type"] = "text/event-stream; charset=utf-8"

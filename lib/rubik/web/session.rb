@@ -12,6 +12,7 @@ module Rubik
 
       class TurnInProgressError < Rubik::Web::Error; end
       class DisposedError < Rubik::Web::Error; end
+      class TurnCancelledError < Rubik::Web::Error; end
 
       RecorderFacade = Struct.new(:session_id, keyword_init: true)
 
@@ -45,6 +46,7 @@ module Rubik
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
         @turn_active = false
+        @cancel_requested = false
         @worker_thread = nil
         @disposed = false
         @conversation_history = []
@@ -104,6 +106,26 @@ module Rubik
         @state_mutex.synchronize { @turn_active }
       end
 
+      def cancel_requested?
+        @state_mutex.synchronize { @cancel_requested }
+      end
+
+      # rubocop:disable-next Naming/PredicateMethod
+      def cancel_turn
+        worker = nil
+        active = @state_mutex.synchronize do
+          next false unless @turn_active
+
+          @cancel_requested = true
+          worker = @worker_thread
+          true
+        end
+        return false unless active
+
+        worker.raise(TurnCancelledError, "Turn cancelled by user") if worker&.alive? && worker != Thread.current
+        true
+      end
+
       def disposed?
         @state_mutex.synchronize { @disposed }
       end
@@ -130,6 +152,8 @@ module Rubik
         acquire_turn_slot!
 
         thread = Thread.new do
+          raise TurnCancelledError if cancel_requested?
+
           @broadcaster.publish(
             event: "turn_started",
             data: { session_id: @id, prompt: prompt.to_s, plan_only: plan_only }
@@ -137,28 +161,49 @@ module Rubik
 
           result = execute_turn(
             prompt,
-            on_step: ->(ev) { @broadcaster.publish(normalize_step_event(ev)) },
+            on_step: lambda { |ev|
+              raise TurnCancelledError if cancel_requested?
+
+              @broadcaster.publish(normalize_step_event(ev))
+            },
             model: model,
             plan_only: plan_only
           )
+
+          raise TurnCancelledError if cancel_requested?
 
           @broadcaster.publish(
             event: "turn_completed",
             data: { session_id: @id, output: extract_assistant_text(result) }
           )
-        rescue => e
+        rescue TurnCancelledError
           @broadcaster.publish(
-            event: "turn_error",
-            data: { session_id: @id, error: e.class.name, message: sanitize_error_message(e) }
+            event: "turn_cancelled",
+            data: { session_id: @id }
           )
+        rescue => e
+          if cancel_requested?
+            @broadcaster.publish(
+              event: "turn_cancelled",
+              data: { session_id: @id }
+            )
+          else
+            @broadcaster.publish(
+              event: "turn_error",
+              data: { session_id: @id, error: e.class.name, message: sanitize_error_message(e) }
+            )
+          end
         ensure
-          @state_mutex.synchronize do
-            @worker_thread = nil
-            @turn_active = false
+          Thread.handle_interrupt(TurnCancelledError => :never) do
+            @state_mutex.synchronize do
+              @worker_thread = nil
+              @turn_active = false
+              @cancel_requested = false
+            end
           end
         end
 
-        @state_mutex.synchronize { @worker_thread = thread }
+        @state_mutex.synchronize { @worker_thread = thread if @turn_active }
         thread
       end
 
@@ -174,6 +219,7 @@ module Rubik
         return nil if already_disposed
 
         @broadcaster.close
+        cancel_turn
         worker.join(1.0) if worker && worker != Thread.current
         @context.dispose
         @runtime_manager.dispose!
@@ -223,6 +269,7 @@ module Rubik
           raise TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
 
           @turn_active = true
+          @cancel_requested = false
         end
       end
 

@@ -387,6 +387,12 @@ html, body {
   justify-content: space-between;
 }
 
+.composer-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .composer-hint {
   font-size: 12px;
   color: var(--text-muted);
