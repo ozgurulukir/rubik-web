@@ -83,6 +83,14 @@ html, body {
   overflow: hidden;
 }
 
+.workspace-grid.diff-collapsed {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+.workspace-grid.diff-collapsed .pane-diff {
+  display: none;
+}
+
 .pane {
   display: flex;
   flex-direction: column;

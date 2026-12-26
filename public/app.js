@@ -19,6 +19,7 @@
     btnSend: document.getElementById("btn-send"),
     btnStop: document.getElementById("btn-stop"),
     btnRefresh: document.getElementById("btn-refresh-buffer"),
+    btnToggleDiff: document.getElementById("btn-toggle-diff"),
     btnUnified: document.getElementById("btn-diff-unified"),
     btnSbs: document.getElementById("btn-diff-sbs"),
     btnApplyAll: document.getElementById("btn-apply-all"),
@@ -372,12 +373,22 @@
     }
   }
 
+  function setDiffPaneOpen(open) {
+    appEl.classList.toggle("diff-collapsed", !open);
+    if (els.btnToggleDiff) {
+      els.btnToggleDiff.setAttribute("aria-expanded", String(Boolean(open)));
+    }
+  }
+
   function renderDirtyFiles(files) {
     state.dirtyFiles = Array.isArray(files) ? files : [];
     els.dirtyCount.textContent = String(state.dirtyFiles.length);
     const hasDirty = state.dirtyFiles.length > 0;
     els.btnApplyAll.disabled = !hasDirty;
     els.btnDiscardAll.disabled = !hasDirty;
+    if (els.btnToggleDiff) {
+      els.btnToggleDiff.textContent = hasDirty ? `Buffer (${state.dirtyFiles.length})` : "Buffer";
+    }
 
     els.dirtyList.innerHTML = "";
     if (!hasDirty) {
@@ -397,7 +408,10 @@
       btn.title = relPath;
       btn.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
       btn.querySelector(".file-name").textContent = relPath;
-      btn.addEventListener("click", () => scrollToDiffFile(relPath));
+      btn.addEventListener("click", () => {
+        setDiffPaneOpen(true);
+        scrollToDiffFile(relPath);
+      });
       li.appendChild(btn);
       els.dirtyList.appendChild(li);
     });
@@ -674,6 +688,11 @@
   }
 
   els.btnRefresh.addEventListener("click", () => refreshBuffer());
+  if (els.btnToggleDiff) {
+    els.btnToggleDiff.addEventListener("click", () => {
+      setDiffPaneOpen(appEl.classList.contains("diff-collapsed"));
+    });
+  }
   if (els.btnStop) {
     els.btnStop.addEventListener("click", async () => {
       els.btnStop.disabled = true;
