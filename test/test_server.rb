@@ -71,4 +71,31 @@ class TestServer < Minitest::Test
     assert_equal 200, session.last_response.status
     assert_equal "ok", session.last_response.body
   end
+
+  def test_start_and_stop_boot_puma_server
+    inner_app = ->(_env) { [200, { "content-type" => "text/plain" }, ["ok"]] }
+    shutdown_called = false
+    server = Rubik::Web::Server.new(
+      app: inner_app,
+      host: "127.0.0.1",
+      port: 0,
+      on_shutdown: -> { shutdown_called = true }
+    )
+
+    thread = Thread.new { server.start }
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3.0
+    sleep 0.01 until server.instance_variable_get(:@puma_server) ||
+                     Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+    refute_nil server.instance_variable_get(:@puma_server), "expected Puma server to boot"
+    server.stop
+    assert thread.join(3), "expected Puma server thread to stop cleanly"
+    assert shutdown_called
+  ensure
+    server&.stop
+    if thread&.alive?
+      thread.kill
+      thread.join(1)
+    end
+  end
 end

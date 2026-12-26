@@ -75,7 +75,7 @@ module Rubik
         @puma_server = Puma::Server.new(@rack_app)
         @puma_server.add_tcp_listener(@host, @port)
         install_signal_traps
-        @puma_server.run(background: false)
+        @puma_server.run(false)
       ensure
         run_shutdown_callback
       end
