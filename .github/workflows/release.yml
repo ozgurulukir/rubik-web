@@ -1,0 +1,49 @@
+name: Release
+
+# Trusted publishing (RubyGems OIDC):
+# No API key and no OTP — rubygems.org matches the OIDC claims (repo owner,
+# repo name, workflow filename) against the registered trusted publisher and
+# pushes the built gem.
+#
+# One-time manual prerequisite:
+# Register `rubik-web` under rubygems.org -> Profile -> Pending trusted publishers:
+#   - Gem name: rubik-web
+#   - Repository owner: ozgurulukir
+#   - Repository name: rubik-web
+#   - Workflow filename: release.yml
+#
+# Publishing flow: cut a GitHub Release tagged `v<VERSION>` (e.g. `v0.1.0`).
+
+on:
+  release:
+    types: [published]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write # OIDC identity for rubygems.org
+      contents: write # release-gem attaches/updates release metadata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Guard — release tag must equal gemspec version
+        run: |
+          version="$(ruby -r./lib/rubik/web/version -e 'print Rubik::Web::VERSION')"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match gem version v${version}"
+            exit 1
+          fi
+      - name: Verify test suite and linter
+        run: |
+          bundle exec rake test
+          bundle exec rubocop
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1

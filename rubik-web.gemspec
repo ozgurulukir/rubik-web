@@ -32,7 +32,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "puma", "~> 8.2"
   spec.add_dependency "rack-protection", "~> 4.1"
   spec.add_dependency "roda", "~> 3.111"
-  spec.add_dependency "rubik", ">= 0.22.0", "< 1.0"
+  spec.add_dependency "rubik", ">= 0.23.0"
 
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
