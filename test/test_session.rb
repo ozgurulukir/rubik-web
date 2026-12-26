@@ -173,4 +173,75 @@ class TestSession < Minitest::Test
     assert_equal 0, manager.size
     assert_equal 0, manager.dispose_all!
   end
+
+  def test_status_reports_atomic_session_metadata
+    provider = ScriptedProvider.new(["Reply"])
+    session = Rubik::Web::Session.new(
+      id: "status-sess",
+      root_dir: @workspace_dir,
+      provider: provider,
+      model: "test-model",
+      role: "coder",
+      snapshot_dir: @snapshot_dir
+    )
+
+    initial = session.status
+    assert_equal "status-sess", initial[:id]
+    assert_equal File.expand_path(@workspace_dir), initial[:root_dir]
+    assert_equal "test-model", initial[:model]
+    assert_equal "coder", initial[:role]
+    assert_equal false, initial[:turn_active]
+    assert_equal false, initial[:cancel_requested]
+    assert_equal false, initial[:disposed]
+    assert_equal 0, initial[:history_size]
+
+    session.run_turn("Hello")
+    after_turn = session.status
+    assert_equal 2, after_turn[:history_size]
+    assert_equal false, after_turn[:turn_active]
+
+    session.dispose!
+    assert_equal true, session.status[:disposed]
+  ensure
+    session&.dispose!
+  end
+
+  def test_session_manager_create_duplicate_id_disposes_replaced_session
+    provider = ScriptedProvider.new(["ok"])
+    manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    first = manager.create(id: "dup-id")
+    second = manager.create(id: "dup-id")
+
+    refute_same first, second
+    assert_predicate first, :disposed?
+    refute_predicate second, :disposed?
+    assert_same second, manager["dup-id"]
+    assert_equal 1, manager.size
+  ensure
+    manager&.dispose_all!
+  end
+
+  def test_session_manager_default_session_is_thread_safe
+    provider = ScriptedProvider.new(["ok"])
+    manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @workspace_dir,
+      provider: provider,
+      snapshot_dir: @snapshot_dir
+    )
+
+    results = Array.new(6) do
+      Thread.new { manager.default_session }
+    end.map(&:value)
+
+    assert_equal 1, results.uniq.size
+    assert_equal 1, manager.size
+    refute_predicate results.first, :disposed?
+  ensure
+    manager&.dispose_all!
+  end
 end

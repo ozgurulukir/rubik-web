@@ -152,4 +152,27 @@ class TestTurnCancellation < Minitest::Test
     assert_equal 200, last_response.status
     assert_includes last_response.body, 'id="btn-stop"'
   end
+
+  def test_run_turn_resets_cancel_requested_on_completion
+    entered = Queue.new
+    release = Queue.new
+    provider = ScriptedProvider.new([
+                                      lambda do |_messages, _opts|
+                                        entered.push(true)
+                                        release.pop
+                                        "done"
+                                      end
+                                    ])
+    session = @session_manager.create(id: "sess_sync_cancel", provider: provider)
+
+    worker = Thread.new { session.run_turn("sync task") }
+    entered.pop
+    assert_equal true, session.cancel_turn
+    assert_predicate session, :cancel_requested?
+
+    release.push(true)
+    worker.join(3)
+    refute_predicate session, :turn_active?
+    refute_predicate session, :cancel_requested?
+  end
 end

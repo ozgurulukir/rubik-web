@@ -17,10 +17,13 @@ module Rubik
 
       def create(root_dir: @default_root_dir, id: nil, **opts)
         session = Session.new(root_dir: root_dir, id: id, **@default_session_opts.merge(opts))
-        @mutex.synchronize do
+        replaced = @mutex.synchronize do
+          previous = @sessions[session.id]
           @sessions[session.id] = session
           @default_id ||= session.id
+          previous
         end
+        replaced.dispose! if replaced && replaced != session
         session
       end
 
@@ -38,7 +41,20 @@ module Rubik
         end
         return existing if existing && !existing.disposed?
 
-        create(root_dir: @default_root_dir)
+        candidate = Session.new(root_dir: @default_root_dir, **@default_session_opts)
+        winner = nil
+        @mutex.synchronize do
+          current = @default_id && @sessions[@default_id]
+          if current && !current.disposed?
+            winner = current
+          else
+            @sessions[candidate.id] = candidate
+            @default_id = candidate.id
+            winner = candidate
+          end
+        end
+        candidate.dispose! unless winner.equal?(candidate)
+        winner
       end
 
       def ids

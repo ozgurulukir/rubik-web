@@ -20,6 +20,8 @@ module Rubik
       def subscribe_event_bus!
         FORWARDED_BUS_EVENTS.each do |event_name|
           @event_bus.subscribe(event_name, context: @context) do |payload|
+            next if disposed?
+
             normalized = normalize_bus_event(event_name, payload)
             @subagent_tracker.record(event_name, normalized[:data]) if SUBAGENT_BUS_EVENTS.include?(event_name)
             @broadcaster.publish(normalized)
