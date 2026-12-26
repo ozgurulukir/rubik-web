@@ -80,7 +80,9 @@
         <span id="turn-status" class="status-pill status-idle" aria-live="polite">Idle</span>
       </header>
 
-      <section id="timeline" class="timeline" aria-live="polite"></section>
+      <section id="timeline" class="timeline" role="log" aria-live="polite" aria-relevant="additions text">
+        <div class="timeline-empty">Start a conversation to inspect, plan, or edit your workspace.</div>
+      </section>
 
       <form id="composer-form" class="composer" autocomplete="off">
         <label for="prompt-input" class="sr-only">Prompt</label>
@@ -99,8 +101,8 @@
       <header class="pane-header">
         <h2 class="pane-title">Virtual Buffer Diff</h2>
         <div class="segmented-control" role="group" aria-label="Diff view mode">
-          <button type="button" id="btn-diff-unified" class="btn btn-sm active" aria-label="Unified diff view">Unified</button>
-          <button type="button" id="btn-diff-sbs" class="btn btn-sm" aria-label="Side-by-side diff view">Side-by-Side</button>
+          <button type="button" id="btn-diff-unified" class="btn btn-sm active" aria-label="Unified diff view" aria-pressed="true">Unified</button>
+          <button type="button" id="btn-diff-sbs" class="btn btn-sm" aria-label="Side-by-side diff view" aria-pressed="false">Side-by-Side</button>
         </div>
       </header>
 

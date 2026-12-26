@@ -186,7 +186,7 @@ html, body {
   flex-direction: column;
   gap: 3px;
   padding: 6px 4px;
-  border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  border-bottom: 1px solid var(--border);
 }
 
 .subagent-header {
@@ -223,7 +223,7 @@ html, body {
   justify-content: space-between;
   gap: 6px;
   padding: 4px 0;
-  border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  border-bottom: 1px solid var(--border);
 }
 
 .history-link {
@@ -374,18 +374,27 @@ html, body {
 }
 
 .file-item {
+  padding: 0;
+}
+
+.file-item-btn {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px;
+  border: none;
   border-radius: 6px;
+  background: transparent;
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: 12px;
+  text-align: left;
   cursor: pointer;
 }
 
-.file-item:hover {
+.file-item-btn:hover {
   background: var(--surface-elevated);
 }
 
@@ -395,7 +404,7 @@ html, body {
   white-space: nowrap;
 }
 
-.file-empty, .diff-empty {
+.file-empty, .diff-empty, .timeline-empty {
   color: var(--text-muted);
   font-size: 13px;
   padding: 16px 8px;

@@ -43,6 +43,7 @@
     lastDiff: "",
     dirtyFiles: [],
     subagents: [],
+    eventSource: null,
     currentAssistantEl: null,
     currentAssistantText: "",
     toolCards: new Map(),
@@ -61,6 +62,7 @@
   function sanitizeUrl(href) {
     if (!href) return "";
     const trimmed = String(href).trim();
+    if (/^\/\//.test(trimmed)) return "";
     if (/^(https?:|mailto:|\/|#)/i.test(trimmed)) return trimmed;
     return "";
   }
@@ -74,10 +76,20 @@
     const renderer = new window.marked.Renderer();
     renderer.html = (token) => escapeHtml(typeof token === "string" ? token : token.text || "");
     renderer.link = (token) => {
-      const href = sanitizeUrl(token.href);
-      const label = escapeHtml(token.text || href);
+      const rawHref = typeof token === "object" ? token.href : token;
+      const rawText = typeof token === "object" ? token.text : "";
+      const href = sanitizeUrl(rawHref);
+      const label = escapeHtml(rawText || href);
       if (!href) return label;
       return `<a href="${escapeHtml(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
+    };
+    renderer.image = (token) => {
+      const rawHref = typeof token === "object" ? token.href : token;
+      const rawAlt = typeof token === "object" ? token.text : "";
+      const src = sanitizeUrl(rawHref);
+      const alt = escapeHtml(rawAlt || "");
+      if (!src) return alt;
+      return `<img src="${escapeHtml(src)}" alt="${alt}" loading="lazy">`;
     };
     renderer.code = (token) => {
       const code = typeof token === "string" ? token : token.text || "";
@@ -98,6 +110,11 @@
     return window.marked.parse(raw, { renderer, gfm: true, breaks: true });
   }
 
+  function clearTimelineEmpty() {
+    const empty = els.timeline.querySelector(".timeline-empty");
+    if (empty) empty.remove();
+  }
+
   function scrollTimeline() {
     els.timeline.scrollTop = els.timeline.scrollHeight;
   }
@@ -113,6 +130,7 @@
   }
 
   function appendUserMessage(prompt) {
+    clearTimelineEmpty();
     const card = document.createElement("article");
     card.className = "message message-user";
     card.innerHTML = `<div class="message-role">You</div><div class="message-body"></div>`;
@@ -123,6 +141,7 @@
 
   function ensureAssistantMessage() {
     if (state.currentAssistantEl) return state.currentAssistantEl;
+    clearTimelineEmpty();
 
     const card = document.createElement("article");
     card.className = "message message-assistant";
@@ -134,6 +153,7 @@
   }
 
   function appendNotice(text, kind) {
+    clearTimelineEmpty();
     const div = document.createElement("div");
     div.className = `notice notice-${kind}`;
     div.textContent = text;
@@ -324,16 +344,32 @@
   }
 
   async function apiPost(path, body) {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken
-      },
-      body: JSON.stringify(body || {})
-    });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data };
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify(body || {})
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (_err) {
+      return { ok: false, status: 0, data: { error: "Network error — server unreachable." } };
+    }
+  }
+
+  function scrollToDiffFile(relPath) {
+    const headers = els.diffViewer.querySelectorAll(".d2h-file-name");
+    for (const header of headers) {
+      const text = (header.textContent || "").trim();
+      if (text === relPath || text.endsWith(`/${relPath}`) || text.includes(relPath)) {
+        const wrapper = header.closest(".d2h-file-wrapper") || header;
+        wrapper.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    }
   }
 
   function renderDirtyFiles(files) {
@@ -355,9 +391,14 @@
     state.dirtyFiles.forEach((relPath) => {
       const li = document.createElement("li");
       li.className = "file-item";
-      li.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
-      li.querySelector(".file-name").textContent = relPath;
-      li.title = relPath;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "file-item-btn";
+      btn.title = relPath;
+      btn.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
+      btn.querySelector(".file-name").textContent = relPath;
+      btn.addEventListener("click", () => scrollToDiffFile(relPath));
+      li.appendChild(btn);
       els.dirtyList.appendChild(li);
     });
   }
@@ -381,11 +422,15 @@
   }
 
   async function refreshBuffer() {
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`);
-    if (!res.ok) return;
-    const data = await res.json();
-    renderDirtyFiles(data.dirty_files);
-    renderDiff(data.diff);
+    try {
+      const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`);
+      if (!res.ok) return;
+      const data = await res.json();
+      renderDirtyFiles(data.dirty_files);
+      renderDiff(data.diff);
+    } catch (_err) {
+      // Ignore transient network errors during background refresh.
+    }
   }
 
   function showConflicts(conflicts) {
@@ -423,8 +468,17 @@
     await refreshBuffer();
   }
 
+  function disconnectEvents() {
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+  }
+
   function connectEvents() {
+    disconnectEvents();
     const source = new EventSource(`/sessions/${encodeURIComponent(sessionId)}/events`);
+    state.eventSource = source;
 
     source.onopen = () => {
       els.sseStatus.textContent = "Connected";
@@ -432,8 +486,9 @@
     };
 
     source.onerror = () => {
-      els.sseStatus.textContent = "Reconnecting";
-      els.sseStatus.className = "status-pill status-connecting";
+      const closed = source.readyState === EventSource.CLOSED;
+      els.sseStatus.textContent = closed ? "Disconnected" : "Reconnecting";
+      els.sseStatus.className = `status-pill ${closed ? "status-error" : "status-connecting"}`;
     };
 
     const parseData = (ev) => {
@@ -540,6 +595,7 @@
 
   els.composerForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    if (els.btnSend.disabled) return;
     const prompt = els.promptInput.value.trim();
     if (!prompt) return;
 
@@ -636,44 +692,60 @@
   els.btnUnified.addEventListener("click", () => {
     state.diffFormat = "line-by-line";
     els.btnUnified.classList.add("active");
+    els.btnUnified.setAttribute("aria-pressed", "true");
     els.btnSbs.classList.remove("active");
+    els.btnSbs.setAttribute("aria-pressed", "false");
     renderDiff(state.lastDiff);
   });
 
   els.btnSbs.addEventListener("click", () => {
     state.diffFormat = "side-by-side";
     els.btnSbs.classList.add("active");
+    els.btnSbs.setAttribute("aria-pressed", "true");
     els.btnUnified.classList.remove("active");
+    els.btnUnified.setAttribute("aria-pressed", "false");
     renderDiff(state.lastDiff);
   });
 
   async function refreshModels() {
     if (!els.modelSelect) return;
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
-    if (!res.ok) return;
-    const data = await res.json();
-    const models = Array.isArray(data.models) ? data.models : [];
+    try {
+      const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const models = Array.isArray(data.models) ? data.models : [];
 
-    els.modelSelect.innerHTML = "";
-    models.forEach((entry) => {
-      const opt = document.createElement("option");
-      opt.value = JSON.stringify({ role: entry.role, model: entry.name });
-      opt.textContent = entry.provider
-        ? `${entry.role}: ${entry.provider}/${entry.name}`
-        : `${entry.role}: ${entry.name}`;
-      if (entry.role === data.active_role && entry.name === data.active_model) {
-        opt.selected = true;
+      els.modelSelect.innerHTML = "";
+      models.forEach((entry) => {
+        const opt = document.createElement("option");
+        opt.value = JSON.stringify({ role: entry.role, model: entry.name });
+        opt.textContent = entry.provider
+          ? `${entry.role}: ${entry.provider}/${entry.name}`
+          : `${entry.role}: ${entry.name}`;
+        if (entry.role === data.active_role && entry.name === data.active_model) {
+          opt.selected = true;
+        }
+        els.modelSelect.appendChild(opt);
+      });
+
+      if (els.activeModel && data.active_model) {
+        els.activeModel.textContent = data.active_model;
       }
-      els.modelSelect.appendChild(opt);
-    });
-
-    if (els.activeModel && data.active_model) {
-      els.activeModel.textContent = data.active_model;
+    } catch (_err) {
+      // Ignore transient network errors during background refresh.
     }
   }
 
   function renderTranscriptMessages(messages) {
+    state.currentAssistantEl = null;
+    state.currentAssistantText = "";
+    state.toolCards.clear();
+    state.approvalCards.clear();
     els.timeline.innerHTML = "";
+    if (messages.length === 0) {
+      els.timeline.innerHTML = '<div class="timeline-empty">No messages in this session.</div>';
+      return;
+    }
     messages.forEach((msg) => {
       if (msg.role === "user") {
         appendUserMessage(msg.content || "");
@@ -689,14 +761,18 @@
   }
 
   async function viewTranscript(targetSessionId) {
-    const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
-    if (!res.ok) {
-      appendNotice(`Failed to load transcript for ${targetSessionId}`, "error");
-      return;
+    try {
+      const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
+      if (!res.ok) {
+        appendNotice(`Failed to load transcript for ${targetSessionId}`, "error");
+        return;
+      }
+      const data = await res.json();
+      renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
+      appendNotice(`Viewing transcript for session ${targetSessionId}`, "warning");
+    } catch (_err) {
+      appendNotice(`Network error loading transcript for ${targetSessionId}`, "error");
     }
-    const data = await res.json();
-    renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
-    appendNotice(`Viewing transcript for session ${targetSessionId}`, "warning");
   }
 
   async function resumeSession(sourceSessionId) {
@@ -713,38 +789,42 @@
 
   async function refreshHistory() {
     if (!els.historyList) return;
-    const res = await fetch("/sessions");
-    if (!res.ok) return;
-    const data = await res.json();
-    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    try {
+      const res = await fetch("/sessions");
+      if (!res.ok) return;
+      const data = await res.json();
+      const sessions = Array.isArray(data.sessions) ? data.sessions : [];
 
-    els.historyList.innerHTML = "";
-    if (sessions.length === 0) {
-      const li = document.createElement("li");
-      li.className = "file-empty";
-      li.textContent = "No past sessions";
-      els.historyList.appendChild(li);
-      return;
-    }
-
-    sessions.forEach((entry) => {
-      const li = document.createElement("li");
-      li.className = "history-item";
-      const label = entry.last_prompt || entry.id;
-      li.innerHTML = `
-        <button type="button" class="history-link" title="${escapeHtml(entry.id)}">
-          <span class="history-id">${escapeHtml(entry.id)}</span>
-          <span class="history-preview">${escapeHtml(label)}</span>
-        </button>
-        ${entry.active ? '<span class="badge badge-accent">active</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume">Resume</button>'}
-      `;
-      li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
-      const resumeBtn = li.querySelector(".history-resume");
-      if (resumeBtn) {
-        resumeBtn.addEventListener("click", () => resumeSession(entry.id));
+      els.historyList.innerHTML = "";
+      if (sessions.length === 0) {
+        const li = document.createElement("li");
+        li.className = "file-empty";
+        li.textContent = "No past sessions";
+        els.historyList.appendChild(li);
+        return;
       }
-      els.historyList.appendChild(li);
-    });
+
+      sessions.forEach((entry) => {
+        const li = document.createElement("li");
+        li.className = "history-item";
+        const label = entry.last_prompt || entry.id;
+        li.innerHTML = `
+          <button type="button" class="history-link" title="${escapeHtml(entry.id)}">
+            <span class="history-id">${escapeHtml(entry.id)}</span>
+            <span class="history-preview">${escapeHtml(label)}</span>
+          </button>
+          ${entry.active ? '<span class="badge badge-accent">active</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume">Resume</button>'}
+        `;
+        li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
+        const resumeBtn = li.querySelector(".history-resume");
+        if (resumeBtn) {
+          resumeBtn.addEventListener("click", () => resumeSession(entry.id));
+        }
+        els.historyList.appendChild(li);
+      });
+    } catch (_err) {
+      // Ignore transient network errors during background refresh.
+    }
   }
 
   if (els.modelSelect) {
@@ -815,11 +895,15 @@
 
   async function refreshSubagents() {
     if (!els.subagentList) return;
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/subagents`);
-    if (!res.ok) return;
-    const data = await res.json();
-    state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
-    renderSubagents();
+    try {
+      const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/subagents`);
+      if (!res.ok) return;
+      const data = await res.json();
+      state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
+      renderSubagents();
+    } catch (_err) {
+      // Ignore transient network errors during background refresh.
+    }
   }
 
   if (els.btnRefreshHistory) {
@@ -829,6 +913,8 @@
   if (els.btnRefreshSubagents) {
     els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
   }
+
+  window.addEventListener("beforeunload", disconnectEvents);
 
   applyTheme(readStoredTheme());
   connectEvents();
