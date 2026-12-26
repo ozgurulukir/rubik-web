@@ -147,6 +147,51 @@ module Rubik
               end
             end
           end
+
+          r.on "buffer" do
+            buffer_service = BufferService.new(session)
+
+            r.is do
+              r.get do
+                buffer_service.snapshot
+              end
+            end
+
+            r.on "apply" do
+              r.post do
+                paths = r.params["paths"]
+                force = r.params["force"] == true
+                result = buffer_service.apply(paths: paths, force: force)
+                response.status = result[:conflicts].empty? ? 200 : 409
+                result
+              rescue Session::TurnInProgressError
+                response.status = 409
+                { error: "Turn already in progress" }
+              rescue Session::DisposedError
+                response.status = 410
+                { error: "Session disposed" }
+              rescue ArgumentError => e
+                response.status = 422
+                { error: e.message }
+              end
+            end
+
+            r.on "discard" do
+              r.post do
+                paths = r.params["paths"]
+                buffer_service.discard(paths: paths)
+              rescue Session::TurnInProgressError
+                response.status = 409
+                { error: "Turn already in progress" }
+              rescue Session::DisposedError
+                response.status = 410
+                { error: "Session disposed" }
+              rescue ArgumentError => e
+                response.status = 422
+                { error: e.message }
+              end
+            end
+          end
         end
       end
     end

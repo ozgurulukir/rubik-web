@@ -12,6 +12,7 @@ end
 require_relative "web/broadcaster"
 require_relative "web/session_events"
 require_relative "web/session"
+require_relative "web/buffer_service"
 require_relative "web/session_manager"
 require_relative "web/app"
 require_relative "web/server"

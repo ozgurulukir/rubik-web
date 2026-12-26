@@ -1,0 +1,154 @@
+# frozen_string_literal: true
+
+require "json"
+require "tmpdir"
+require "fileutils"
+require_relative "test_helper"
+
+class TestBufferAPI < Minitest::Test
+  include Rack::Test::Methods
+
+  def setup
+    @workspace = Dir.mktmpdir("rubik-web-buffer-ws")
+    @snapshot_dir = Dir.mktmpdir("rubik-web-buffer-snap")
+    @file_path = File.join(@workspace, "hello.txt")
+    File.write(@file_path, "original\n")
+
+    @session_manager = Rubik::Web::SessionManager.new(default_root_dir: @workspace)
+    @session = @session_manager.create(
+      id: "buf-session",
+      root_dir: @workspace,
+      snapshot_dir: @snapshot_dir
+    )
+    @app_class = Rubik::Web::App.build(session_manager: @session_manager)
+  end
+
+  def teardown
+    @session_manager.dispose_all!
+    FileUtils.rm_rf(@workspace)
+    FileUtils.rm_rf(@snapshot_dir)
+  end
+
+  def app
+    @app_class
+  end
+
+  def fetch_csrf_token
+    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    match = last_response.body.match(/meta name="csrf-token" content="([^"]+)"/)
+    refute_nil match
+    match[1]
+  end
+
+  def post_json(path, body = {}, csrf: true)
+    headers = {
+      "HTTP_HOST" => "127.0.0.1",
+      "CONTENT_TYPE" => "application/json"
+    }
+    headers["HTTP_X_CSRF_TOKEN"] = fetch_csrf_token if csrf
+    post path, JSON.generate(body), headers
+  end
+
+  def test_buffer_snapshot_returns_dirty_files_and_unified_diff_without_touching_disk
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    assert_equal "original\n", File.read(@file_path)
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+
+    body = JSON.parse(last_response.body)
+    assert_equal "buf-session", body["session_id"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+    assert_includes body["diff"], "-original"
+    assert_includes body["diff"], "+updated"
+  end
+
+  def test_buffer_routes_return_404_for_unknown_session
+    get "/sessions/missing/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 404, last_response.status
+
+    post_json "/sessions/missing/buffer/apply", {}
+    assert_equal 404, last_response.status
+
+    post_json "/sessions/missing/buffer/discard", {}
+    assert_equal 404, last_response.status
+  end
+
+  def test_apply_requires_csrf_and_writes_to_disk_when_authorized
+    @session.buffer_manager.write("hello.txt", "applied content\n")
+
+    post_json "/sessions/buf-session/buffer/apply", {}, csrf: false
+    assert_equal 403, last_response.status
+    assert_equal "original\n", File.read(@file_path)
+
+    queue = @session.broadcaster.subscribe
+    post_json "/sessions/buf-session/buffer/apply", {}, csrf: true
+    assert_equal 200, last_response.status
+
+    body = JSON.parse(last_response.body)
+    assert_equal ["hello.txt"], body["applied"]
+    assert_empty body["conflicts"]
+    assert_empty body["dirty_files"]
+    assert_equal "applied content\n", File.read(@file_path)
+
+    event = queue.pop(true)
+    assert_equal "buffer_updated", event[:event]
+    assert_equal "apply", event[:data][:action]
+    assert_equal ["hello.txt"], event[:data][:applied]
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_apply_surfaces_baseline_conflict_cleanly
+    @session.buffer_manager.write("hello.txt", "staged edit\n")
+    File.write(@file_path, "external edit\n")
+
+    post_json "/sessions/buf-session/buffer/apply", {}, csrf: true
+    assert_equal 409, last_response.status
+
+    body = JSON.parse(last_response.body)
+    assert_empty body["applied"]
+    assert_equal [{ "path" => "hello.txt", "reason" => "modified_on_disk" }], body["conflicts"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+    assert_equal "external edit\n", File.read(@file_path)
+
+    post_json "/sessions/buf-session/buffer/apply", { force: true }, csrf: true
+    assert_equal 200, last_response.status
+    assert_equal "staged edit\n", File.read(@file_path)
+  end
+
+  def test_discard_requires_csrf_and_clears_staged_edits_without_modifying_disk
+    @session.buffer_manager.write("hello.txt", "discard me\n")
+
+    post_json "/sessions/buf-session/buffer/discard", {}, csrf: false
+    assert_equal 403, last_response.status
+    assert_equal ["hello.txt"], @session.buffer_manager.dirty_files.keys
+
+    queue = @session.broadcaster.subscribe
+    post_json "/sessions/buf-session/buffer/discard", {}, csrf: true
+    assert_equal 200, last_response.status
+
+    body = JSON.parse(last_response.body)
+    assert_equal ["hello.txt"], body["discarded"]
+    assert_empty body["dirty_files"]
+    assert_equal "original\n", File.read(@file_path)
+
+    event = queue.pop(true)
+    assert_equal "buffer_updated", event[:event]
+    assert_equal "discard", event[:data][:action]
+    assert_equal ["hello.txt"], event[:data][:discarded]
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_path_traversal_is_rejected_on_apply_and_discard
+    post_json "/sessions/buf-session/buffer/apply", { paths: ["../../etc/passwd"] }, csrf: true
+    assert_equal 422, last_response.status
+    assert_includes JSON.parse(last_response.body)["error"], "Path traversal"
+
+    post_json "/sessions/buf-session/buffer/discard", { paths: ["../../etc/passwd"] }, csrf: true
+    assert_equal 422, last_response.status
+  end
+end
