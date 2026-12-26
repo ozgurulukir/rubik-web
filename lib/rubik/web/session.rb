@@ -6,6 +6,10 @@ require "rubik"
 module Rubik
   module Web
     class Session
+      include SessionEvents
+
+      ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
+
       class TurnInProgressError < Rubik::Web::Error; end
       class DisposedError < Rubik::Web::Error; end
 
@@ -26,26 +30,32 @@ module Rubik
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell
+                  :llm_router, :shell, :broadcaster
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, snapshot_dir: nil, event_bus: nil)
         @id = (id || SecureRandom.hex(8)).to_s
+        validate_id!(@id)
         @root_dir = File.expand_path(root_dir)
         @model = model
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
         @turn_active = false
+        @worker_thread = nil
         @disposed = false
         @conversation_history = []
 
         @runtime_manager = Rubik::Runtime::Manager.new
         @context = @runtime_manager.context.extend
 
+        @broadcaster = Broadcaster.new
+        @context.on_dispose { @broadcaster.close }
+
         @owns_event_bus = event_bus.nil?
         @event_bus = event_bus || Rubik::EventBus.new
         @context.on_dispose { @event_bus.stop } if @owns_event_bus
+        subscribe_event_bus!
 
         @config = config || Rubik::Config.new(root_dir: @root_dir)
         @config.event_bus = @event_bus
@@ -105,48 +115,98 @@ module Rubik
         acquire_turn_slot!
 
         begin
-          @turn_mutex.synchronize do
-            active_provider, active_model = resolve_provider_and_model(prompt, model)
-            history_snapshot = conversation_history
-
-            loop_runner = Rubik::Orchestrator::Loop.new(
-              provider: active_provider,
-              tool_registry: @tool_registry,
-              model: active_model,
-              on_step: on_step,
-              shell: @shell
-            )
-
-            result = loop_runner.run(
-              prompt,
-              model: active_model,
-              plan_only: plan_only,
-              conversation_history: history_snapshot
-            )
-
-            record_turn_history!(prompt, result)
-            result
-          end
+          execute_turn(prompt, on_step: on_step, model: model, plan_only: plan_only)
         ensure
           release_turn_slot!
         end
       end
 
+      def start_turn(prompt, model: nil, plan_only: false)
+        acquire_turn_slot!
+
+        thread = Thread.new do
+          @broadcaster.publish(
+            event: "turn_started",
+            data: { session_id: @id, prompt: prompt.to_s, plan_only: plan_only }
+          )
+
+          result = execute_turn(
+            prompt,
+            on_step: ->(ev) { @broadcaster.publish(normalize_step_event(ev)) },
+            model: model,
+            plan_only: plan_only
+          )
+
+          @broadcaster.publish(
+            event: "turn_completed",
+            data: { session_id: @id, output: extract_assistant_text(result) }
+          )
+        rescue => e
+          @broadcaster.publish(
+            event: "turn_error",
+            data: { session_id: @id, error: e.class.name, message: sanitize_error_message(e) }
+          )
+        ensure
+          @state_mutex.synchronize do
+            @worker_thread = nil
+            @turn_active = false
+          end
+        end
+
+        @state_mutex.synchronize { @worker_thread = thread }
+        thread
+      end
+
       def dispose!
+        worker = nil
         already_disposed = @state_mutex.synchronize do
           next true if @disposed
 
           @disposed = true
+          worker = @worker_thread
           false
         end
         return nil if already_disposed
 
+        @broadcaster.close
+        worker.join(1.0) if worker && worker != Thread.current
         @context.dispose
         @runtime_manager.dispose!
         nil
       end
 
       private
+
+      def validate_id!(value)
+        return if ID_PATTERN.match?(value)
+
+        raise ArgumentError, "Invalid session id '#{value}'. Allowed characters: letters, digits, underscores, hyphens."
+      end
+
+      def execute_turn(prompt, on_step:, model:, plan_only:)
+        @turn_mutex.synchronize do
+          active_provider, active_model = resolve_provider_and_model(prompt, model)
+          history_snapshot = conversation_history
+
+          loop_runner = Rubik::Orchestrator::Loop.new(
+            provider: active_provider,
+            tool_registry: @tool_registry,
+            model: active_model,
+            on_step: on_step,
+            shell: @shell
+          )
+
+          result = loop_runner.run(
+            prompt,
+            model: active_model,
+            plan_only: plan_only,
+            conversation_history: history_snapshot
+          )
+
+          record_turn_history!(prompt, result)
+          result
+        end
+      end
 
       def default_snapshot_dir
         File.join(Rubik::Platform.home_dir, ".rubik", "snapshots", "web-#{@id}")

@@ -37,11 +37,10 @@ module Rubik
         end
       end
 
-      attr_reader :host, :port, :root, :allow_remote, :rack_app
+      attr_reader :host, :port, :root, :allow_remote, :rack_app, :session_manager
 
-      def initialize(app: App.freeze.app, host: "127.0.0.1", port: 4567, root: Dir.pwd,
+      def initialize(app: nil, session_manager: nil, host: "127.0.0.1", port: 4567, root: Dir.pwd,
                      allow_remote: false, auth_token: nil, on_shutdown: nil)
-        @app = app
         @host = host.to_s.strip
         @port = Integer(port)
         @root = File.expand_path(root)
@@ -53,6 +52,13 @@ module Rubik
         @puma_server = nil
 
         validate_binding!
+        if app
+          @session_manager = session_manager
+          @app = app
+        else
+          @session_manager = session_manager || SessionManager.new(default_root_dir: @root)
+          @app = App.build(session_manager: @session_manager).freeze.app
+        end
         @rack_app = @auth_token.empty? ? @app : BearerAuth.new(@app, token: @auth_token)
       end
 
@@ -105,6 +111,7 @@ module Rubik
           @shutdown_called = true
           @on_shutdown
         end
+        @session_manager&.dispose_all!
         callback&.call
       end
     end
