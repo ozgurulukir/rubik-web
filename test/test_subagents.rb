@@ -154,4 +154,21 @@ class TestSubagents < Minitest::Test
   ensure
     shared_bus&.stop
   end
+
+  def test_session_wires_subagent_supervisor_and_shell_commands
+    assert_instance_of Rubik::Orchestrator::Subagent::Supervisor, @session.subagent_supervisor
+    assert_same @session.subagent_supervisor, @session.shell.subagent_supervisor
+    assert_same @session.subagent_supervisor,
+                @session.runtime_manager.context.resolve(Rubik::Coeffects::SUBAGENT_SUPERVISOR)
+    assert_same @session.tool_registry, @session.subagent_supervisor.tool_registry
+    assert_equal({}, @session.shell.commands)
+  end
+
+  def test_inspect_runtime_tool_succeeds_with_shell_facade
+    tool = @session.tool_registry.get("inspect_runtime")
+    refute_nil tool
+    result = tool.execute({})
+    refute_includes result.to_s, "NoMethodError"
+    refute_includes result.to_s, "undefined method 'commands'"
+  end
 end

@@ -30,12 +30,15 @@ module Rubik
         :context_index,
         :lsp_manager,
         :tool_registry,
+        :subagent_supervisor,
+        :commands,
         keyword_init: true
       )
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker
+                  :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
+                  :subagent_supervisor
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil)
@@ -174,20 +177,39 @@ module Rubik
         @buffer_manager.snapshot_store = @snapshot_store
 
         @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
+        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
+        @subagent_supervisor = build_subagent_supervisor
+        @runtime_manager.context.provide(Rubik::Coeffects::SUBAGENT_SUPERVISOR, @subagent_supervisor)
+        @context.on_dispose { @subagent_supervisor&.shutdown_all }
+
         @shell = ShellFacade.new(
           session_id: @id, recorder: RecorderFacade.new(session_id: @id), buffer_manager: @buffer_manager,
           config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
-          context_index: @context_index, lsp_manager: nil, tool_registry: nil
+          context_index: @context_index, lsp_manager: nil, tool_registry: nil,
+          subagent_supervisor: @subagent_supervisor, commands: {}
         )
         @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
 
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
-          config: @config, root_dir: @root_dir, context_index: @context_index
+          config: @config, root_dir: @root_dir, context_index: @context_index,
+          subagent_supervisor: @subagent_supervisor
         )
         @shell.tool_registry = @tool_registry
+        @subagent_supervisor.tool_registry = @tool_registry
+      end
 
-        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
+      def build_subagent_supervisor
+        Rubik::Orchestrator::Subagent::Supervisor.new(
+          root_context: @runtime_manager.context,
+          buffer_manager: @buffer_manager,
+          tool_registry: nil,
+          provider: @provider,
+          router: @llm_router,
+          config: @config,
+          root_dir: @root_dir,
+          event_bus: @event_bus
+        )
       end
 
       def normalize_history_messages(messages)
