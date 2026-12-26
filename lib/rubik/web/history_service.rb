@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "time"
 require "rubik"
 
 module Rubik
@@ -23,20 +24,13 @@ module Rubik
       end
 
       def list_sessions
-        by_id = {}
-
-        persisted_sessions.each do |meta|
+        by_id = persisted_sessions.each_with_object({}) do |meta, acc|
           id = meta[:id].to_s
           next unless ID_PATTERN.match?(id)
 
-          by_id[id] = {
-            id: id,
-            active: false,
-            scope: meta[:scope].to_s,
-            start_time: meta[:start_time].to_s,
-            mtime: meta[:mtime]&.iso8601,
-            event_count: meta[:event_count].to_i,
-            last_prompt: redact_text(meta[:last_prompt].to_s)
+          acc[id] = {
+            id: id, active: false, scope: meta[:scope].to_s, start_time: meta[:start_time].to_s,
+            mtime: meta[:mtime]&.iso8601, event_count: meta[:event_count].to_i, last_prompt: redact_text(meta[:last_prompt].to_s)
           }
         end
 
@@ -46,16 +40,12 @@ module Rubik
 
           existing = by_id[id] || {}
           by_id[id] = existing.merge(
-            id: session.id,
-            active: true,
-            scope: existing[:scope] || "active",
-            message_count: session.conversation_history.size,
-            active_model: session.active_model,
-            active_role: session.active_role
+            id: session.id, active: true, scope: existing[:scope] || "active",
+            message_count: session.conversation_history.size, active_model: session.active_model, active_role: session.active_role
           )
         end
 
-        by_id.values.sort_by { |entry| [entry[:active] ? 0 : 1, -(entry[:mtime] ? Time.parse(entry[:mtime]).to_f : 0.0)] }
+        by_id.values.sort_by { |entry| [entry[:active] ? 0 : 1, -parse_timestamp(entry[:mtime])] }
       end
 
       def read_transcript(session_id)
@@ -65,21 +55,14 @@ module Rubik
 
         if active_session && (!file || !active_session.conversation_history.empty?)
           messages = active_session.conversation_history.map do |msg|
-            {
-              role: msg[:role].to_s,
-              content: redact_text(msg[:content].to_s)
-            }
+            { role: msg[:role].to_s, content: redact_text(msg[:content].to_s) }
           end
           return { session_id: id, source: "active", messages: messages }
         end
 
         raise SessionNotFoundError, "Session '#{id}' not found." unless file
 
-        {
-          session_id: id,
-          source: "persisted",
-          messages: parse_transcript_file(file)
-        }
+        { session_id: id, source: "persisted", messages: parse_transcript_file(file) }
       end
 
       def resume(target_session:, source_session_id:)
@@ -88,12 +71,7 @@ module Rubik
         conversation = transcript[:messages].select { |m| ["user", "assistant"].include?(m[:role]) && !m[:content].strip.empty? }
         target_session.load_history!(conversation)
 
-        {
-          session_id: target_session.id,
-          resumed_from: id,
-          message_count: conversation.size,
-          messages: transcript[:messages]
-        }
+        { session_id: target_session.id, resumed_from: id, message_count: conversation.size, messages: transcript[:messages] }
       end
 
       private
@@ -200,12 +178,16 @@ module Rubik
         end
       end
 
+      def parse_timestamp(value)
+        return 0.0 if value.nil? || value.to_s.empty?
+
+        Time.parse(value.to_s).to_f
+      rescue ArgumentError
+        0.0
+      end
+
       def redact_text(text)
-        if defined?(Rubik::Redactor) && Rubik::Redactor.respond_to?(:redact)
-          Rubik::Redactor.redact(text.to_s)
-        else
-          text.to_s
-        end
+        defined?(Rubik::Redactor) && Rubik::Redactor.respond_to?(:redact) ? Rubik::Redactor.redact(text.to_s) : text.to_s
       end
     end
   end

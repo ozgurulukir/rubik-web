@@ -27,13 +27,24 @@ module Rubik
         @on_event = on_event
         @mutex = Mutex.new
         @entries = {}
+        @disposed = false
+      end
+
+      def disposed?
+        @mutex.synchronize { @disposed }
       end
 
       def request(kind:, title:, details: {}, options: nil, timeout: DEFAULT_TIMEOUT)
+        raise ArgumentError, "Cannot request approval because timeout must be positive." unless timeout.to_f.positive?
+
         entry = build_entry(kind: kind, title: title, details: details, options: options)
         summary = entry_summary(entry)
 
-        @mutex.synchronize { @entries[entry.id] = entry }
+        @mutex.synchronize do
+          raise CancelledError, "Cannot request approval because broker is disposed." if @disposed
+
+          @entries[entry.id] = entry
+        end
         emit_event("approval_requested", summary)
 
         wait_for_resolution(entry, timeout)
@@ -41,6 +52,10 @@ module Rubik
 
       def resolve(approval_id, decision:, answer: nil)
         normalized_decision = validate_decision!(decision)
+        if normalized_decision == "answer" && answer.to_s.strip.empty?
+          raise ArgumentError, "Cannot resolve with decision 'answer' because 'answer' is blank. To fix, provide a non-empty answer."
+        end
+
         resolution = nil
 
         @mutex.synchronize do
@@ -68,9 +83,20 @@ module Rubik
       end
 
       def cancel_all!
+        drain_pending!(mark_disposed: false)
+      end
+
+      def dispose!
+        drain_pending!(mark_disposed: true)
+      end
+
+      private
+
+      def drain_pending!(mark_disposed:)
         cancelled = []
 
         @mutex.synchronize do
+          @disposed = true if mark_disposed
           @entries.each_value do |entry|
             next unless entry.status == :pending
 
@@ -85,8 +111,6 @@ module Rubik
         cancelled.each { |payload| emit_event("approval_resolved", payload) }
         cancelled.size
       end
-
-      private
 
       def build_entry(kind:, title:, details:, options:)
         Entry.new(

@@ -30,7 +30,12 @@ module Rubik
         resolved_model = clean_model
         if resolved_model.nil? && clean_role
           matched = models.find { |m| m[:role] == clean_role }
-          resolved_model = matched[:name] if matched
+          if matched
+            resolved_model = matched[:name]
+          elsif !models.empty?
+            available = models.map { |m| m[:role] }.join(", ")
+            raise ArgumentError, "Cannot switch to unknown role '#{clean_role}'. Available roles: #{available}."
+          end
         end
 
         @session.set_model!(model: resolved_model, role: clean_role)

@@ -151,4 +151,42 @@ class TestBufferAPI < Minitest::Test
     post_json "/sessions/buf-session/buffer/discard", { paths: ["../../etc/passwd"] }, csrf: true
     assert_equal 422, last_response.status
   end
+
+  def test_empty_paths_array_is_a_noop_for_apply_and_discard
+    @session.buffer_manager.write("hello.txt", "staged\n")
+
+    post_json "/sessions/buf-session/buffer/apply", { paths: [] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_empty body["applied"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+    assert_equal "original\n", File.read(@file_path)
+
+    post_json "/sessions/buf-session/buffer/discard", { paths: [] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_empty body["discarded"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+  end
+
+  def test_selective_apply_and_discard_with_duplicate_paths
+    other_path = File.join(@workspace, "other.txt")
+    File.write(other_path, "other original\n")
+    @session.buffer_manager.write("hello.txt", "hello staged\n")
+    @session.buffer_manager.write("other.txt", "other staged\n")
+
+    post_json "/sessions/buf-session/buffer/apply", { paths: ["hello.txt", "./hello.txt"] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal ["hello.txt"], body["applied"]
+    assert_equal ["other.txt"], body["dirty_files"]
+    assert_equal "hello staged\n", File.read(@file_path)
+    assert_equal "other original\n", File.read(other_path)
+
+    post_json "/sessions/buf-session/buffer/discard", { paths: ["other.txt", "./other.txt"] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal ["other.txt"], body["discarded"]
+    assert_empty body["dirty_files"]
+  end
 end

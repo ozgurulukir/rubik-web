@@ -200,4 +200,48 @@ class TestApprovals < Minitest::Test
     assert worker.join(2), "Worker thread did not exit promptly after session.dispose!"
     assert_instance_of Rubik::Web::ApprovalBroker::CancelledError, error
   end
+
+  def test_blank_answer_for_answer_decision_returns_400
+    token = fetch_csrf_token
+    worker = Thread.new do
+      @session.request_approval(kind: "ask_user", title: "Pick one", timeout: 5)
+    rescue Rubik::Web::ApprovalBroker::CancelledError
+      nil
+    end
+    pending = wait_for_pending_approval(@session)
+
+    post_approval("sess_approval", pending[:id], { decision: "answer", answer: "   " }, token: token)
+    assert_equal 400, last_response.status
+    assert_includes JSON.parse(last_response.body)["error"], "answer"
+  ensure
+    @session.approval_broker.cancel_all!
+    worker&.join(1)
+  end
+
+  def test_broker_dispose_cancels_pending_and_rejects_new_requests
+    broker = Rubik::Web::ApprovalBroker.new
+    error = nil
+    worker = Thread.new do
+      broker.request(kind: "shell_command", title: "Pending before dispose", timeout: 10)
+    rescue Rubik::Web::ApprovalBroker::CancelledError => e
+      error = e
+    end
+
+    sleep 0.01 until broker.pending.size == 1
+    assert_equal 1, broker.dispose!
+    assert broker.disposed?
+    assert worker.join(2), "Worker thread did not exit after broker.dispose!"
+    assert_instance_of Rubik::Web::ApprovalBroker::CancelledError, error
+
+    assert_raises(Rubik::Web::ApprovalBroker::CancelledError) do
+      broker.request(kind: "shell_command", title: "After dispose", timeout: 5)
+    end
+  end
+
+  def test_non_positive_timeout_raises_argument_error
+    broker = Rubik::Web::ApprovalBroker.new
+    assert_raises(ArgumentError) do
+      broker.request(kind: "shell_command", title: "Bad timeout", timeout: 0)
+    end
+  end
 end

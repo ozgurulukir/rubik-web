@@ -183,6 +183,22 @@ class TestHistoryAndModels < Minitest::Test
     assert_equal 403, last_response.status
   end
 
+  def test_model_switch_rejects_unknown_role_with_actionable_error
+    csrf = fetch_csrf_token
+    post "/sessions/#{@session.id}/model",
+         JSON.generate(role: "nonexistent"),
+         {
+           "HTTP_HOST" => "127.0.0.1",
+           "CONTENT_TYPE" => "application/json",
+           "HTTP_X_CSRF_TOKEN" => csrf
+         }
+    assert_equal 400, last_response.status
+    error_msg = JSON.parse(last_response.body)["error"]
+    assert_includes error_msg, "nonexistent"
+    assert_includes error_msg, "default"
+    assert_includes error_msg, "fast"
+  end
+
   private
 
   def write_persisted_session(session_id, events)

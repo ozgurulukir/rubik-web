@@ -23,6 +23,8 @@ module Rubik
         @session.with_buffer_lock do
           ensure_mutable!
           target_paths = normalize_paths(paths, for_write: true)
+          return { applied: [], conflicts: [], dirty_files: sorted_dirty_files } if target_paths && target_paths.empty?
+
           policy = force ? "overwrite" : nil
 
           applied = buffer_manager.apply!(target_paths, policy: policy)
@@ -64,6 +66,7 @@ module Rubik
                          else
                            normalize_paths(paths, for_write: false)
                          end
+          return { discarded: [], dirty_files: sorted_dirty_files } if target_paths.empty?
 
           discarded = target_paths.filter_map do |rel_path|
             next unless buffer_manager.dirty_files.key?(rel_path)
@@ -106,7 +109,7 @@ module Rubik
           raise ArgumentError, "Path cannot be blank." if str.strip.empty?
 
           buffer_manager.sanitize_path(str, for_write: for_write)
-        end
+        end.uniq
       end
 
       def format_conflicts(conflict_paths)
