@@ -34,7 +34,7 @@ module Rubik
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell, :broadcaster, :approval_broker
+                  :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil)
@@ -63,6 +63,7 @@ module Rubik
         )
         @context.on_dispose { @approval_broker.cancel_all! }
 
+        @subagent_tracker = SubagentTracker.new
         @owns_event_bus = event_bus.nil?
         @event_bus = event_bus || Rubik::EventBus.new
         @context.on_dispose { @event_bus.stop } if @owns_event_bus

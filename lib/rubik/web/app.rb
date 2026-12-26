@@ -158,6 +158,12 @@ module Rubik
               next { error: "Session not found" }
             end
 
+            r.on "subagents" do
+              r.get do
+                { session_id: session.id, subagents: session.subagent_tracker.snapshot }
+              end
+            end
+
             r.on "models" do
               r.get do
                 ModelService.new(session).list_models

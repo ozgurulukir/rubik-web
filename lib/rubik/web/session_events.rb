@@ -6,19 +6,23 @@ module Rubik
     module SessionEvents
       SENSITIVE_KEY_PATTERN = /api_key|secret|token|password|authorization/i
 
-      FORWARDED_BUS_EVENTS = [
-        Rubik::Events::TURN_FINISHED,
+      SUBAGENT_BUS_EVENTS = [
         Rubik::Events::SUBAGENT_COMPLETED,
         Rubik::Events::SUBAGENT_ERROR_PAUSED,
+        Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT,
         Rubik::Events::UNIT_STATE_CHANGED
       ].freeze
+
+      FORWARDED_BUS_EVENTS = ([Rubik::Events::TURN_FINISHED] + SUBAGENT_BUS_EVENTS).freeze
 
       private
 
       def subscribe_event_bus!
         FORWARDED_BUS_EVENTS.each do |event_name|
           @event_bus.subscribe(event_name, context: @context) do |payload|
-            @broadcaster.publish(normalize_bus_event(event_name, payload))
+            normalized = normalize_bus_event(event_name, payload)
+            @subagent_tracker.record(event_name, normalized[:data]) if SUBAGENT_BUS_EVENTS.include?(event_name)
+            @broadcaster.publish(normalized)
           end
         end
       end

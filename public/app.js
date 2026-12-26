@@ -31,13 +31,17 @@
     activeModel: document.getElementById("active-model"),
     modelSelect: document.getElementById("model-select"),
     historyList: document.getElementById("session-history-list"),
-    btnRefreshHistory: document.getElementById("btn-refresh-history")
+    btnRefreshHistory: document.getElementById("btn-refresh-history"),
+    subagentCount: document.getElementById("subagent-count"),
+    subagentList: document.getElementById("subagent-activity-list"),
+    btnRefreshSubagents: document.getElementById("btn-refresh-subagents")
   };
 
   const state = {
     diffFormat: "line-by-line",
     lastDiff: "",
     dirtyFiles: [],
+    subagents: [],
     currentAssistantEl: null,
     currentAssistantText: "",
     toolCards: new Map(),
@@ -508,6 +512,29 @@
     source.addEventListener("approval_resolved", (ev) => {
       resolveApprovalCard(parseData(ev));
     });
+
+    const handleSubagentEvent = (eventName) => (ev) => {
+      const data = parseData(ev);
+      const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.name || null;
+      const status = data.state || data.status || eventName;
+      const summary = data.message || data.summary || data.error || data.reason || data.output || data.text || "";
+      state.subagents.push({
+        id: id ? String(id) : null,
+        event: eventName,
+        status: String(status),
+        summary: String(summary).split("\n")[0].slice(0, 300),
+        payload: data
+      });
+      if (state.subagents.length > 100) {
+        state.subagents.splice(0, state.subagents.length - 100);
+      }
+      renderSubagents();
+    };
+
+    source.addEventListener("subagent_completed", handleSubagentEvent("subagent_completed"));
+    source.addEventListener("subagent_error_paused", handleSubagentEvent("subagent_error_paused"));
+    source.addEventListener("subagent_message_to_parent", handleSubagentEvent("subagent_message_to_parent"));
+    source.addEventListener("unit_state_changed", handleSubagentEvent("unit_state_changed"));
   }
 
   els.composerForm.addEventListener("submit", async (ev) => {
@@ -681,12 +708,73 @@
     });
   }
 
+  function renderSubagents() {
+    if (!els.subagentList || !els.subagentCount) return;
+    const entries = Array.isArray(state.subagents) ? state.subagents : [];
+    els.subagentCount.textContent = String(entries.length);
+    els.subagentList.innerHTML = "";
+
+    if (entries.length === 0) {
+      const li = document.createElement("li");
+      li.className = "file-empty";
+      li.textContent = "No subagent activity";
+      els.subagentList.appendChild(li);
+      return;
+    }
+
+    entries.slice().reverse().forEach((entry) => {
+      const li = document.createElement("li");
+      li.className = "subagent-item";
+
+      const header = document.createElement("div");
+      header.className = "subagent-header";
+
+      const idEl = document.createElement("span");
+      idEl.className = "subagent-id";
+      idEl.textContent = entry.id || entry.event || "subagent";
+
+      const statusEl = document.createElement("span");
+      const statusText = String(entry.status || entry.event || "info");
+      const isError = /error|fail|paused/i.test(statusText) || entry.event === "subagent_error_paused";
+      const isDone = /complete|done/i.test(statusText) || entry.event === "subagent_completed";
+      statusEl.className = `badge ${isError ? "status-error" : (isDone ? "status-connected" : "badge-accent")}`;
+      statusEl.textContent = statusText;
+
+      header.appendChild(idEl);
+      header.appendChild(statusEl);
+      li.appendChild(header);
+
+      if (entry.summary) {
+        const summaryEl = document.createElement("div");
+        summaryEl.className = "subagent-summary";
+        summaryEl.textContent = entry.summary;
+        li.appendChild(summaryEl);
+      }
+
+      els.subagentList.appendChild(li);
+    });
+  }
+
+  async function refreshSubagents() {
+    if (!els.subagentList) return;
+    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/subagents`);
+    if (!res.ok) return;
+    const data = await res.json();
+    state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
+    renderSubagents();
+  }
+
   if (els.btnRefreshHistory) {
     els.btnRefreshHistory.addEventListener("click", () => refreshHistory());
+  }
+
+  if (els.btnRefreshSubagents) {
+    els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
   }
 
   connectEvents();
   refreshBuffer();
   refreshModels();
   refreshHistory();
+  refreshSubagents();
 })();
