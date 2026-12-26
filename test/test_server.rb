@@ -98,4 +98,67 @@ class TestServer < Minitest::Test
       thread.join(1)
     end
   end
+
+  def test_rejects_out_of_range_and_non_integer_ports
+    [-1, 65_536, "not-a-port"].each do |invalid_port|
+      error = assert_raises(ArgumentError) do
+        Rubik::Web::Server.new(port: invalid_port)
+      end
+
+      assert_includes error.message, "port"
+    end
+  end
+
+  def test_rejects_empty_host
+    error = assert_raises(ArgumentError) do
+      Rubik::Web::Server.new(host: "   ")
+    end
+
+    assert_includes error.message, "host is empty"
+  end
+
+  def test_rejects_nonexistent_root_directory
+    missing_dir = File.join(Dir.tmpdir, "rubik-web-missing-#{Process.pid}-#{rand(10_000)}")
+
+    error = assert_raises(ArgumentError) do
+      Rubik::Web::Server.new(root: missing_dir)
+    end
+
+    assert_includes error.message, "does not exist"
+  end
+
+  def test_browser_command_selects_platform_launcher
+    url = "http://127.0.0.1:4567"
+
+    assert_equal ["open", url], Rubik::Web::Server.browser_command(url, host_os: "darwin23")
+    assert_equal ["rundll32", "url.dll,FileProtocolHandler", url],
+                 Rubik::Web::Server.browser_command(url, host_os: "mingw32")
+    assert_equal ["xdg-open", url], Rubik::Web::Server.browser_command(url, host_os: "linux-gnu")
+  end
+
+  def test_start_invokes_browser_opener_when_open_browser_is_enabled
+    inner_app = ->(_env) { [200, { "content-type" => "text/plain" }, ["ok"]] }
+    opened_urls = []
+    server = Rubik::Web::Server.new(
+      app: inner_app,
+      host: "127.0.0.1",
+      port: 0,
+      open_browser: true,
+      browser_opener: ->(target_url) { opened_urls << target_url }
+    )
+
+    thread = Thread.new { server.start }
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3.0
+    sleep 0.01 until !opened_urls.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+    assert_equal ["http://127.0.0.1:0"], opened_urls
+    server.stop
+    assert thread.join(3), "expected Puma server thread to stop cleanly"
+  ensure
+    server&.stop
+    if thread&.alive?
+      thread.kill
+      thread.join(1)
+    end
+  end
 end

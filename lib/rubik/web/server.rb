@@ -3,11 +3,13 @@
 require "puma"
 require "puma/server"
 require "rack/utils"
+require "rbconfig"
 
 module Rubik
   module Web
     class Server
       LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"].freeze
+      PORT_RANGE = (0..65_535)
 
       class BearerAuth
         BEARER_PATTERN = /\ABearer\s+(.+)\z/i
@@ -39,19 +41,33 @@ module Rubik
 
       attr_reader :host, :port, :root, :allow_remote, :rack_app, :session_manager
 
+      def self.browser_command(target_url, host_os: RbConfig::CONFIG["host_os"].to_s)
+        case host_os
+        when /darwin/i
+          ["open", target_url]
+        when /mswin|mingw|cygwin/i
+          ["rundll32", "url.dll,FileProtocolHandler", target_url]
+        else
+          ["xdg-open", target_url]
+        end
+      end
+
       def initialize(app: nil, session_manager: nil, host: "127.0.0.1", port: 4567, root: Dir.pwd,
-                     allow_remote: false, auth_token: nil, on_shutdown: nil)
+                     allow_remote: false, auth_token: nil, on_shutdown: nil,
+                     open_browser: false, browser_opener: nil)
         @host = host.to_s.strip
-        @port = Integer(port)
-        @root = File.expand_path(root)
+        @port = parse_port(port)
+        @root = File.expand_path(root.to_s)
         @allow_remote = allow_remote == true
         @auth_token = auth_token.to_s.strip
         @on_shutdown = on_shutdown
+        @open_browser = open_browser == true
+        @browser_opener = browser_opener
         @shutdown_mutex = Mutex.new
         @shutdown_called = false
         @puma_server = nil
 
-        validate_binding!
+        validate_options!
         if app
           @session_manager = session_manager
           @app = app
@@ -71,12 +87,28 @@ module Rubik
         "http://#{formatted_host}:#{@port}"
       end
 
+      def open_browser(target_url = url)
+        return @browser_opener.call(target_url) if @browser_opener
+
+        cmd = self.class.browser_command(target_url)
+        pid = Process.spawn(*cmd, out: File::NULL, err: File::NULL)
+        Process.detach(pid)
+        true
+      rescue SystemCallError => e
+        warn "Warning: could not open browser (#{e.message})"
+        false
+      end
+
       def start
-        @puma_server = Puma::Server.new(@rack_app)
-        @puma_server.add_tcp_listener(@host, @port)
-        install_signal_traps
-        @puma_server.run(false)
+        puma = Puma::Server.new(@rack_app)
+        puma.add_tcp_listener(@host, @port)
+        previous_traps = install_signal_traps(puma)
+        server_thread = puma.run(true)
+        @puma_server = puma
+        open_browser if @open_browser
+        server_thread.join
       ensure
+        restore_signal_traps(previous_traps) if previous_traps
         run_shutdown_callback
       end
 
@@ -86,6 +118,42 @@ module Rubik
       end
 
       private
+
+      def parse_port(value)
+        port_num = value.is_a?(Integer) ? value : Integer(value, 10)
+        return port_num if PORT_RANGE.cover?(port_num)
+
+        raise ArgumentError,
+              "Cannot bind to port #{port_num} because it is outside #{PORT_RANGE.min}..#{PORT_RANGE.max}. " \
+              "To fix, pass a valid TCP port number."
+      rescue TypeError, ArgumentError => e
+        raise if e.message.start_with?("Cannot bind to port")
+
+        raise ArgumentError,
+              "Cannot parse port '#{value}' because it is not an integer. " \
+              "To fix, pass a port number between #{PORT_RANGE.min} and #{PORT_RANGE.max}."
+      end
+
+      def validate_options!
+        validate_host!
+        validate_root!
+        validate_binding!
+      end
+
+      def validate_host!
+        return unless @host.empty?
+
+        raise ArgumentError,
+              "Cannot start server because host is empty. To fix, pass a valid host such as 127.0.0.1."
+      end
+
+      def validate_root!
+        return if File.directory?(@root)
+
+        raise ArgumentError,
+              "Cannot start server because workspace root '#{@root}' does not exist or is not a directory. " \
+              "To fix, pass an existing directory via --root."
+      end
 
       def validate_binding!
         return if loopback?
@@ -98,9 +166,15 @@ module Rubik
               "To fix, pass allow_remote: true with a non-empty auth_token, or bind to 127.0.0.1."
       end
 
-      def install_signal_traps
-        ["INT", "TERM"].each do |sig|
-          Signal.trap(sig) { @puma_server&.stop }
+      def install_signal_traps(puma)
+        ["INT", "TERM"].to_h do |sig|
+          [sig, Signal.trap(sig) { puma.stop }]
+        end
+      end
+
+      def restore_signal_traps(previous_traps)
+        previous_traps.each do |sig, handler|
+          Signal.trap(sig, handler) if handler
         end
       end
 
