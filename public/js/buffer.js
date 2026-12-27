@@ -9,14 +9,14 @@ import { resetNewSessionConfirm } from "./sessions.js";
 
 export function scrollToDiffFile(relPath) {
   const headers = els.diffViewer.querySelectorAll(".d2h-file-name");
-  for (const header of headers) {
-    const text = (header.textContent || "").trim();
-    if (text === relPath || text.endsWith(`/${relPath}`) || text.includes(relPath)) {
-      const wrapper = header.closest(".d2h-file-wrapper") || header;
-      wrapper.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
-      return;
-    }
-  }
+  const texts = Array.from(headers, (h) => (h.textContent || "").trim());
+  // Prefer an exact path match so "a.rb" never jumps to "data.rb";
+  // fall back to substring only for rename headers ("old → new").
+  let idx = texts.findIndex((t) => t === relPath || t.endsWith(`/${relPath}`));
+  if (idx === -1) idx = texts.findIndex((t) => t.includes(relPath));
+  if (idx === -1) return;
+  const wrapper = headers[idx].closest(".d2h-file-wrapper") || headers[idx];
+  wrapper.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
 }
 
 export function renderDirtyFiles(files, stats) {
