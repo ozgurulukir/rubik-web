@@ -77,6 +77,8 @@ class TestFrontend < Minitest::Test
     LOCAL_ASSETS.each do |asset_path|
       assert_includes body, asset_path, "Expected index HTML to reference #{asset_path}"
     end
+    assert_match(%r{/app\.css\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.css")
+    assert_match(%r{/app\.js\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.js")
 
     refute_match(%r{(?:src|href)\s*=\s*["']https?://}i, body, "Index HTML must not reference external CDN assets")
   end

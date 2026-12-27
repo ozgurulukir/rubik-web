@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "erb"
 require "rack/utils"
 
@@ -7,18 +8,20 @@ module Rubik
   module Web
     class ViewRenderer
       VIEWS_ROOT = File.expand_path("../../../views", __dir__)
+      PUBLIC_ROOT = File.expand_path("../../../public", __dir__)
 
       # Explicit template context so only safe, allowlisted values are exposed
       # to ERB templates (never API keys, tokens, or SecretStore objects).
       class TemplateContext
-        attr_reader :session_id, :workspace_root, :workspace_name, :active_model, :csrf_token
+        attr_reader :session_id, :workspace_root, :workspace_name, :active_model, :csrf_token, :asset_version
 
-        def initialize(session_id:, workspace_root:, active_model:, csrf_token:)
+        def initialize(session_id:, workspace_root:, active_model:, csrf_token:, asset_version:)
           @session_id = session_id.to_s
           @workspace_root = workspace_root.to_s
           @workspace_name = File.basename(@workspace_root)
           @active_model = active_model.to_s
           @csrf_token = csrf_token.to_s
+          @asset_version = asset_version.to_s
         end
 
         def h(value)
@@ -40,12 +43,30 @@ module Rubik
           session_id: session.id,
           workspace_root: session.root_dir,
           active_model: resolve_active_model(session),
-          csrf_token: csrf_token
+          csrf_token: csrf_token,
+          asset_version: asset_version
         )
         @index_template.result(ctx.template_binding)
       end
 
       private
+
+      # Cache-busting token for static assets: any file change under public/
+      # (mtime or size) changes the token, so browsers never run a stale
+      # app.css/app.js against fresh HTML. Recomputed per render (cheap:
+      # a handful of stat calls) so local development updates apply at once.
+      def asset_version
+        digest = Digest::SHA256.new
+        Dir.glob(File.join(PUBLIC_ROOT, "**", "*")).each do |path|
+          next unless File.file?(path)
+
+          stat = File.stat(path)
+          digest.update("#{path}:#{stat.mtime.to_i}:#{stat.size}\n")
+        end
+        digest.hexdigest[0, 12]
+      rescue StandardError
+        "dev"
+      end
 
       def resolve_active_model(session)
         if session.respond_to?(:active_model)
