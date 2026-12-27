@@ -615,6 +615,7 @@
 
     appendUserMessage(prompt);
     els.promptInput.value = "";
+    els.promptInput.style.height = "auto";
     setTurnBusy(true);
 
     const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, { prompt });
@@ -931,6 +932,24 @@
 
   if (els.btnRefreshSubagents) {
     els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
+  }
+
+  document.querySelectorAll(".suggestion-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const prompt = chip.getAttribute("data-prompt") || "";
+      if (!els.promptInput) return;
+      els.promptInput.value = prompt;
+      els.promptInput.focus();
+      els.promptInput.dispatchEvent(new Event("input"));
+    });
+  });
+
+  if (els.promptInput) {
+    const autoGrow = () => {
+      els.promptInput.style.height = "auto";
+      els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 200)}px`;
+    };
+    els.promptInput.addEventListener("input", autoGrow);
   }
 
   window.addEventListener("beforeunload", disconnectEvents);
