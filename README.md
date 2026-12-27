@@ -1,5 +1,11 @@
 # rubik-web
 
+[![Gem Version](https://img.shields.io/gem/v/rubik-web.svg)](https://rubygems.org/gems/rubik-web)
+[![Gem Downloads](https://img.shields.io/gem/dt/rubik-web.svg)](https://rubygems.org/gems/rubik-web)
+[![CodeQL](https://github.com/ozgurulukir/rubik-web/actions/workflows/codeql.yml/badge.svg)](https://github.com/ozgurulukir/rubik-web/actions/workflows/codeql.yml)
+[![Ruby >= 3.4](https://img.shields.io/badge/Ruby-%3E%3D%203.4-CC342D.svg)](https://www.ruby-lang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 ## About
 
 `rubik-web` is a standalone, zero-build, pure-Ruby Web UI gem for the [Rubik](https://github.com/ozgurulukir/rubik) AI coding agent runtime.
