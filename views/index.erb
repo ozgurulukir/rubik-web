@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="<%= h(csrf_token) %>">
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
   <title>rubik-web</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f6feb'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/vendor/github-dark.min.css">
   <link rel="stylesheet" href="/vendor/diff2html.min.css">
   <link rel="stylesheet" href="/app.css">
@@ -27,11 +28,8 @@
       <section class="sidebar-section">
         <h2 class="section-title">Workspace</h2>
         <div id="workspace-root" class="mono-value" title="<%= h(workspace_root) %>"><%= h(workspace_root) %></div>
-        <div class="meta-row">
-          <span class="meta-label">Model</span>
-          <span id="active-model" class="badge badge-accent"><%= h(active_model) %></span>
-        </div>
-        <div class="meta-row meta-row-stack">
+<span id="active-model" class="sr-only"><%= h(active_model) %></span>
+                <div class="meta-row meta-row-stack">
           <label for="model-select" class="meta-label">Model / Role</label>
           <select id="model-select" class="sidebar-select" aria-label="Model and role">
             <option value=""><%= h(active_model) %></option>

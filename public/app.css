@@ -14,11 +14,13 @@
   --warning-text: #e3b341;
   --danger-text: #ff7b72;
   --radius: 8px;
+  color-scheme: dark;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #f6f8fa;
   --surface: #ffffff;
   --surface-elevated: #eef1f5;
@@ -748,7 +750,8 @@ html, body {
 }
 
 @media (max-width: 1024px) {
-  .workspace-grid {
+  .workspace-grid,
+  .workspace-grid.diff-collapsed {
     grid-template-columns: 1fr;
     height: auto;
     overflow: visible;
@@ -757,5 +760,14 @@ html, body {
   .pane {
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
