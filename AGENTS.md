@@ -2,7 +2,7 @@
 
 Pure-Ruby, zero-build Web UI gem for embedding the `rubik` AI coding agent runtime over **Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**.
 
-See [README.md](README.md), [docs/DESIGN.md](docs/DESIGN.md), and [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+See [README.md](README.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and [.interface-design/system.md](.interface-design/system.md).
 
 ---
 
@@ -60,5 +60,6 @@ Every change in this repository MUST preserve these invariants:
 
 - `# frozen_string_literal: true` at the top of every Ruby file.
 - Keep files small and cohesive (target <= 200 lines; split approaching 300 lines).
+- Follow the UI tokens, layout proportions, and component patterns in [.interface-design/system.md](.interface-design/system.md) when modifying `views/` or `public/`.
 - Test HTTP routes with `rack-test` and fake/scripted `Rubik::LLM::BaseProvider` doubles — never hit live LLM APIs in tests.
 - Use temporary directories cleaned up in `teardown` for workspace tests.

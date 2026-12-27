@@ -72,7 +72,7 @@ flowchart LR
 - Middleware: `Rack::Protection::HostAuthorization` allowing `localhost`, `127.0.0.1`, `[::1]`.
 - Route groups (full reference in [docs/api.md](api.md)):
   - `GET /`, `GET /health` — Main workspace UI shell (ERB) and health check.
-  - `GET /sessions`, `GET /sessions/:id/transcript`, `POST /sessions/:id/resume` — Session history listing, transcript viewing, and session resume.
+  - `GET /sessions`, `POST /sessions`, `GET /sessions/:id/transcript`, `POST /sessions/:id/resume` — Session history listing, creating/activating a fresh session, transcript viewing, and session resume.
   - `GET /sessions/:id/events` — Rack 3 SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
   - `POST /sessions/:id/turns`, `POST /sessions/:id/cancel` — Start or cancel an agent turn (`409 Conflict` on overlapping turns).
   - `GET /sessions/:id/buffer`, `POST /sessions/:id/buffer/apply`, `POST /sessions/:id/buffer/discard` — Inspect, apply (with conflict detection), or discard staged edits.
@@ -104,11 +104,12 @@ Note: `Rubik::LLM::SSEParser` is for parsing *inbound* HTTP streams from LLM pro
 ## 5. Frontend Design (Zero-Build)
 
 ### Layout (3-Pane Workspace)
-1. **Left Sidebar:** Workspace info, active model/role selector, dirty buffer file list with status badges, session controls.
-2. **Center Stream (Primary):** Chat/turn timeline with streamed Markdown (`marked` + `highlight.js`), collapsible tool-call cards (arguments + output + duration), retry/status notices, and prompt composer with Stop/Cancel button.
-3. **Right Drawer / Tab (Diff & Approvals):**
-   - `diff2html` viewer for `buffer_manager.diff_all` (unified / side-by-side toggle) with **Apply All**, **Apply Selected**, and **Discard** actions.
-   - Inline approval cards when a tool requests user confirmation.
+See [.interface-design/system.md](../.interface-design/system.md) for the authoritative UI tokens, palette, typography, and component measurements.
+
+1. **Left Sidebar (Collapsible):** Brand header, **New conversation** action (`POST /sessions`), workspace badge, conversation history list, staged buffer file shortcuts, and contextual subagent activity.
+2. **Center Stream (Primary):** Chat/turn timeline (`740px` reading measure) with streamed Markdown (`marked` + `highlight.js` with copyable code headers), compact expandable tool-call activity rows, inline approval cards, smart auto-scroll, and a unified composer dock (inline model/role selector, read-only **Plan** mode toggle, and Send/Stop controls).
+3. **Right Drawer (Staged Changes):**
+   - `diff2html` viewer for `buffer_manager.diff_all` (Unified / Split toggle) with per-file **Apply** / **Discard** controls, **Apply All** / **Discard**, and baseline conflict resolution.
 
 ### Vendored Assets (`public/vendor/`)
 - `datastar.js`
