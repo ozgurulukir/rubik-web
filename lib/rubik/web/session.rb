@@ -15,8 +15,6 @@ module Rubik
       class DisposedError < Rubik::Web::Error; end
       class TurnCancelledError < Rubik::Web::Error; end
 
-      RecorderFacade = Struct.new(:session_id, keyword_init: true)
-
       # Explicit per-session Shell facade passed to Rubik::Orchestrator::Loop
       # and Rubik::Tools::Registry.build_default. Never reads or mutates
       # ambient globals (Rubik.current_shell / Rubik.runtime_manager).
@@ -38,10 +36,10 @@ module Rubik
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
                   :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
-                  :subagent_supervisor
+                  :subagent_supervisor, :recorder
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
-                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil)
+                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
         @id = (id || SecureRandom.hex(8)).to_s
         validate_id!(@id)
         @root_dir = File.expand_path(root_dir)
@@ -57,6 +55,7 @@ module Rubik
         @conversation_history = []
 
         boot_runtime!(event_bus)
+        boot_recorder!(sessions_dir)
         boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
       end
 
@@ -168,6 +167,16 @@ module Rubik
         subscribe_event_bus!
       end
 
+      # Appends to <sessions_dir>/<id>.jsonl so resumed sessions keep one
+      # durable transcript and show up in Rubik's own session listings.
+      def boot_recorder!(sessions_dir)
+        dir = sessions_dir || File.join(@root_dir, ".rubik", "sessions")
+        @recorder = Rubik::Session::Recorder.new(sessions_dir: dir, session_name: "#{@id}.jsonl", root_dir: @root_dir)
+        return unless File.exist?(@recorder.session_file)
+
+        @recorder.switch_session_file(@recorder.session_file, cleanup_empty_current: false)
+      end
+
       def boot_workspace!(config:, snapshot_dir:, llm_router:)
         @config = config || Rubik::Config.new(root_dir: @root_dir)
         @config.event_bus = @event_bus
@@ -183,7 +192,7 @@ module Rubik
         @context.on_dispose { @subagent_supervisor&.shutdown_all }
 
         @shell = ShellFacade.new(
-          session_id: @id, recorder: RecorderFacade.new(session_id: @id), buffer_manager: @buffer_manager,
+          session_id: @id, recorder: @recorder, buffer_manager: @buffer_manager,
           config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
           context_index: @context_index, lsp_manager: nil, tool_registry: nil,
           subagent_supervisor: @subagent_supervisor, commands: {}

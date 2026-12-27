@@ -5,11 +5,12 @@ require_relative "session"
 module Rubik
   module Web
     class SessionManager
-      attr_reader :default_root_dir
+      attr_reader :default_root_dir, :sessions_dir
 
-      def initialize(default_root_dir: Dir.pwd, **default_session_opts)
+      def initialize(default_root_dir: Dir.pwd, sessions_dir: nil, **default_session_opts)
         @default_root_dir = File.expand_path(default_root_dir)
-        @default_session_opts = default_session_opts
+        @sessions_dir = sessions_dir
+        @default_session_opts = default_session_opts.merge(sessions_dir: sessions_dir)
         @mutex = Mutex.new
         @sessions = {}
         @default_id = nil
@@ -55,6 +56,28 @@ module Rubik
         end
         candidate.dispose! unless winner.equal?(candidate)
         winner
+      end
+
+      # Makes +id+ the default session served at "/". Returns [session, fresh]
+      # where fresh is true when a new Session had to be booted for that id.
+      # The previous session stays registered (its staged buffer is never
+      # dropped implicitly); a running turn blocks the switch.
+      def activate(id)
+        key = id.to_s
+        current = default_session
+        return [current, false] if current.id == key
+
+        raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
+
+        target = self[key]
+        fresh = target.nil? || target.disposed?
+        target = create(id: key, root_dir: current.root_dir) if fresh
+        @mutex.synchronize do
+          raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
+
+          @default_id = key
+        end
+        [target, fresh]
       end
 
       def ids

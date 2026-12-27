@@ -115,6 +115,41 @@ class TestHistoryAndModels < Minitest::Test
     assert_equal "It is a Ruby web UI.", history[1][:content]
   end
 
+  def test_activate_resume_makes_persisted_session_the_default
+    csrf = fetch_csrf_token
+    post "/sessions/past_sess_42/resume", JSON.generate(activate: true), json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal true, body["activated"]
+    assert_equal "past_sess_42", body["session_id"]
+    assert_equal "past_sess_42", @session_manager.default_session.id
+    assert_equal 2, @session_manager.default_session.conversation_history.size
+  end
+
+  def test_activate_resume_rejects_unknown_session_without_switching
+    csrf = fetch_csrf_token
+    post "/sessions/ghost_sess/resume", JSON.generate(activate: true), json_headers(csrf)
+
+    assert_equal 404, last_response.status
+    assert_equal "active_sess_1", @session_manager.default_session.id
+  end
+
+  def test_activate_resume_blocked_while_turn_active
+    @session.instance_variable_set(:@turn_active, true)
+    csrf = fetch_csrf_token
+    post "/sessions/past_sess_42/resume", JSON.generate(activate: true), json_headers(csrf)
+
+    assert_equal 409, last_response.status
+    assert_equal "active_sess_1", @session_manager.default_session.id
+  ensure
+    @session.instance_variable_set(:@turn_active, false)
+  end
+
+  def json_headers(csrf)
+    { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json", "HTTP_X_CSRF_TOKEN" => csrf }
+  end
+
   def test_lists_models_with_allowlist_and_never_leaks_secrets
     get "/sessions/#{@session.id}/models", {}, { "HTTP_HOST" => "127.0.0.1" }
     assert_equal 200, last_response.status

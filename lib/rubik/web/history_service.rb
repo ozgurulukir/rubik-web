@@ -18,7 +18,7 @@ module Rubik
       def initialize(session_manager:, root_dir: nil, sessions_dir: nil, home_dir: nil, config: nil)
         @session_manager = session_manager
         @root_dir = root_dir
-        @sessions_dir = sessions_dir
+        @sessions_dir = sessions_dir || session_manager.sessions_dir
         @home_dir = home_dir
         @config = config
       end

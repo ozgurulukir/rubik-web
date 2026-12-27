@@ -45,6 +45,8 @@ module Rubik
       end
 
       def handle_resume(req, session_id)
+        return handle_activate_resume(session_id) if req.params["activate"]
+
         target_session, resolved_source = resolve_resume_targets(req, session_id)
         unless target_session
           response.status = 404
@@ -67,6 +69,17 @@ module Rubik
       rescue Session::DisposedError
         response.status = 410
         { error: "Session disposed" }
+      end
+
+      def handle_activate_resume(source_id)
+        self.class.history_service.read_transcript(source_id) # raises on invalid or unknown ids before any switch
+        session, fresh = self.class.session_manager.activate(source_id)
+        result = if fresh
+                   self.class.history_service.resume(target_session: session, source_session_id: source_id)
+                 else
+                   { session_id: session.id, resumed_from: source_id, message_count: session.conversation_history.size }
+                 end
+        result.merge(activated: true)
       end
 
       def resolve_resume_targets(req, session_id)

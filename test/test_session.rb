@@ -244,4 +244,25 @@ class TestSession < Minitest::Test
   ensure
     manager&.dispose_all!
   end
+
+  def test_turns_persist_to_session_file_and_resume_appends_to_it
+    sessions_dir = File.join(@workspace_dir, "sessions")
+    first = Rubik::Web::Session.new(root_dir: @workspace_dir, id: "persist_1", provider: ScriptedProvider.new(["hi back"]),
+                                    snapshot_dir: @snapshot_dir, sessions_dir: sessions_dir)
+    first.run_turn("Hello")
+    first.dispose!
+
+    file = File.join(sessions_dir, "persist_1.jsonl")
+    assert_includes File.read(file), "Hello"
+
+    resumed = Rubik::Web::Session.new(root_dir: @workspace_dir, id: "persist_1", provider: ScriptedProvider.new(["again"]),
+                                      snapshot_dir: @snapshot_dir, sessions_dir: sessions_dir)
+    resumed.run_turn("Second")
+    resumed.dispose!
+
+    contents = File.read(file)
+    assert_includes contents, "Hello"
+    assert_includes contents, "Second"
+    assert_includes contents, "again"
+  end
 end

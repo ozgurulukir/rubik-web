@@ -176,6 +176,8 @@ module Rubik
 
       def record_turn_history!(prompt, result)
         assistant_text = extract_assistant_text(result)
+        @recorder.record_user_turn(prompt.to_s)
+        @recorder.record_assistant_response(assistant_text) unless assistant_text.empty?
         @state_mutex.synchronize do
           @conversation_history << { role: "user", content: prompt.to_s }
           @conversation_history << { role: "assistant", content: assistant_text } unless assistant_text.empty?
