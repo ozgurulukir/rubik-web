@@ -84,6 +84,7 @@
     resumedFrom: null,
     allSessions: [],
     historyQuery: "",
+    viewingSessionId: null,
     paletteItems: [],
     paletteIndex: 0,
     paletteReturnFocus: null,
@@ -1076,7 +1077,9 @@
       }
       const data = await res.json();
       state.hasCustomTitle = false;
+      state.viewingSessionId = targetSessionId;
       renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
+      renderHistoryList();
       if (targetSessionId !== sessionId) {
         appendNotice(`Previewing read-only transcript (${targetSessionId}). Click Resume in the sidebar to continue it.`, "warning");
       }
@@ -1099,6 +1102,7 @@
       return;
     }
     state.resumedFrom = sourceSessionId;
+    state.viewingSessionId = sourceSessionId;
     state.hasCustomTitle = false;
     renderTranscriptMessages(Array.isArray(res.data.messages) ? res.data.messages : []);
     refreshHistory();
@@ -1167,7 +1171,7 @@
         return;
       }
       showToast("Conversation deleted", "info");
-      if (entryId === sessionId) {
+      if (entryId === sessionId || entryId === state.viewingSessionId) {
         window.location.reload();
         return;
       }
@@ -1219,8 +1223,9 @@
       }
 
       const li = document.createElement("li");
-      const isCurrent = entry.id === sessionId || entry.active;
-      li.className = `history-item${isCurrent ? " is-active" : ""}`;
+      const isViewing = entry.id === (state.viewingSessionId || sessionId);
+      const isPageSession = entry.id === sessionId;
+      li.className = `history-item${isViewing ? " is-active" : ""}`;
       const label = historyEntryLabel(entry);
       const meta = relativeTime(stamp);
       li.innerHTML = `
@@ -1229,7 +1234,7 @@
           ${meta ? `<span class="history-meta">${escapeHtml(meta)}</span>` : ""}
         </button>
         <span class="history-item-actions">
-          ${isCurrent ? '<span class="active-dot" title="Active session"></span>' : '<button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation">Resume</button>'}
+          ${isPageSession ? '<span class="active-dot" title="Active session"></span>' : '<button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation">Resume</button>'}
           <button type="button" class="btn-icon btn-icon-xs history-delete" title="Delete conversation" aria-label="Delete conversation">${TRASH_ICON}</button>
         </span>
       `;
@@ -1499,6 +1504,8 @@
     const prompt = els.promptInput.value.trim();
     if (!prompt) return;
 
+    state.viewingSessionId = null;
+    renderHistoryList();
     appendUserMessage(prompt, true);
     els.promptInput.value = "";
     els.promptInput.style.height = "auto";
