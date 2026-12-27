@@ -5,6 +5,11 @@
   const THEME_ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
   const THEME_ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
   const CHEVRON_ICON = '<svg class="tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+  const CHECK_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  const X_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const COPY_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const TRASH_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>';
+  const SIDEBAR_STORAGE_KEY = "rubik-web-sidebar-collapsed";
 
   const appEl = document.getElementById("app");
   if (!appEl) return;
@@ -20,7 +25,6 @@
     btnNewSession: document.getElementById("btn-new-session"),
     conversationTitle: document.getElementById("conversation-title"),
     sseStatus: document.getElementById("sse-status"),
-    turnStatus: document.getElementById("turn-status"),
     dirtyCount: document.getElementById("dirty-count"),
     dirtyList: document.getElementById("dirty-files-list"),
     diffFileCount: document.getElementById("diff-file-count"),
@@ -33,7 +37,6 @@
     btnPlanMode: document.getElementById("btn-plan-mode"),
     btnSend: document.getElementById("btn-send"),
     btnStop: document.getElementById("btn-stop"),
-    btnRefresh: document.getElementById("btn-refresh-buffer"),
     btnToggleDiff: document.getElementById("btn-toggle-diff"),
     btnCloseDiff: document.getElementById("btn-close-diff"),
     btnUnified: document.getElementById("btn-diff-unified"),
@@ -48,13 +51,19 @@
     activeModel: document.getElementById("active-model"),
     modelSelect: document.getElementById("model-select"),
     historyList: document.getElementById("session-history-list"),
-    btnRefreshHistory: document.getElementById("btn-refresh-history"),
     subagentsGroup: document.getElementById("sidebar-subagents-group"),
     subagentCount: document.getElementById("subagent-count"),
     subagentList: document.getElementById("subagent-activity-list"),
-    btnRefreshSubagents: document.getElementById("btn-refresh-subagents"),
     btnThemeToggle: document.getElementById("btn-theme-toggle"),
-    toastContainer: document.getElementById("toast-container")
+    toastContainer: document.getElementById("toast-container"),
+    historySearch: document.getElementById("history-search"),
+    stagedGroup: document.getElementById("sidebar-staged-group"),
+    diffStats: document.getElementById("diff-stats"),
+    emptyGreeting: document.getElementById("empty-greeting"),
+    btnOpenPalette: document.getElementById("btn-open-palette"),
+    palette: document.getElementById("command-palette"),
+    paletteInput: document.getElementById("palette-input"),
+    paletteList: document.getElementById("palette-list")
   };
 
   const state = {
@@ -72,7 +81,13 @@
     planOnly: false,
     stickToBottom: true,
     hasCustomTitle: false,
-    resumedFrom: null
+    resumedFrom: null,
+    allSessions: [],
+    historyQuery: "",
+    paletteItems: [],
+    paletteIndex: 0,
+    paletteReturnFocus: null,
+    thinkingEl: null
   };
 
   function escapeHtml(str) {
@@ -201,8 +216,48 @@
       els.btnStop.disabled = !busy;
       els.btnStop.classList.toggle("hidden", !busy);
     }
-    els.turnStatus.textContent = busy ? "Running" : "Idle";
-    els.turnStatus.className = `status-pill ${busy ? "status-running" : "status-idle"}`;
+    if (!busy) hideThinking();
+  }
+
+  function showThinking(label) {
+    hideThinking();
+    clearTimelineEmpty();
+    const row = document.createElement("div");
+    row.className = "thinking-row";
+    row.setAttribute("aria-live", "polite");
+    row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
+    row.querySelector(".thinking-label").textContent = label || "Rubik is thinking";
+    els.timeline.appendChild(row);
+    state.thinkingEl = row;
+    scrollTimeline();
+  }
+
+  function hideThinking() {
+    if (state.thinkingEl) {
+      state.thinkingEl.remove();
+      state.thinkingEl = null;
+    }
+  }
+
+  function addMessageActions(card, rawText) {
+    if (!card || card.querySelector(".message-actions")) return;
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "message-action-btn";
+    btn.innerHTML = `${COPY_ICON}<span>Copy</span>`;
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(rawText || "");
+        btn.querySelector("span").textContent = "Copied";
+        window.setTimeout(() => { btn.querySelector("span").textContent = "Copy"; }, 1600);
+      } catch (_err) {
+        showToast("Clipboard unavailable", "error");
+      }
+    });
+    actions.appendChild(btn);
+    card.appendChild(actions);
   }
 
   function appendUserMessage(prompt, forceScroll = true) {
@@ -213,11 +268,13 @@
     card.innerHTML = `<div class="message-role">You</div><div class="message-body"></div>`;
     card.querySelector(".message-body").innerHTML = renderMarkdown(prompt);
     els.timeline.appendChild(card);
+    addMessageActions(card, prompt);
     scrollTimeline(forceScroll);
   }
 
   function ensureAssistantMessage() {
     if (state.currentAssistantEl) return state.currentAssistantEl;
+    hideThinking();
     clearTimelineEmpty();
 
     const card = document.createElement("article");
@@ -233,7 +290,18 @@
     clearTimelineEmpty();
     const div = document.createElement("div");
     div.className = `notice notice-${kind}`;
-    div.textContent = text;
+    const span = document.createElement("span");
+    span.textContent = text;
+    div.appendChild(span);
+    if (kind === "error" || kind === "warning") {
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.className = "btn-icon btn-icon-xs notice-dismiss";
+      dismiss.setAttribute("aria-label", "Dismiss");
+      dismiss.innerHTML = X_ICON;
+      dismiss.addEventListener("click", () => div.remove());
+      div.appendChild(dismiss);
+    }
     els.timeline.appendChild(div);
     scrollTimeline();
   }
@@ -267,7 +335,56 @@
     return "";
   }
 
+  function normalizeToolName(name) {
+    return String(name || "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+      .replace(/-/g, "_")
+      .toLowerCase();
+  }
+
+  const TOOL_VERBS = [
+    [/(^|_)(read|view)(_|$)|(^|_)open_file(_|$)/, "Reading"],
+    [/(^|_)write(_|$)|(^|_)create_file(_|$)/, "Creating"],
+    [/(^|_)(edit|patch)(_|$)|(^|_)apply_patch(_|$)|(^|_)str_replace(_|$)/, "Editing"],
+    [/(^|_)(grep|search|rg)(_|$)|(^|_)find_in(_|$)/, "Searching"],
+    [/(^|_)(glob|ls)(_|$)|(^|_)find_files(_|$)|(^|_)list_files(_|$)/, "Finding files"],
+    [/(^|_)(bash|exec|shell|terminal)(_|$)|(^|_)run_command(_|$)/, "Running"],
+    [/(^|_)(web|fetch|http)(_|$)/, "Fetching"],
+    [/(^|_)(subagent|delegate|spawn)(_|$)/, "Delegating"],
+    [/(^|_)(test|lint)(_|$)/, "Checking"],
+    [/(^|_)git(_|$)/, "Git"]
+  ];
+
+  function humanizeTool(name, args) {
+    const normalized = normalizeToolName(name);
+    const verbEntry = TOOL_VERBS.find(([pattern]) => pattern.test(normalized));
+    let label = verbEntry ? verbEntry[1] : String(name || "tool").replace(/_/g, " ");
+    if (!verbEntry) label = label.charAt(0).toUpperCase() + label.slice(1);
+    let target = extractToolPreview(args);
+    if (target && /(^|_)(read|edit|write|create|open|view)(_|$)/.test(normalized)) {
+      target = target.split("/").pop() || target;
+    }
+    return { label, target };
+  }
+
+  const TOOL_STATUS_TITLES = {
+    running: "Running",
+    done: "Done",
+    error: "Failed",
+    muted: "Stopped"
+  };
+
+  function setToolStatus(card, kind) {
+    const icon = card.querySelector(".tool-status-icon");
+    if (!icon) return;
+    icon.className = `tool-status-icon is-${kind}`;
+    icon.innerHTML = kind === "done" ? CHECK_ICON : (kind === "error" ? X_ICON : "");
+    icon.title = TOOL_STATUS_TITLES[kind] || "Failed";
+  }
+
   function upsertToolCard(data, isResult) {
+    hideThinking();
     clearTimelineEmpty();
     const name = data.name || data.tool || "tool";
     const explicitKey = data.tool_call_id || data.id || null;
@@ -284,12 +401,12 @@
         <details class="tool-card-inner">
           <summary>
             ${CHEVRON_ICON}
-            <span class="tool-name"></span>
-            <span class="tool-preview"></span>
-            <span class="badge badge-muted tool-status">running</span>
+            <span class="tool-label"></span>
+            <span class="tool-target"></span>
+            <span class="tool-status-icon is-running" title="Running"></span>
           </summary>
           <div class="tool-section tool-args-section">
-            <div class="tool-section-label">Arguments</div>
+            <div class="tool-section-label">Details</div>
             <pre class="tool-pre tool-args"></pre>
           </div>
           <div class="tool-section tool-output-section hidden">
@@ -305,21 +422,22 @@
     }
 
     const card = entry.el;
-    card.querySelector(".tool-name").textContent = name;
-
     const rawArgs = data.arguments !== undefined ? data.arguments : data.args;
+
     if (!isResult && rawArgs !== undefined) {
-      card.querySelector(".tool-args").textContent = formatJson(rawArgs);
-      const preview = extractToolPreview(rawArgs);
-      if (preview) card.querySelector(".tool-preview").textContent = preview;
+      const { label, target } = humanizeTool(name, rawArgs);
+      card.querySelector(".tool-label").textContent = label;
+      card.querySelector(".tool-target").textContent = target;
+      card.querySelector(".tool-args").textContent = `${name}\n${formatJson(rawArgs)}`;
+    } else if (!isResult) {
+      card.querySelector(".tool-label").textContent = humanizeTool(name, null).label;
+      card.querySelector(".tool-args").textContent = name;
     }
 
     if (isResult) {
       entry.done = true;
-      const statusBadge = card.querySelector(".tool-status");
       const isError = Boolean(data.error || data.status === "error");
-      statusBadge.textContent = isError ? "error" : "done";
-      statusBadge.className = `badge ${isError ? "badge-error" : "badge-success"} tool-status`;
+      setToolStatus(card, isError ? "error" : "done");
 
       const outputSection = card.querySelector(".tool-output-section");
       outputSection.classList.remove("hidden");
@@ -334,10 +452,7 @@
     state.runningTools.forEach((entry) => {
       if (entry.done) return;
       entry.done = true;
-      const badge = entry.el.querySelector(".tool-status");
-      if (!badge) return;
-      badge.textContent = finalStatus;
-      badge.className = `badge ${finalStatus === "done" ? "badge-success" : "badge-muted"} tool-status`;
+      setToolStatus(entry.el, finalStatus === "done" ? "done" : "muted");
     });
     state.runningTools = [];
   }
@@ -361,7 +476,10 @@
         <span class="badge badge-muted approval-status">pending</span>
       </div>
       <div class="approval-title"></div>
-      <pre class="tool-pre approval-details hidden"></pre>
+      <details class="approval-details-wrap hidden">
+        <summary>Details</summary>
+        <pre class="tool-pre approval-details"></pre>
+      </details>
       <div class="approval-options hidden"></div>
       <div class="approval-answer-row hidden">
         <input type="text" class="approval-input" placeholder="Type your answer..." />
@@ -376,7 +494,7 @@
     if (details) {
       const detailsEl = card.querySelector(".approval-details");
       detailsEl.textContent = details;
-      detailsEl.classList.remove("hidden");
+      card.querySelector(".approval-details-wrap").classList.remove("hidden");
     }
 
     const submitDecision = async (decision, answer) => {
@@ -481,6 +599,19 @@
     }
   }
 
+  async function apiDelete(path) {
+    try {
+      const res = await fetch(path, {
+        method: "DELETE",
+        headers: { "X-CSRF-Token": csrfToken }
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (_err) {
+      return { ok: false, status: 0, data: { error: "Network error — server unreachable." } };
+    }
+  }
+
   function scrollToDiffFile(relPath) {
     const headers = els.diffViewer.querySelectorAll(".d2h-file-name");
     for (const header of headers) {
@@ -500,10 +631,31 @@
     }
   }
 
-  function renderDirtyFiles(files) {
+  function renderDirtyFiles(files, stats) {
     state.dirtyFiles = Array.isArray(files) ? files : [];
     const count = state.dirtyFiles.length;
     const hasDirty = count > 0;
+
+    if (els.stagedGroup) els.stagedGroup.classList.toggle("hidden", !hasDirty);
+    if (els.diffStats) {
+      if (hasDirty && stats && (stats.additions > 0 || stats.deletions > 0)) {
+        const fileLabel = count === 1 ? "1 file" : `${count} files`;
+        els.diffStats.innerHTML = `<span class="stat-add">+${Number(stats.additions) || 0}</span> <span class="stat-del">−${Number(stats.deletions) || 0}</span> · ${fileLabel} · not saved yet`;
+      } else if (hasDirty) {
+        els.diffStats.textContent = "Not saved yet — review before applying";
+      } else {
+        els.diffStats.textContent = "Nothing is saved yet — review before applying";
+      }
+    }
+    if (els.btnDiscardAll) {
+      if (els.btnDiscardAll._confirmTimer) {
+        clearTimeout(els.btnDiscardAll._confirmTimer);
+        els.btnDiscardAll._confirmTimer = null;
+      }
+      els.btnDiscardAll.textContent = "Discard all";
+      els.btnDiscardAll.classList.remove("confirming");
+      delete els.btnDiscardAll.dataset.confirming;
+    }
 
     els.dirtyCount.textContent = String(count);
     els.dirtyCount.classList.toggle("has-items", hasDirty);
@@ -576,8 +728,11 @@
     if (!state.lastDiff.trim()) {
       els.diffViewer.innerHTML = `
         <div class="diff-empty">
-          <div class="diff-empty-title">No staged edits yet</div>
-          <div class="diff-empty-sub">When Rubik edits files, diffs appear here for review before writing to disk.</div>
+          <div class="diff-empty-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
+          </div>
+          <div class="diff-empty-title">No changes yet</div>
+          <div class="diff-empty-sub">When Rubik edits a file, you'll review it here before anything is saved to disk.</div>
         </div>
       `;
       return;
@@ -599,7 +754,7 @@
       const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`);
       if (!res.ok) return;
       const data = await res.json();
-      renderDirtyFiles(data.dirty_files);
+      renderDirtyFiles(data.dirty_files, data.stats);
       renderDiff(data.diff);
     } catch (_err) {
       // Ignore transient network errors during background refresh.
@@ -632,7 +787,7 @@
       showToast(res.data.error || "Failed to apply changes", "error");
     } else {
       const n = Array.isArray(res.data.applied) ? res.data.applied.length : 0;
-      showToast(n === 1 ? "Applied 1 file to disk" : `Applied ${n} files to disk`, "success");
+      showToast(n === 1 ? "Saved 1 file" : `Saved ${n} files`, "success");
     }
     await refreshBuffer();
   }
@@ -645,7 +800,7 @@
       showToast(res.data.error || "Failed to discard changes", "error");
     } else {
       const n = Array.isArray(res.data.discarded) ? res.data.discarded.length : 0;
-      showToast(n === 1 ? "Discarded 1 staged file" : `Discarded ${n} staged files`, "warning");
+      showToast(n === 1 ? "Discarded 1 change" : `Discarded ${n} changes`, "warning");
     }
     await refreshBuffer();
   }
@@ -685,6 +840,7 @@
       setTurnBusy(true);
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
+      showThinking(state.planOnly ? "Planning your request" : "Rubik is thinking");
     });
 
     source.addEventListener("chunk", (ev) => {
@@ -698,6 +854,9 @@
     });
 
     source.addEventListener("chunk_end", () => {
+      if (state.currentAssistantEl) {
+        addMessageActions(state.currentAssistantEl, state.currentAssistantText);
+      }
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
     });
@@ -717,6 +876,9 @@
     });
 
     source.addEventListener("turn_completed", () => {
+      if (state.currentAssistantEl) {
+        addMessageActions(state.currentAssistantEl, state.currentAssistantText);
+      }
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
       finalizeRunningTools("done");
@@ -868,6 +1030,7 @@
         card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body"></div>`;
         card.querySelector(".message-body").innerHTML = renderMarkdown(msg.content || "");
         els.timeline.appendChild(card);
+        addMessageActions(card, msg.content || "");
       }
     });
     scrollTimeline(true);
@@ -954,46 +1117,150 @@
     window.location.reload();
   }
 
+  function relativeTime(isoValue) {
+    if (!isoValue) return "";
+    const then = new Date(isoValue).getTime();
+    if (Number.isNaN(then)) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+    if (diffSec < 60) return "Just now";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    const days = Math.floor(diffSec / 86400);
+    if (days === 1) return "Yesterday";
+    if (days < 7) return `${days}d ago`;
+    return new Date(then).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  function historyGroupLabel(isoValue) {
+    if (!isoValue) return "Older";
+    const then = new Date(isoValue);
+    if (Number.isNaN(then.getTime())) return "Older";
+    const now = new Date();
+    const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.floor((startOfDay(now) - startOfDay(then)) / 86400000);
+    if (diffDays <= 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays <= 7) return "Previous 7 days";
+    return "Older";
+  }
+
+  function historyEntryLabel(entry) {
+    const rawLabel = (entry.last_prompt || "").trim();
+    return !rawLabel || rawLabel === "No prompt" ? "New conversation" : rawLabel;
+  }
+
+  async function deleteHistorySession(entryId, btn) {
+    if (btn.disabled) return;
+    if (btn.dataset.confirming) {
+      if (btn._confirmTimer) {
+        clearTimeout(btn._confirmTimer);
+        btn._confirmTimer = null;
+      }
+      delete btn.dataset.confirming;
+      btn.classList.remove("confirming");
+      btn.title = "Delete conversation";
+      btn.disabled = true;
+      const res = await apiDelete(`/sessions/${encodeURIComponent(entryId)}`);
+      if (!res.ok) {
+        btn.disabled = false;
+        showToast(res.data.error || "Could not delete conversation", "error");
+        return;
+      }
+      showToast("Conversation deleted", "info");
+      if (entryId === sessionId) {
+        window.location.reload();
+        return;
+      }
+      refreshHistory();
+      return;
+    }
+    if (btn._confirmTimer) {
+      clearTimeout(btn._confirmTimer);
+      btn._confirmTimer = null;
+    }
+    btn.dataset.confirming = "true";
+    btn.classList.add("confirming");
+    btn.title = "Click again to delete";
+    btn._confirmTimer = window.setTimeout(() => {
+      btn._confirmTimer = null;
+      delete btn.dataset.confirming;
+      btn.classList.remove("confirming");
+      btn.title = "Delete conversation";
+    }, 3000);
+  }
+
+  function renderHistoryList() {
+    if (!els.historyList) return;
+    const query = state.historyQuery.trim().toLowerCase();
+    const sessions = state.allSessions.filter((entry) => {
+      if (!query) return true;
+      return historyEntryLabel(entry).toLowerCase().includes(query);
+    });
+
+    els.historyList.innerHTML = "";
+    if (sessions.length === 0) {
+      const li = document.createElement("li");
+      li.className = "list-empty";
+      li.textContent = query ? "No matching conversations" : "No past conversations";
+      els.historyList.appendChild(li);
+      return;
+    }
+
+    let currentGroup = null;
+    sessions.forEach((entry) => {
+      const stamp = entry.mtime || entry.created_at || "";
+      const group = historyGroupLabel(stamp);
+      if (group !== currentGroup) {
+        currentGroup = group;
+        const labelLi = document.createElement("li");
+        labelLi.className = "history-group-label";
+        labelLi.textContent = group;
+        els.historyList.appendChild(labelLi);
+      }
+
+      const li = document.createElement("li");
+      const isCurrent = entry.id === sessionId || entry.active;
+      li.className = `history-item${isCurrent ? " is-active" : ""}`;
+      const label = historyEntryLabel(entry);
+      const meta = relativeTime(stamp);
+      li.innerHTML = `
+        <button type="button" class="history-link" title="${escapeHtml(label)}">
+          <span class="history-preview">${escapeHtml(label)}</span>
+          ${meta ? `<span class="history-meta">${escapeHtml(meta)}</span>` : ""}
+        </button>
+        <span class="history-item-actions">
+          ${isCurrent ? '<span class="active-dot" title="Active session"></span>' : '<button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation">Resume</button>'}
+          <button type="button" class="btn-icon btn-icon-xs history-delete" title="Delete conversation" aria-label="Delete conversation">${TRASH_ICON}</button>
+        </span>
+      `;
+      li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
+      const resumeBtn = li.querySelector(".history-resume");
+      if (resumeBtn) {
+        resumeBtn.disabled = state.busy === true;
+        resumeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          resumeSession(entry.id);
+        });
+      }
+      const deleteBtn = li.querySelector(".history-delete");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          deleteHistorySession(entry.id, deleteBtn);
+        });
+      }
+      els.historyList.appendChild(li);
+    });
+  }
+
   async function refreshHistory() {
     if (!els.historyList) return;
     try {
       const res = await fetch("/sessions");
       if (!res.ok) return;
       const data = await res.json();
-      const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-
-      els.historyList.innerHTML = "";
-      if (sessions.length === 0) {
-        const li = document.createElement("li");
-        li.className = "list-empty";
-        li.textContent = "No past conversations";
-        els.historyList.appendChild(li);
-        return;
-      }
-
-      sessions.forEach((entry) => {
-        const li = document.createElement("li");
-        const isCurrent = entry.id === sessionId || entry.active;
-        li.className = `history-item${isCurrent ? " is-active" : ""}`;
-        const label = (entry.last_prompt || "").trim() || `Session ${entry.id.slice(0, 8)}`;
-        li.innerHTML = `
-          <button type="button" class="history-link" title="${escapeHtml(entry.id)}">
-            <span class="history-preview">${escapeHtml(label)}</span>
-            <span class="history-meta">${escapeHtml(entry.id.slice(0, 14))}</span>
-          </button>
-          ${isCurrent ? '<span class="active-dot" title="Active session"></span>' : '<button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation">Resume</button>'}
-        `;
-        li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
-        const resumeBtn = li.querySelector(".history-resume");
-        if (resumeBtn) {
-          resumeBtn.disabled = state.busy === true;
-          resumeBtn.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            resumeSession(entry.id);
-          });
-        }
-        els.historyList.appendChild(li);
-      });
+      state.allSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      renderHistoryList();
     } catch (_err) {
       // Ignore transient network errors.
     }
@@ -1074,7 +1341,112 @@
     } else {
       const collapsed = appEl.classList.toggle("sidebar-collapsed");
       if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(!collapsed));
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+      } catch (_err) {
+        // Ignore storage errors in restricted browsing contexts.
+      }
     }
+  }
+
+  function restoreSidebarPreference() {
+    try {
+      if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1" && window.innerWidth > 1024) {
+        appEl.classList.add("sidebar-collapsed");
+        if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "false");
+      }
+    } catch (_err) {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+  }
+
+  function paletteActions() {
+    return [
+      { label: "New conversation", hint: "Start fresh", run: () => createNewSession() },
+      { label: "Toggle changes panel", hint: "Review edits", run: () => setDiffPaneOpen(appEl.classList.contains("diff-collapsed")) },
+      { label: "Toggle theme", hint: "Light / dark", run: () => toggleTheme() },
+      { label: "Toggle sidebar", hint: "Show / hide", run: () => toggleSidebar() },
+      { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },
+      { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) appEl.classList.add("sidebar-open"); if (els.historySearch) els.historySearch.focus(); } },
+      { label: "Refresh conversations", hint: "Reload list", run: () => refreshHistory() },
+      { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() }
+    ];
+  }
+
+  function isPaletteOpen() {
+    return els.palette && !els.palette.classList.contains("hidden");
+  }
+
+  function renderPalette() {
+    if (!els.paletteList || !els.paletteInput) return;
+    const query = els.paletteInput.value.trim().toLowerCase();
+    const all = paletteActions();
+    state.paletteItems = query ? all.filter((item) => item.label.toLowerCase().includes(query)) : all;
+    state.paletteIndex = Math.min(state.paletteIndex, Math.max(0, state.paletteItems.length - 1));
+    els.paletteList.innerHTML = "";
+    if (state.paletteItems.length === 0) {
+      const li = document.createElement("li");
+      li.className = "palette-empty";
+      li.textContent = "No actions match your search";
+      els.paletteList.appendChild(li);
+      return;
+    }
+    state.paletteItems.forEach((item, idx) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `palette-item${idx === state.paletteIndex ? " is-active" : ""}`;
+      btn.innerHTML = `<span></span><span class="palette-item-hint"></span>`;
+      btn.children[0].textContent = item.label;
+      btn.children[1].textContent = item.hint;
+      btn.addEventListener("click", () => runPaletteItem(idx));
+      btn.addEventListener("mouseenter", () => {
+        state.paletteIndex = idx;
+        renderPaletteActive();
+      });
+      li.appendChild(btn);
+      els.paletteList.appendChild(li);
+    });
+  }
+
+  function renderPaletteActive() {
+    if (!els.paletteList) return;
+    els.paletteList.querySelectorAll(".palette-item").forEach((el, idx) => {
+      el.classList.toggle("is-active", idx === state.paletteIndex);
+    });
+  }
+
+  function runPaletteItem(idx) {
+    const item = state.paletteItems[idx];
+    closePalette();
+    if (item) item.run();
+  }
+
+  function openPalette() {
+    if (!els.palette || !els.paletteInput) return;
+    if (!isPaletteOpen()) state.paletteReturnFocus = document.activeElement;
+    els.palette.classList.remove("hidden");
+    els.paletteInput.value = "";
+    state.paletteIndex = 0;
+    renderPalette();
+    els.paletteInput.focus();
+  }
+
+  function closePalette() {
+    if (els.palette) els.palette.classList.add("hidden");
+    const returnFocus = state.paletteReturnFocus;
+    state.paletteReturnFocus = null;
+    if (returnFocus && document.contains(returnFocus) && typeof returnFocus.focus === "function") {
+      returnFocus.focus();
+    }
+  }
+
+  function setGreeting() {
+    if (!els.emptyGreeting) return;
+    const hour = new Date().getHours();
+    if (hour < 12) els.emptyGreeting.textContent = "Good morning";
+    else if (hour < 18) els.emptyGreeting.textContent = "Good afternoon";
+    else els.emptyGreeting.textContent = "Good evening";
   }
 
   /* Event Bindings */
@@ -1131,6 +1503,7 @@
     els.promptInput.value = "";
     els.promptInput.style.height = "auto";
     setTurnBusy(true);
+    showThinking(state.planOnly ? "Planning your request" : "Rubik is thinking");
 
     const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, {
       prompt,
@@ -1143,14 +1516,37 @@
   });
 
   els.promptInput.addEventListener("keydown", (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key === "Enter" && !ev.shiftKey) {
       ev.preventDefault();
       els.composerForm.requestSubmit();
     }
   });
 
   document.addEventListener("keydown", (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+      ev.preventDefault();
+      if (isPaletteOpen()) closePalette();
+      else openPalette();
+      return;
+    }
+
+    if (ev.key === "/" && !isPaletteOpen() && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const target = ev.target;
+      const tag = target && target.tagName ? target.tagName.toLowerCase() : "";
+      if (tag !== "input" && tag !== "textarea" && tag !== "select" && !(target && target.isContentEditable)) {
+        ev.preventDefault();
+        if (els.promptInput) els.promptInput.focus();
+        return;
+      }
+    }
+
     if (ev.key !== "Escape") return;
+    if (isPaletteOpen()) {
+      closePalette();
+      ev.preventDefault();
+      return;
+    }
     if (els.btnStop && !els.btnStop.classList.contains("hidden") && !els.btnStop.disabled) {
       ev.preventDefault();
       els.btnStop.click();
@@ -1177,9 +1573,38 @@
   });
 
   if (els.btnThemeToggle) els.btnThemeToggle.addEventListener("click", toggleTheme);
-  if (els.btnRefresh) els.btnRefresh.addEventListener("click", refreshBuffer);
-  if (els.btnRefreshHistory) els.btnRefreshHistory.addEventListener("click", refreshHistory);
-  if (els.btnRefreshSubagents) els.btnRefreshSubagents.addEventListener("click", refreshSubagents);
+  if (els.btnOpenPalette) els.btnOpenPalette.addEventListener("click", openPalette);
+  if (els.palette) {
+    els.palette.addEventListener("click", (ev) => {
+      if (ev.target === els.palette) closePalette();
+    });
+  }
+  if (els.paletteInput) {
+    els.paletteInput.addEventListener("input", () => {
+      state.paletteIndex = 0;
+      renderPalette();
+    });
+    els.paletteInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        state.paletteIndex = Math.min(state.paletteIndex + 1, state.paletteItems.length - 1);
+        renderPaletteActive();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        state.paletteIndex = Math.max(state.paletteIndex - 1, 0);
+        renderPaletteActive();
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        runPaletteItem(state.paletteIndex);
+      }
+    });
+  }
+  if (els.historySearch) {
+    els.historySearch.addEventListener("input", () => {
+      state.historyQuery = els.historySearch.value;
+      renderHistoryList();
+    });
+  }
 
   if (els.btnToggleDiff) {
     els.btnToggleDiff.addEventListener("click", () => {
@@ -1202,7 +1627,27 @@
   }
 
   els.btnApplyAll.addEventListener("click", () => applyBuffer(false));
-  els.btnDiscardAll.addEventListener("click", () => discardBuffer());
+  els.btnDiscardAll.addEventListener("click", () => {
+    if (els.btnDiscardAll._confirmTimer) {
+      clearTimeout(els.btnDiscardAll._confirmTimer);
+      els.btnDiscardAll._confirmTimer = null;
+    }
+    if (els.btnDiscardAll.dataset.confirming) {
+      els.btnDiscardAll.textContent = "Discard all";
+      delete els.btnDiscardAll.dataset.confirming;
+      discardBuffer();
+      return;
+    }
+    els.btnDiscardAll.dataset.confirming = "true";
+    els.btnDiscardAll.textContent = "Really discard?";
+    els.btnDiscardAll._confirmTimer = window.setTimeout(() => {
+      els.btnDiscardAll._confirmTimer = null;
+      if (els.btnDiscardAll && els.btnDiscardAll.dataset.confirming) {
+        els.btnDiscardAll.textContent = "Discard all";
+        delete els.btnDiscardAll.dataset.confirming;
+      }
+    }, 3000);
+  });
   els.btnForceApply.addEventListener("click", () => applyBuffer(true));
   els.btnCancelConflict.addEventListener("click", () => hideConflicts());
 
@@ -1249,8 +1694,12 @@
       const prompt = card.getAttribute("data-prompt") || "";
       if (!els.promptInput) return;
       els.promptInput.value = prompt;
-      els.promptInput.focus();
       els.promptInput.dispatchEvent(new Event("input"));
+      if (!state.busy) {
+        els.composerForm.requestSubmit();
+      } else {
+        els.promptInput.focus();
+      }
     });
   });
 
@@ -1265,10 +1714,13 @@
   window.addEventListener("beforeunload", disconnectEvents);
 
   applyTheme(readStoredTheme());
+  restoreSidebarPreference();
+  setGreeting();
   connectEvents();
   hydrateActiveSession();
   refreshBuffer();
   refreshModels();
   refreshHistory();
   refreshSubagents();
+  if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();
 })();

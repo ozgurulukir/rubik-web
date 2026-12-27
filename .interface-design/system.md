@@ -16,12 +16,12 @@
 - **Surface elevation (dark):** `--inset` (`#0c0c0e`) → `--canvas` (`#111113`) → `--rail` (`#151517`) → `--surface` (`#1b1b1e`) → `--surface-raised` (`#222226`) → `--surface-hover` (`#28282d`).
 - **Surface elevation (light):** `--inset` (`#f4f4f0`) → `--rail` (`#f5f5f2`) → `--canvas` (`#fcfcfb`) → `--surface` (`#ffffff`) → `--surface-raised` (`#f0f0ec`) → `--surface-hover` (`#e8e8e3`).
 - **Text hierarchy (4 levels):** `--ink` (primary), `--ink-secondary` (supporting), `--ink-tertiary` (metadata/labels), `--ink-muted` (hints/disabled).
-- **Border radius scale:** `--radius-xs: 6px` · `--radius-sm: 8px` · `--radius-md: 12px` · `--radius-lg: 18px` · `--radius-pill: 999px`.
+- **Border radius scale:** `--radius-xs: 6px` · `--radius-sm: 8px` · `--radius-md: 12px` · `--radius-lg: 24px` (composer) · `--radius-pill: 999px`.
 
 ## Hierarchy & Layout Proportions
 
-- **Shell grid:** `264px` collapsible left rail · `minmax(0, 1fr)` primary conversation stream · `minmax(380px, 42%)` collapsible right Changes drawer.
-- **Reading measure:** `740px` max-width centered column for messages, tool rows, and composer dock.
+- **Shell grid:** `272px` collapsible left rail · `minmax(0, 1fr)` primary conversation stream · `minmax(380px, 42%)` collapsible right Changes drawer.
+- **Reading measure:** `768px` max-width centered column for messages, tool rows, and composer dock.
 - **Type scale:** `10.5px` micro badges/chips (`tabular-nums`) · `11.5–12.5px` controls/metadata · `13.5px` pane titles · `14.5–15px` (`1.68` line-height) conversation prose · `26px` (`-0.03em` tracking) hero title.
 - **Motion:** GPU-composited `transform` and `opacity` only, `120–200ms` duration, `cubic-bezier(0.23, 1, 0.32, 1)` ease-out, `:active` scale `0.97–0.985`, full `prefers-reduced-motion` fallback.
 

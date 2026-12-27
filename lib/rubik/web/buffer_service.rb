@@ -9,12 +9,42 @@ module Rubik
 
       def snapshot
         @session.with_buffer_lock do
+          dirty = sorted_dirty_files
+          diff = buffer_manager.diff_all
           {
             session_id: @session.id,
-            dirty_files: sorted_dirty_files,
-            diff: buffer_manager.diff_all
+            dirty_files: dirty,
+            diff: diff,
+            stats: diff_stats(diff, dirty.size)
           }
         end
+      end
+
+      # Line counts parsed from the unified diff (excluding +++/--- headers
+      # before the first @@ hunk header, so content lines like +++added
+      # still count) so clients can render a summary without re-parsing
+      # the diff text.
+      def diff_stats(diff, file_count)
+        additions = 0
+        deletions = 0
+        seen_hunk = false
+        diff.to_s.each_line do |line|
+          if line.start_with?("diff --git")
+            seen_hunk = false
+            next
+          end
+
+          if line.start_with?("@@")
+            seen_hunk = true
+            next
+          end
+
+          next if !seen_hunk && line.start_with?("+++", "---")
+
+          additions += 1 if line.start_with?("+")
+          deletions += 1 if line.start_with?("-")
+        end
+        { files: file_count, additions: additions, deletions: deletions }
       end
 
       def apply(paths: nil, force: false)

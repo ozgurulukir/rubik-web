@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `DELETE /sessions/:id` endpoint: deletes the persisted transcript file and disposes the in-memory session (CSRF required, `409` while its turn is active). The sidebar exposes it as a two-click delete on each conversation row.
+- Buffer snapshot now includes server-computed `stats` (`files`, `additions`, `deletions`) so the Changes drawer can summarize a diff without re-parsing it.
+- Active sessions expose `created_at`, and the session list falls back to it (plus the last user prompt from live history) so in-memory conversations group and label correctly in the sidebar.
+- Command palette (`Ctrl/Cmd+K` or the "Quick actions" sidebar row) for new conversation, panel/theme/sidebar toggles, and history search.
+- Conversation search filter and Today / Yesterday / Previous 7 days / Older grouping with relative timestamps in the sidebar.
+- Humanized tool activity rows ("Reading `app.rb`", spinner → check), a thinking indicator while a turn runs, per-message Copy actions, and a time-aware greeting on the empty state.
+- `Enter` now sends the prompt (`Shift+Enter` for a new line); `/` focuses the composer; sidebar collapsed state persists across reloads.
+
+### Changed
+- Workspace chrome de-emphasized: session ID and version removed from the sidebar, "Staged buffer" renamed to plain-language "Changes", and empty Changes/Subagents groups hidden until they have content.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

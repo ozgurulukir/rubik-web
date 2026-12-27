@@ -36,7 +36,7 @@ module Rubik
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
                   :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
-                  :subagent_supervisor, :recorder
+                  :subagent_supervisor, :recorder, :created_at
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
@@ -53,6 +53,7 @@ module Rubik
         @worker_thread = nil
         @disposed = false
         @conversation_history = []
+        @created_at = Time.now
 
         boot_runtime!(event_bus)
         boot_recorder!(sessions_dir)
@@ -79,6 +80,7 @@ module Rubik
             turn_active: @turn_active,
             cancel_requested: @cancel_requested,
             disposed: @disposed,
+            created_at: @created_at.iso8601,
             history_size: @conversation_history.size
           }
         end

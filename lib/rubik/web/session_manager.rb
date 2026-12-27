@@ -114,7 +114,7 @@ module Rubik
         key = id.to_s
         session = @mutex.synchronize do
           removed = @sessions.delete(key)
-          @default_id = @sessions.keys.first if @default_id == key
+          @default_id = nil if @default_id == key
           removed
         end
         session&.dispose!

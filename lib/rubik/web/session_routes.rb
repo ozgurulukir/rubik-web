@@ -55,6 +55,25 @@ module Rubik
         req.on "resume" do
           req.post { handle_resume(req, session_id) }
         end
+
+        req.is do
+          req.delete do
+            handle_delete_session(session_id)
+          end
+        end
+      end
+
+      def handle_delete_session(session_id)
+        self.class.history_service.delete_session(session_id)
+      rescue HistoryService::InvalidSessionIdError => e
+        response.status = 400
+        { error: e.message }
+      rescue HistoryService::SessionNotFoundError => e
+        response.status = 404
+        { error: e.message }
+      rescue Session::TurnInProgressError
+        response.status = 409
+        { error: "Turn already in progress" }
       end
 
       def handle_resume(req, session_id)

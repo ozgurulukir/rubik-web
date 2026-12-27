@@ -39,13 +39,19 @@ module Rubik
           next unless session
 
           existing = by_id[id] || {}
+          created_at = session.respond_to?(:created_at) ? session.created_at : nil
+          last_prompt = existing[:last_prompt].to_s.strip
+          last_prompt = last_user_prompt(session) if last_prompt.empty?
           by_id[id] = existing.merge(
             id: session.id, active: true, scope: existing[:scope] || "active",
+            mtime: existing[:mtime] || created_at&.iso8601,
+            created_at: created_at&.iso8601 || existing[:mtime],
+            last_prompt: last_prompt,
             message_count: session.conversation_history.size, active_model: session.active_model, active_role: session.active_role
           )
         end
 
-        by_id.values.sort_by { |entry| [entry[:active] ? 0 : 1, -parse_timestamp(entry[:mtime])] }
+        by_id.values.sort_by { |entry| -parse_timestamp(entry[:mtime] || entry[:created_at]) }
       end
 
       def read_transcript(session_id)
@@ -63,6 +69,22 @@ module Rubik
         raise SessionNotFoundError, "Session '#{id}' not found." unless file
 
         { session_id: id, source: "persisted", messages: parse_transcript_file(file) }
+      end
+
+      # Deletes the persisted transcript file (if any) and disposes the
+      # in-memory session (if active). Raises SessionNotFoundError when the
+      # id is unknown to both stores so callers can answer 404.
+      def delete_session(session_id)
+        id = validate_id!(session_id)
+        active = @session_manager[id]
+        raise Session::TurnInProgressError, "Cannot delete a session while its turn is active." if active&.status&.dig(:turn_active)
+
+        file = find_persisted_file(id)
+        raise SessionNotFoundError, "Session '#{id}' not found." unless file || active
+
+        @session_manager.delete(id) if active
+        File.delete(file) if file && File.file?(file)
+        { deleted: true, session_id: id }
       end
 
       def resume(target_session:, source_session_id:)
@@ -176,6 +198,14 @@ module Rubik
         else
           value
         end
+      end
+
+      def last_user_prompt(session)
+        history = session.respond_to?(:conversation_history) ? session.conversation_history : []
+        last_user = history.reverse.find { |msg| msg[:role].to_s == "user" && !msg[:content].to_s.strip.empty? }
+        redact_text(last_user[:content].to_s)
+      rescue StandardError
+        ""
       end
 
       def parse_timestamp(value)

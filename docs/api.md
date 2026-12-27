@@ -27,6 +27,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
 | `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
+| `DELETE` | `/sessions/:id` | Delete a persisted session transcript and dispose the in-memory session (`400` if the id is invalid, `404` if unknown, `409` if its turn is active, CSRF required) |
 
 ### Turns & Streaming
 
@@ -40,7 +41,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/sessions/:id/buffer` | Return dirty file list and unified diff (`buffer_manager.diff_all`) |
+| `GET` | `/sessions/:id/buffer` | Return dirty file list, unified diff (`buffer_manager.diff_all`), and line stats (`stats: { files, additions, deletions }`) |
 | `POST` | `/sessions/:id/buffer/apply` | Flush staged edits to disk (`paths`, optional `force: true` for baseline conflict override) |
 | `POST` | `/sessions/:id/buffer/discard` | Discard staged edits (`paths` or all dirty files) |
 

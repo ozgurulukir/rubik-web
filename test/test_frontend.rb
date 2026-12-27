@@ -55,11 +55,15 @@ class TestFrontend < Minitest::Test
     assert_includes body, 'id="btn-plan-mode"'
     assert_includes body, 'id="diff-files-strip"'
     assert_includes body, 'id="toast-container"'
+    assert_includes body, 'id="command-palette"'
+    assert_includes body, 'id="history-search"'
+    assert_includes body, 'id="empty-greeting"'
     assert_includes body, 'aria-live="polite"'
     assert_includes body, 'role="log"'
     assert_includes body, 'aria-pressed="true"'
-    assert_includes body, "Ctrl+Enter"
+    assert_includes body, "Enter to send"
     assert_includes body, "Esc"
+    refute_includes body, "session-id-chip"
 
     LOCAL_ASSETS.each do |asset_path|
       assert_includes body, asset_path, "Expected index HTML to reference #{asset_path}"

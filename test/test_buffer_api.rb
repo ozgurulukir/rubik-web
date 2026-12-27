@@ -63,6 +63,25 @@ class TestBufferAPI < Minitest::Test
     assert_equal ["hello.txt"], body["dirty_files"]
     assert_includes body["diff"], "-original"
     assert_includes body["diff"], "+updated"
+    assert_equal({ "files" => 1, "additions" => 1, "deletions" => 1 }, body["stats"])
+  end
+
+  def test_buffer_stats_count_plus_plus_and_minus_minus_content_lines
+    @session.buffer_manager.write("hello.txt", "++added\n--removed\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal({ "files" => 1, "additions" => 2, "deletions" => 1 }, body["stats"])
+  end
+
+  def test_buffer_snapshot_reports_zero_stats_when_clean
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal({ "files" => 0, "additions" => 0, "deletions" => 0 }, body["stats"])
   end
 
   def test_buffer_routes_return_404_for_unknown_session

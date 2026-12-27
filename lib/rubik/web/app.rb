@@ -56,6 +56,7 @@ module Rubik
              require_request_specific_tokens: false,
              check_header: true
       plugin :streaming
+      plugin :all_verbs
       plugin :json
       plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
       plugin :public, root: PUBLIC_ROOT
@@ -76,8 +77,7 @@ module Rubik
             session = self.class.session_manager.default_session
             self.class.view_renderer.render_index(
               session: session,
-              csrf_token: csrf_token,
-              version: VERSION
+              csrf_token: csrf_token
             )
           end
 

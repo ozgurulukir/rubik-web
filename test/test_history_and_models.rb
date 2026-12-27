@@ -68,6 +68,77 @@ class TestHistoryAndModels < Minitest::Test
     assert_equal true, active["active"]
     assert_equal false, persisted["active"]
     assert_includes persisted["last_prompt"], "Explain this repo"
+    refute_nil active["created_at"], "Active sessions should expose created_at for sidebar grouping"
+    refute_nil active["mtime"], "Active sessions should expose an mtime fallback for sidebar grouping"
+  end
+
+  def test_delete_removes_persisted_session_file
+    csrf = fetch_csrf_token
+    delete "/sessions/past_sess_42", {}, json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal true, body["deleted"]
+    assert_equal "past_sess_42", body["session_id"]
+    refute File.exist?(File.join(@sessions_dir, "past_sess_42.jsonl"))
+  end
+
+  def test_delete_unknown_session_returns_404
+    csrf = fetch_csrf_token
+    delete "/sessions/nope_missing_1", {}, json_headers(csrf)
+
+    assert_equal 404, last_response.status
+  end
+
+  def test_delete_requires_csrf
+    delete "/sessions/past_sess_42", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 403, last_response.status
+    assert File.exist?(File.join(@sessions_dir, "past_sess_42.jsonl"))
+  end
+
+  def test_delete_on_subpath_does_not_delete_session
+    csrf = fetch_csrf_token
+    delete "/sessions/past_sess_42/transcript", {}, json_headers(csrf)
+
+    assert_equal 404, last_response.status
+    assert File.exist?(File.join(@sessions_dir, "past_sess_42.jsonl"))
+  end
+
+  def test_delete_active_session_disposes_it
+    csrf = fetch_csrf_token
+    delete "/sessions/active_sess_1", {}, json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    assert_nil @session_manager["active_sess_1"]
+  end
+
+  def test_delete_rejects_while_turn_active_and_retains_session
+    @session.instance_variable_set(:@turn_active, true)
+    csrf = fetch_csrf_token
+    delete "/sessions/active_sess_1", {}, json_headers(csrf)
+
+    assert_equal 409, last_response.status
+    refute_nil @session_manager["active_sess_1"]
+  ensure
+    @session.instance_variable_set(:@turn_active, false)
+  end
+
+  def test_delete_rejects_invalid_session_id
+    csrf = fetch_csrf_token
+    delete "/sessions/..%2F", {}, json_headers(csrf)
+
+    assert_equal 400, last_response.status
+  end
+
+  def test_lists_live_history_last_prompt_for_active_session
+    @session.load_history!([{ role: "user", content: "Live prompt fallback check" }])
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    active = JSON.parse(last_response.body)["sessions"].find { |s| s["id"] == "active_sess_1" }
+    assert_includes active["last_prompt"], "Live prompt fallback check"
   end
 
   def test_reads_persisted_transcript_and_sanitizes_sensitive_keys
