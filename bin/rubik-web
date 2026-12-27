@@ -9,7 +9,7 @@ options = {
   port: 4567,
   root: Dir.pwd,
   allow_remote: false,
-  auth_token: ENV["RUBIK_WEB_TOKEN"],
+  auth_token: ENV.fetch("RUBIK_WEB_TOKEN", nil),
   open: false
 }
 

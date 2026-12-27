@@ -91,12 +91,17 @@ module Rubik
 
       def serialize_live(inst)
         data = inst.respond_to?(:to_h) ? inst.to_h : {}
-        data = fallback_live_data(inst) if data.nil? || data.empty?
-        data = data.merge(prompt: inst.prompt) if inst.respond_to?(:prompt) && !data.key?(:prompt) && !data.key?("prompt")
+        data = fallback_live_data(inst) unless data.is_a?(Hash) && !data.empty?
+        data = normalize_live_keys(data)
+        data[:prompt] = inst.prompt if !data.key?(:prompt) && inst.respond_to?(:prompt)
         data[:prompt] = truncate(data[:prompt], PROMPT_LIMIT) if data.key?(:prompt)
         data[:result] = truncate(data[:result], RESULT_LIMIT) if data.key?(:result)
         data[:id] = data[:id].to_s if data.key?(:id) && !data[:id].nil?
         PayloadSanitizer.sanitize(data)
+      end
+
+      def normalize_live_keys(data)
+        data.each_with_object({}) { |(key, value), acc| acc[key.to_s.to_sym] = value }
       end
 
       # Shape for supervisor entries without a usable #to_h (e.g.
