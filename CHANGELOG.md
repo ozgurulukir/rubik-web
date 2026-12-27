@@ -7,12 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - Remote browser authentication: `BrowserAuth` accepts a Bearer token or an HMAC-signed, expiring `HttpOnly` cookie
   obtained through the CSRF-guarded `/auth` login form, so EventSource and static assets work in browsers without custom
   headers. Wildcard `--allow-remote` binds derive permitted `Host` values from local network interfaces, and
   `RUBIK_WEB_TOKEN` is honored as a token source.
+- Session transcripts now record `tool_call` and `tool_result` step events with sanitized details, so persisted web
+  conversations match Rubik CLI transcripts and render tool cards on hydration and refresh. When a final reply arrives
+  without a trailing streaming chunk, `turn_completed.data.output` is rendered as fallback text.
+- A styled, keyboard-accessible model picker popover (ARIA combobox/listbox) replaces the native `<select>` to match
+  the workspace design system.
+
+### Changed
+
+- Session boot, turn execution, and resource routes extracted into dedicated modules (`SessionBoot`,
+  `SessionTurnExecution`, `SessionResourceRoutes`); turn workers are drained before runtime disposal, cancellation
+  tokens are managed under the state mutex, and approval events are queued in order.
+- `PayloadSanitizer` now covers camelCase, dashed, credential, and cookie keys so provider secrets cannot reach SSE
+  payloads, subagent trackers, or logged failures. The CSP no longer permits external HTTPS image sources, and rejected
+  `Host` headers no longer write to the Rack error log.
+- `EventSource` reconnects with exponential backoff and resyncs busy state on reconnect; async refreshes are sequenced
+  and active-session events are isolated while previewing a transcript.
+- Focus indicators now meet WCAG guidance (including High Contrast compatibility), and user message actions sit outside
+  the bubble so short messages stay compact.
+- `SIGINT`/`SIGTERM` shutdown disposes sessions and closes SSE streams before stopping Puma so Ctrl+C exits cleanly.
+- Gem packaging builds its file list from directory globs so newly added source files are included automatically; docs
+  and API reference aligned with runtime behavior.
+
+### Fixed
+
+- The user prompt is recorded at turn start rather than completion, so reloading mid-turn (or after a cancel or
+  failure) keeps the chat in the transcript.
+- Subagent polling continues after a turn ends while the Subagents tab is open, keeping background helpers from showing
+  a stale `running` state.
+- Force apply on an apply conflict is scoped to the paths of the last non-forced apply instead of overwriting every
+  dirty file on disk.
+- Jumping to a diff file matches the exact path (and suffix) across all headers before falling back to substring
+  matching.
+- `sanitizeUrl` rejects backslash-prefixed URLs such as `/\evil.com` that browsers normalize into protocol-relative
+  external links, and inline Markdown link labels are sanitized.
+- Concurrency and cache edge cases: weak and wildcard `ETag` handling, broadcaster close sentinel ordering, atomic
+  pending wake-notice draining, `SessionManager#activate` leak on `TurnInProgressError`, partial-init disposal, bounded
+  `ApprovalBroker` resolved entries, buffer SSE publishing outside the lock, and consistent model role validation.
 
 ## [0.3.0] - 2026-12-27
 
