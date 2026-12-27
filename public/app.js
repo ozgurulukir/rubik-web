@@ -49,6 +49,7 @@
     btnCancelConflict: document.getElementById("btn-cancel-conflict"),
     diffViewer: document.getElementById("diff-viewer"),
     activeModel: document.getElementById("active-model"),
+    streamSubtitleModel: document.getElementById("stream-subtitle-model"),
     modelSelect: document.getElementById("model-select"),
     historyList: document.getElementById("session-history-list"),
     subagentsGroup: document.getElementById("sidebar-subagents-group"),
@@ -993,6 +994,9 @@
       if (els.activeModel && data.active_model) {
         els.activeModel.textContent = data.active_model;
       }
+      if (els.streamSubtitleModel && data.active_model) {
+        els.streamSubtitleModel.textContent = data.active_model;
+      }
     } catch (_err) {
       // Ignore transient network errors.
     }
@@ -1691,6 +1695,9 @@
       }
       if (els.activeModel && res.data.active_model) {
         els.activeModel.textContent = res.data.active_model;
+      }
+      if (els.streamSubtitleModel && res.data.active_model) {
+        els.streamSubtitleModel.textContent = res.data.active_model;
       }
       showToast(`Switched to ${res.data.active_model || payload.model}`, "info");
     });
