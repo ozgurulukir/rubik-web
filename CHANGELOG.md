@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Buffer snapshot responses now carry a strong `ETag`; clients can revalidate with `If-None-Match` and receive `304 Not Modified` with an empty body when staged changes have not changed, avoiding a full diff transfer and re-render.
+- A `Content-Security-Policy` header (`default-src 'self'`, no inline scripts) is sent on every response, and static assets are served with one-hour public caching.
+
+### Changed
+
+- Workspace redesigned into a calmer, mainstream chat shell: warm graphite/alabaster surfaces, softer larger radii, a `15px` base font, and a larger empty-state hero with suggestion cards.
+- Composer send state is guarded (disabled while a reply is running or the prompt is empty), Plan mode explains itself inline, starting a new conversation asks before discarding staged changes, and the Changes drawer opens automatically when the first staged edit arrives.
+- Streaming assistant text is throttled to one render per animation frame, and the diff view is no longer rebuilt when a buffer refresh brings no changes.
+- Text contrast now meets WCAG AA guidance in both themes (including darker solid fills behind white button labels), touch targets grow to `36–44px` on coarse pointers, and a skip link jumps straight to the conversation.
+- Empty, loading, and disconnected states are clearer: transcript loading shows a progress row, and a lost live connection is surfaced instead of failing silently.
+
+### Fixed
+
+- Previewing a past conversation from the sidebar is now blocked while a reply is in flight (with a plain-language notice and disabled history links), so the live timeline can no longer be overwritten mid-stream.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

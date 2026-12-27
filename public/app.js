@@ -97,7 +97,8 @@
     sseDisconnected: false,
     historySearchTimer: null,
     transcriptLoadingEl: null,
-    transcriptRequestId: 0
+    transcriptRequestId: 0,
+    bufferEtag: null
   };
 
   const emptyHeroTemplate = document.querySelector(".empty-hero");
@@ -249,6 +250,7 @@
   function setTurnBusy(busy) {
     state.busy = busy;
     document.querySelectorAll(".history-resume").forEach((btn) => { btn.disabled = busy; });
+    document.querySelectorAll(".history-link").forEach((btn) => { btn.disabled = busy; });
     if (els.btnNewSession) els.btnNewSession.disabled = busy;
     updateSendState();
     els.btnSend.classList.toggle("hidden", busy);
@@ -872,11 +874,16 @@
 
   async function refreshBuffer() {
     try {
-      const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`);
+      const headers = {};
+      if (state.bufferEtag) headers["If-None-Match"] = state.bufferEtag;
+      const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`, { headers });
+      if (res.status === 304) return;
       if (!res.ok) return;
       const data = await res.json();
       renderDirtyFiles(data.dirty_files, data.stats);
       renderDiff(data.diff);
+      const etag = res.headers.get("ETag");
+      if (etag) state.bufferEtag = etag;
     } catch (_err) {
       // Ignore transient network errors during background refresh.
     }
@@ -1239,6 +1246,10 @@
   }
 
   async function viewTranscript(targetSessionId) {
+    if (state.busy) {
+      showToast("Wait for the current reply to finish first", "warning");
+      return;
+    }
     const requestId = ++state.transcriptRequestId;
     showTranscriptLoading();
     closeMobileSidebar();
@@ -1443,7 +1454,9 @@
           <button type="button" class="btn-icon btn-icon-xs history-delete" title="Delete conversation" aria-label="Delete conversation">${TRASH_ICON}</button>
         </span>
       `;
-      li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
+      const linkBtn = li.querySelector(".history-link");
+      linkBtn.disabled = state.busy === true;
+      linkBtn.addEventListener("click", () => viewTranscript(entry.id));
       const resumeBtn = li.querySelector(".history-resume");
       if (resumeBtn) resumeBtn.setAttribute("aria-label", `Resume conversation: ${label}`);
       if (resumeBtn) {

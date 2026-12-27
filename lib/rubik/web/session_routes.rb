@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module Rubik
   module Web
     # Cohesive Roda route helpers for /sessions/:id/* endpoints.
@@ -258,7 +260,17 @@ module Rubik
         buffer_service = BufferService.new(session)
 
         req.is do
-          req.get { buffer_service.snapshot }
+          req.get do
+            snapshot = buffer_service.snapshot
+            etag = buffer_etag(snapshot)
+            response["ETag"] = etag
+            if req.env["HTTP_IF_NONE_MATCH"] == etag
+              response.status = 304
+              ""
+            else
+              snapshot
+            end
+          end
         end
 
         req.on "apply" do
@@ -292,6 +304,16 @@ module Rubik
             { error: e.message }
           end
         end
+      end
+
+      def buffer_etag(snapshot)
+        stats = snapshot[:stats] || {}
+        payload = [
+          snapshot[:diff].to_s,
+          Array(snapshot[:dirty_files]).join("\n"),
+          stats.values.join(":")
+        ].join("\n")
+        %("#{Digest::SHA256.hexdigest(payload)}")
       end
     end
   end

@@ -67,17 +67,18 @@ Open `http://127.0.0.1:4567` in your browser.
 
 - **Pure-Ruby Embed:** Consumes `rubik` programmatically via its public Ruby API (`Rubik::Config`, `Rubik::Buffer::Manager`, `Rubik::Tools::Registry`, `Rubik::LLM::Router`, `Rubik::Orchestrator::Loop`, `Rubik::EventBus`) — no CLI subprocesses or TTY scraping.
 - **Real-Time SSE Streaming:** Streams assistant output, tool calls and results, LLM retries, approval prompts, buffer updates, and subagent lifecycle events over Rack 3 SSE (`text/event-stream`).
-- **Virtual Buffer Safety:** Agent file edits stage in `Rubik::Buffer::Manager` with unified and side-by-side `diff2html` previews. Nothing writes to disk until you explicitly click **Apply All** (with baseline conflict detection and crash-durable `SnapshotStore` support).
+- **Virtual Buffer Safety:** Agent file edits stage in `Rubik::Buffer::Manager` with unified and side-by-side `diff2html` previews. Nothing writes to disk until you explicitly click **Apply All** (with baseline conflict detection and crash-durable `SnapshotStore` support). Buffer snapshots support conditional GET (`ETag` / `If-None-Match` → `304`), so unchanged diffs are not re-transferred.
 - **Turn Control & Inline Approvals:** Cancel in-flight turns (`Stop` button or `Esc`), and resolve pending interactive approvals or `ask_user` prompts inline without blocking on TTY stdin.
 - **Session History & Model Switching:** Browse persisted sessions, inspect transcripts, resume previous sessions, and switch configured models or roles from the sidebar.
 - **Live Subagent Activity:** Subscribes to `Rubik::EventBus` subagent events (`subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`) with deterministic cleanup on session disposal.
-- **Offline UX & Accessibility:** Zero-build vendored assets in [`public/vendor/`](public/vendor/VERSIONS.md), persistent Dark / Light theme toggle, keyboard shortcuts (`Ctrl+Enter` / `Cmd+Enter` to send, `Esc` to cancel or dismiss banners), `aria-live` status regions, and `:focus-visible` outlines.
+- **Offline UX & Accessibility:** Zero-build vendored assets in [`public/vendor/`](public/vendor/VERSIONS.md), persistent Dark / Light theme toggle, keyboard shortcuts (`Ctrl+Enter` / `Cmd+Enter` to send, `Esc` to cancel or dismiss banners), `aria-live` status regions, `:focus-visible` outlines, a skip link to the conversation, WCAG AA-oriented text contrast in both themes, and `36–44px` touch targets on coarse pointers.
 
 ## Security Boundaries
 
 - **Loopback-only by default:** Binds to `127.0.0.1` and refuses non-loopback hosts unless both `--allow-remote` and `--token` are passed.
 - **DNS rebinding protection:** `Rack::Protection::HostAuthorization` validates the `Host` header on every request.
 - **CSRF protection:** State-mutating routes (`POST`) validate CSRF tokens via Roda `route_csrf`.
+- **Content Security Policy & caching:** Every response sends a strict `Content-Security-Policy` (`default-src 'self'`); static assets are served with `Cache-Control: public, max-age=3600`.
 - **No secrets in browser or logs:** Provider API keys and `SecretStore` values are never serialized into HTML, JSON, SSE payloads, or logs.
 - **Workspace confinement & approval scope:** File, diff, and apply operations go through `Rubik::Buffer::Manager` path sanitization. Virtual buffer approval gates disk writes for staged file edits; it is not an OS sandbox for arbitrary shell commands.
 

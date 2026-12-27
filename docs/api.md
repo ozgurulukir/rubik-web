@@ -41,7 +41,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/sessions/:id/buffer` | Return dirty file list, unified diff (`buffer_manager.diff_all`), and line stats (`stats: { files, additions, deletions }`) |
+| `GET` | `/sessions/:id/buffer` | Return dirty file list, unified diff (`buffer_manager.diff_all`), and line stats (`stats: { files, additions, deletions }`). Sends a strong `ETag` (SHA-256 over the diff, dirty files, and stats); a matching `If-None-Match` request returns `304 Not Modified` with an empty body |
 | `POST` | `/sessions/:id/buffer/apply` | Flush staged edits to disk (`paths`, optional `force: true` for baseline conflict override) |
 | `POST` | `/sessions/:id/buffer/discard` | Discard staged edits (`paths` or all dirty files) |
 
