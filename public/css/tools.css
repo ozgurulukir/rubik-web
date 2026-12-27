@@ -153,6 +153,23 @@
   gap: 8px;
 }
 
+.approval-option-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  background: var(--inset);
+}
+
+.approval-option-check input {
+  accent-color: var(--ruby);
+}
+
 .approval-input {
   flex: 1;
   min-width: 180px;

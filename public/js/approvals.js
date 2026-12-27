@@ -13,6 +13,7 @@ export function renderApprovalCard(data) {
 
   const kind = data.kind || "approval";
   const isAskUser = kind === "ask_user";
+  const isMulti = isAskUser && !!(data.details && data.details.multi_select === true);
   const options = Array.isArray(data.options) ? data.options : [];
   const details = data.details && Object.keys(data.details).length > 0 ? formatJson(data.details) : "";
 
@@ -64,14 +65,26 @@ export function renderApprovalCard(data) {
   if (options.length > 0) {
     const optionsEl = card.querySelector(".approval-options");
     optionsEl.classList.remove("hidden");
-    options.forEach((opt) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn btn-sm";
-      btn.textContent = opt;
-      btn.addEventListener("click", () => submitDecision("answer", opt));
-      optionsEl.appendChild(btn);
-    });
+    if (isMulti) {
+      options.forEach((opt) => {
+        const label = document.createElement("label");
+        label.className = "approval-option-check";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = opt;
+        label.append(box, document.createTextNode(opt));
+        optionsEl.appendChild(label);
+      });
+    } else {
+      options.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm";
+        btn.textContent = opt;
+        btn.addEventListener("click", () => submitDecision("answer", opt));
+        optionsEl.appendChild(btn);
+      });
+    }
   }
 
   const actionsEl = card.querySelector(".approval-actions");
@@ -80,7 +93,19 @@ export function renderApprovalCard(data) {
     answerRow.classList.remove("hidden");
     const inputEl = card.querySelector(".approval-input");
     const submitBtn = card.querySelector(".approval-submit");
-    submitBtn.addEventListener("click", () => submitDecision("answer", inputEl.value));
+    if (isMulti) {
+      inputEl.classList.add("hidden");
+      submitBtn.addEventListener("click", () => {
+        const selected = [...card.querySelectorAll(".approval-option-check input:checked")].map((el) => el.value);
+        if (selected.length === 0) {
+          appendNotice("Select at least one option", "error");
+          return;
+        }
+        submitDecision("answer", JSON.stringify(selected));
+      });
+    } else {
+      submitBtn.addEventListener("click", () => submitDecision("answer", inputEl.value));
+    }
     inputEl.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();
@@ -118,9 +143,11 @@ export function renderApprovalCard(data) {
   if (!isPaletteOpen()) {
     const active = document.activeElement;
     if (!active || active === document.body || active === els.promptInput) {
-      const focusTarget = isAskUser
-        ? card.querySelector(".approval-input")
-        : card.querySelector(".approval-actions .btn");
+      const focusTarget = isMulti
+        ? card.querySelector(".approval-option-check input")
+        : isAskUser
+          ? card.querySelector(".approval-input")
+          : card.querySelector(".approval-actions .btn");
       if (focusTarget) focusTarget.focus();
     }
   }
@@ -135,7 +162,16 @@ export function resolveApprovalCard(data) {
 
   const statusBadge = card.querySelector(".approval-status");
   const decision = data.decision || "resolved";
-  const label = data.answer ? `${decision}: ${data.answer}` : decision;
+  let answerLabel = data.answer;
+  if (typeof answerLabel === "string" && answerLabel.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(answerLabel);
+      if (Array.isArray(parsed)) answerLabel = parsed.join(", ");
+    } catch {
+      // Keep the raw answer text when it is not a JSON array.
+    }
+  }
+  const label = answerLabel ? `${decision}: ${answerLabel}` : decision;
   statusBadge.textContent = label;
   const isPositive = decision === "approve" || decision === "answer";
   statusBadge.className = `badge ${isPositive ? "badge-success" : "badge-error"} approval-status`;

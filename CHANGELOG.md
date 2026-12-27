@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `ask_question` tool now works in web sessions: each session provides a browser-backed human dialog, so questions block the turn worker and render as inline cards (single-choice buttons or free text, multi-select checkboxes for `is_multi_select`) resolved through the existing approvals endpoints, instead of failing with "no UI dialog is available in this runtime context". Cancelling the turn, denying the card, or letting it time out (300s) surfaces as a cancelled question rather than a tool error.
 - Subagent notices now reach the maestro in web sessions: questions, completions, messages, and pauses are enqueued into the active turn (or injected into conversation history when idle), and wake-worthy notices arriving while no turn is running start an autonomous turn — honoring the `subagents.reactive_wakeup` kill-switch — instead of stranding a blocked subagent until its question timed out.
 - Previewing a past conversation from the sidebar is now blocked while a reply is in flight (with a plain-language notice and disabled history links), so the live timeline can no longer be overwritten mid-stream.
 

@@ -36,7 +36,8 @@ module Rubik
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
                   :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
-                  :subagent_supervisor, :subagent_notice_router, :recorder, :created_at
+                  :subagent_supervisor, :subagent_notice_router, :recorder, :created_at,
+                  :ui_dialog
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
@@ -204,6 +205,13 @@ module Rubik
           subagent_supervisor: @subagent_supervisor, commands: {}
         )
         @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
+
+        # Human-dialog coeffect for the ask_question tool: questions block
+        # the turn worker on the ApprovalBroker and render as inline
+        # browser cards. Without this provide the tool fails closed with
+        # "no UI dialog is available in this runtime context".
+        @ui_dialog = WebDialog.new(broker: @approval_broker, disposed: -> { disposed? })
+        @runtime_manager.context.provide(Rubik::Coeffects::UI_DIALOG, @ui_dialog)
 
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
