@@ -47,3 +47,7 @@ jobs:
           bundle exec rake test
           bundle exec rubocop
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1
+        with:
+          # First push via the pending trusted publisher must name the
+          # rubygems.org account ID or the push is rejected.
+          owner: "253644"
