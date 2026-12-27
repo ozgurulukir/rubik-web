@@ -1,36 +1,41 @@
 (() => {
   "use strict";
 
-  const THEME_ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-  const THEME_ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const THEME_STORAGE_KEY = "rubik-web-theme";
+  const THEME_ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const THEME_ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const CHEVRON_ICON = '<svg class="tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 
   const appEl = document.getElementById("app");
   if (!appEl) return;
-
-  const menuBtn = document.getElementById("btn-menu");
-  if (menuBtn) {
-    menuBtn.addEventListener("click", () => {
-      const open = appEl.classList.toggle("sidebar-open");
-      menuBtn.setAttribute("aria-expanded", String(open));
-    });
-  }
 
   const sessionId = appEl.dataset.sessionId;
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
   const csrfToken = csrfMeta ? csrfMeta.getAttribute("content") : "";
 
   const els = {
+    sidebarBackdrop: document.getElementById("sidebar-backdrop"),
+    btnMenu: document.getElementById("btn-menu"),
+    btnCollapseSidebar: document.getElementById("btn-collapse-sidebar"),
+    btnNewSession: document.getElementById("btn-new-session"),
+    conversationTitle: document.getElementById("conversation-title"),
     sseStatus: document.getElementById("sse-status"),
     turnStatus: document.getElementById("turn-status"),
     dirtyCount: document.getElementById("dirty-count"),
     dirtyList: document.getElementById("dirty-files-list"),
+    diffFileCount: document.getElementById("diff-file-count"),
+    diffToggleCount: document.getElementById("diff-toggle-count"),
+    diffFilesStrip: document.getElementById("diff-files-strip"),
     timeline: document.getElementById("timeline"),
+    btnScrollBottom: document.getElementById("btn-scroll-bottom"),
     composerForm: document.getElementById("composer-form"),
     promptInput: document.getElementById("prompt-input"),
+    btnPlanMode: document.getElementById("btn-plan-mode"),
     btnSend: document.getElementById("btn-send"),
     btnStop: document.getElementById("btn-stop"),
     btnRefresh: document.getElementById("btn-refresh-buffer"),
     btnToggleDiff: document.getElementById("btn-toggle-diff"),
+    btnCloseDiff: document.getElementById("btn-close-diff"),
     btnUnified: document.getElementById("btn-diff-unified"),
     btnSbs: document.getElementById("btn-diff-sbs"),
     btnApplyAll: document.getElementById("btn-apply-all"),
@@ -44,10 +49,12 @@
     modelSelect: document.getElementById("model-select"),
     historyList: document.getElementById("session-history-list"),
     btnRefreshHistory: document.getElementById("btn-refresh-history"),
+    subagentsGroup: document.getElementById("sidebar-subagents-group"),
     subagentCount: document.getElementById("subagent-count"),
     subagentList: document.getElementById("subagent-activity-list"),
     btnRefreshSubagents: document.getElementById("btn-refresh-subagents"),
-    btnThemeToggle: document.getElementById("btn-theme-toggle")
+    btnThemeToggle: document.getElementById("btn-theme-toggle"),
+    toastContainer: document.getElementById("toast-container")
   };
 
   const state = {
@@ -59,7 +66,13 @@
     currentAssistantEl: null,
     currentAssistantText: "",
     toolCards: new Map(),
-    approvalCards: new Map()
+    runningTools: [],
+    approvalCards: new Map(),
+    busy: false,
+    planOnly: false,
+    stickToBottom: true,
+    hasCustomTitle: false,
+    resumedFrom: null
   };
 
   function escapeHtml(str) {
@@ -77,6 +90,27 @@
     if (/^\/\//.test(trimmed)) return "";
     if (/^(https?:|mailto:|\/|#)/i.test(trimmed)) return trimmed;
     return "";
+  }
+
+  function showToast(message, kind = "info") {
+    if (!els.toastContainer) return;
+    const toast = document.createElement("div");
+    toast.className = `toast toast-${kind}`;
+    toast.textContent = message;
+    els.toastContainer.appendChild(toast);
+    window.setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transition = "opacity 160ms ease";
+      window.setTimeout(() => toast.remove(), 180);
+    }, 3000);
+  }
+
+  function setConversationTitle(text) {
+    if (!els.conversationTitle || !text) return;
+    const clean = String(text).replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    els.conversationTitle.textContent = clean.length > 64 ? `${clean.slice(0, 64)}…` : clean;
+    state.hasCustomTitle = true;
   }
 
   function renderMarkdown(markdownText) {
@@ -105,21 +139,51 @@
     };
     renderer.code = (token) => {
       const code = typeof token === "string" ? token : token.text || "";
-      const lang = typeof token === "object" && token.lang ? token.lang : "";
+      const lang = typeof token === "object" && token.lang ? token.lang.trim() : "";
+      let inner = escapeHtml(code);
+      let codeClass = "";
       if (window.hljs) {
         try {
-          const highlighted = lang && window.hljs.getLanguage(lang)
+          inner = lang && window.hljs.getLanguage(lang)
             ? window.hljs.highlight(code, { language: lang }).value
             : window.hljs.highlightAuto(code).value;
-          return `<pre><code class="hljs">${highlighted}</code></pre>`;
+          codeClass = ' class="hljs"';
         } catch (_err) {
-          return `<pre><code>${escapeHtml(code)}</code></pre>`;
+          inner = escapeHtml(code);
         }
       }
-      return `<pre><code>${escapeHtml(code)}</code></pre>`;
+      const label = escapeHtml(lang || "text");
+      return `
+        <div class="code-block">
+          <div class="code-block-header">
+            <span class="code-lang">${label}</span>
+            <button type="button" class="btn-copy-code" data-copy-code="true">Copy</button>
+          </div>
+          <pre><code${codeClass}>${inner}</code></pre>
+        </div>
+      `;
     };
 
     return window.marked.parse(raw, { renderer, gfm: true, breaks: true });
+  }
+
+  function isNearBottom() {
+    const gap = els.timeline.scrollHeight - els.timeline.scrollTop - els.timeline.clientHeight;
+    return gap < 110;
+  }
+
+  function updateScrollButton() {
+    if (!els.btnScrollBottom) return;
+    const show = !isNearBottom() && els.timeline.scrollHeight > els.timeline.clientHeight + 120;
+    els.btnScrollBottom.classList.toggle("hidden", !show);
+  }
+
+  function scrollTimeline(force = false) {
+    if (force || state.stickToBottom) {
+      els.timeline.scrollTop = els.timeline.scrollHeight;
+      state.stickToBottom = true;
+    }
+    updateScrollButton();
   }
 
   function clearTimelineEmpty() {
@@ -127,14 +191,12 @@
     if (empty) empty.remove();
   }
 
-  function scrollTimeline() {
-    els.timeline.scrollTop = els.timeline.scrollHeight;
-  }
-
   function setTurnBusy(busy) {
     state.busy = busy;
     document.querySelectorAll(".history-resume").forEach((btn) => { btn.disabled = busy; });
+    if (els.btnNewSession) els.btnNewSession.disabled = busy;
     els.btnSend.disabled = busy;
+    els.btnSend.classList.toggle("hidden", busy);
     if (els.btnStop) {
       els.btnStop.disabled = !busy;
       els.btnStop.classList.toggle("hidden", !busy);
@@ -143,14 +205,15 @@
     els.turnStatus.className = `status-pill ${busy ? "status-running" : "status-idle"}`;
   }
 
-  function appendUserMessage(prompt) {
+  function appendUserMessage(prompt, forceScroll = true) {
     clearTimelineEmpty();
+    if (!state.hasCustomTitle) setConversationTitle(prompt);
     const card = document.createElement("article");
     card.className = "message message-user";
     card.innerHTML = `<div class="message-role">You</div><div class="message-body"></div>`;
     card.querySelector(".message-body").innerHTML = renderMarkdown(prompt);
     els.timeline.appendChild(card);
-    scrollTimeline();
+    scrollTimeline(forceScroll);
   }
 
   function ensureAssistantMessage() {
@@ -184,45 +247,79 @@
     }
   }
 
-  function upsertToolCard(data, isResult) {
-    const key = data.tool_call_id || data.id || data.name || `tool-${Date.now()}`;
-    let card = state.toolCards.get(key);
+  function extractToolPreview(args) {
+    if (!args) return "";
+    if (typeof args === "string") {
+      try {
+        return extractToolPreview(JSON.parse(args));
+      } catch (_err) {
+        return args.trim().split("\n")[0].slice(0, 72);
+      }
+    }
+    if (typeof args === "object") {
+      const keys = ["path", "file_path", "file", "query", "pattern", "command", "cmd", "url", "symbol", "name"];
+      for (const key of keys) {
+        if (args[key] !== undefined && args[key] !== null && String(args[key]).trim()) {
+          return String(args[key]).trim().split("\n")[0].slice(0, 72);
+        }
+      }
+    }
+    return "";
+  }
 
-    if (!card) {
-      card = document.createElement("details");
-      card.className = "tool-card";
-      card.innerHTML = `
-        <summary>
-          <span class="tool-name"></span>
-          <span class="badge badge-muted tool-status">running</span>
-        </summary>
-        <div class="tool-section tool-args-section">
-          <div class="tool-section-label">Arguments</div>
-          <pre class="tool-pre tool-args"></pre>
-        </div>
-        <div class="tool-section tool-output-section hidden">
-          <div class="tool-section-label">Output</div>
-          <pre class="tool-pre tool-output"></pre>
-        </div>
-      `;
-      els.timeline.appendChild(card);
-      state.toolCards.set(key, card);
+  function upsertToolCard(data, isResult) {
+    clearTimelineEmpty();
+    const name = data.name || data.tool || "tool";
+    const explicitKey = data.tool_call_id || data.id || null;
+    let entry = explicitKey ? state.toolCards.get(explicitKey) : null;
+
+    if (!entry && isResult) {
+      entry = state.runningTools.find((item) => item.name === name && !item.done) || null;
     }
 
-    const name = data.name || data.tool || "tool";
+    if (!entry) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "tool-card";
+      wrapper.innerHTML = `
+        <details class="tool-card-inner">
+          <summary>
+            ${CHEVRON_ICON}
+            <span class="tool-name"></span>
+            <span class="tool-preview"></span>
+            <span class="badge badge-muted tool-status">running</span>
+          </summary>
+          <div class="tool-section tool-args-section">
+            <div class="tool-section-label">Arguments</div>
+            <pre class="tool-pre tool-args"></pre>
+          </div>
+          <div class="tool-section tool-output-section hidden">
+            <div class="tool-section-label">Output</div>
+            <pre class="tool-pre tool-output"></pre>
+          </div>
+        </details>
+      `;
+      els.timeline.appendChild(wrapper);
+      entry = { name, el: wrapper, done: false };
+      if (explicitKey) state.toolCards.set(explicitKey, entry);
+      state.runningTools.push(entry);
+    }
+
+    const card = entry.el;
     card.querySelector(".tool-name").textContent = name;
 
-    if (!isResult && data.arguments !== undefined) {
-      card.querySelector(".tool-args").textContent = formatJson(data.arguments);
-    } else if (!isResult && data.args !== undefined) {
-      card.querySelector(".tool-args").textContent = formatJson(data.args);
+    const rawArgs = data.arguments !== undefined ? data.arguments : data.args;
+    if (!isResult && rawArgs !== undefined) {
+      card.querySelector(".tool-args").textContent = formatJson(rawArgs);
+      const preview = extractToolPreview(rawArgs);
+      if (preview) card.querySelector(".tool-preview").textContent = preview;
     }
 
     if (isResult) {
+      entry.done = true;
       const statusBadge = card.querySelector(".tool-status");
-      const isError = data.error || data.status === "error";
+      const isError = Boolean(data.error || data.status === "error");
       statusBadge.textContent = isError ? "error" : "done";
-      statusBadge.className = `badge ${isError ? "status-error" : "status-connected"} tool-status`;
+      statusBadge.className = `badge ${isError ? "badge-error" : "badge-success"} tool-status`;
 
       const outputSection = card.querySelector(".tool-output-section");
       outputSection.classList.remove("hidden");
@@ -233,19 +330,29 @@
     scrollTimeline();
   }
 
+  function finalizeRunningTools(finalStatus) {
+    state.runningTools.forEach((entry) => {
+      if (entry.done) return;
+      entry.done = true;
+      const badge = entry.el.querySelector(".tool-status");
+      if (!badge) return;
+      badge.textContent = finalStatus;
+      badge.className = `badge ${finalStatus === "done" ? "badge-success" : "badge-muted"} tool-status`;
+    });
+    state.runningTools = [];
+  }
+
   function renderApprovalCard(data) {
     const id = data.id;
-    if (!id) return;
-
-    let card = state.approvalCards.get(id);
-    if (card) return;
+    if (!id || state.approvalCards.has(id)) return;
+    clearTimelineEmpty();
 
     const kind = data.kind || "approval";
     const isAskUser = kind === "ask_user";
     const options = Array.isArray(data.options) ? data.options : [];
     const details = data.details && Object.keys(data.details).length > 0 ? formatJson(data.details) : "";
 
-    card = document.createElement("article");
+    const card = document.createElement("article");
     card.className = "approval-card";
     card.dataset.approvalId = id;
     card.innerHTML = `
@@ -339,7 +446,7 @@
 
     els.timeline.appendChild(card);
     state.approvalCards.set(id, card);
-    scrollTimeline();
+    scrollTimeline(true);
   }
 
   function resolveApprovalCard(data) {
@@ -354,7 +461,7 @@
     const label = data.answer ? `${decision}: ${data.answer}` : decision;
     statusBadge.textContent = label;
     const isPositive = decision === "approve" || decision === "answer";
-    statusBadge.className = `badge ${isPositive ? "status-connected" : "status-error"} approval-status`;
+    statusBadge.className = `badge ${isPositive ? "badge-success" : "badge-error"} approval-status`;
   }
 
   async function apiPost(path, body) {
@@ -395,45 +502,84 @@
 
   function renderDirtyFiles(files) {
     state.dirtyFiles = Array.isArray(files) ? files : [];
-    els.dirtyCount.textContent = String(state.dirtyFiles.length);
-    const hasDirty = state.dirtyFiles.length > 0;
+    const count = state.dirtyFiles.length;
+    const hasDirty = count > 0;
+
+    els.dirtyCount.textContent = String(count);
+    els.dirtyCount.classList.toggle("has-items", hasDirty);
+    if (els.diffFileCount) {
+      els.diffFileCount.textContent = String(count);
+      els.diffFileCount.classList.toggle("has-items", hasDirty);
+    }
+    if (els.diffToggleCount) {
+      els.diffToggleCount.textContent = String(count);
+      els.diffToggleCount.classList.toggle("hidden", !hasDirty);
+    }
+    if (els.btnToggleDiff) {
+      els.btnToggleDiff.classList.toggle("has-changes", hasDirty);
+    }
+
     els.btnApplyAll.disabled = !hasDirty;
     els.btnDiscardAll.disabled = !hasDirty;
-    if (els.btnToggleDiff) {
-      els.btnToggleDiff.textContent = hasDirty ? `Buffer (${state.dirtyFiles.length})` : "Buffer";
-    }
 
     els.dirtyList.innerHTML = "";
     if (!hasDirty) {
       const li = document.createElement("li");
-      li.className = "file-empty";
-      li.textContent = "No staged changes";
+      li.className = "list-empty";
+      li.textContent = "Clean working buffer";
       els.dirtyList.appendChild(li);
-      return;
+    } else {
+      state.dirtyFiles.forEach((relPath) => {
+        const li = document.createElement("li");
+        li.className = "file-item";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "file-item-btn";
+        btn.title = relPath;
+        btn.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
+        btn.querySelector(".file-name").textContent = relPath;
+        btn.addEventListener("click", () => {
+          setDiffPaneOpen(true);
+          scrollToDiffFile(relPath);
+        });
+        li.appendChild(btn);
+        els.dirtyList.appendChild(li);
+      });
     }
 
-    state.dirtyFiles.forEach((relPath) => {
-      const li = document.createElement("li");
-      li.className = "file-item";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "file-item-btn";
-      btn.title = relPath;
-      btn.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
-      btn.querySelector(".file-name").textContent = relPath;
-      btn.addEventListener("click", () => {
-        setDiffPaneOpen(true);
-        scrollToDiffFile(relPath);
+    if (els.diffFilesStrip) {
+      els.diffFilesStrip.innerHTML = "";
+      els.diffFilesStrip.classList.toggle("hidden", !hasDirty);
+      state.dirtyFiles.forEach((relPath) => {
+        const row = document.createElement("div");
+        row.className = "diff-file-row";
+        row.innerHTML = `
+          <button type="button" class="diff-file-jump" title="${escapeHtml(relPath)}">
+            <span class="badge badge-dirty">M</span>
+            <span class="file-name">${escapeHtml(relPath)}</span>
+          </button>
+          <div class="diff-file-row-actions">
+            <button type="button" class="btn btn-ghost-danger btn-xs diff-file-discard">Discard</button>
+            <button type="button" class="btn btn-ghost btn-xs diff-file-apply">Apply</button>
+          </div>
+        `;
+        row.querySelector(".diff-file-jump").addEventListener("click", () => scrollToDiffFile(relPath));
+        row.querySelector(".diff-file-apply").addEventListener("click", () => applyBuffer(false, [relPath]));
+        row.querySelector(".diff-file-discard").addEventListener("click", () => discardBuffer([relPath]));
+        els.diffFilesStrip.appendChild(row);
       });
-      li.appendChild(btn);
-      els.dirtyList.appendChild(li);
-    });
+    }
   }
 
   function renderDiff(diffText) {
     state.lastDiff = diffText || "";
     if (!state.lastDiff.trim()) {
-      els.diffViewer.innerHTML = '<div class="diff-empty">Staged edits will appear here before touching disk.</div>';
+      els.diffViewer.innerHTML = `
+        <div class="diff-empty">
+          <div class="diff-empty-title">No staged edits yet</div>
+          <div class="diff-empty-sub">When Rubik edits files, diffs appear here for review before writing to disk.</div>
+        </div>
+      `;
       return;
     }
 
@@ -475,22 +621,31 @@
     els.conflictList.innerHTML = "";
   }
 
-  async function applyBuffer(force) {
+  async function applyBuffer(force, paths = null) {
     hideConflicts();
-    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/apply`, { force: Boolean(force) });
+    const payload = { force: Boolean(force) };
+    if (Array.isArray(paths)) payload.paths = paths;
+    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/apply`, payload);
     if (res.status === 409 && Array.isArray(res.data.conflicts) && res.data.conflicts.length > 0) {
       showConflicts(res.data.conflicts);
     } else if (!res.ok) {
-      appendNotice(res.data.error || "Failed to apply buffer changes.", "error");
+      showToast(res.data.error || "Failed to apply changes", "error");
+    } else {
+      const n = Array.isArray(res.data.applied) ? res.data.applied.length : 0;
+      showToast(n === 1 ? "Applied 1 file to disk" : `Applied ${n} files to disk`, "success");
     }
     await refreshBuffer();
   }
 
-  async function discardBuffer() {
+  async function discardBuffer(paths = null) {
     hideConflicts();
-    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/discard`, {});
+    const payload = Array.isArray(paths) ? { paths } : {};
+    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/discard`, payload);
     if (!res.ok) {
-      appendNotice(res.data.error || "Failed to discard buffer changes.", "error");
+      showToast(res.data.error || "Failed to discard changes", "error");
+    } else {
+      const n = Array.isArray(res.data.discarded) ? res.data.discarded.length : 0;
+      showToast(n === 1 ? "Discarded 1 staged file" : `Discarded ${n} staged files`, "warning");
     }
     await refreshBuffer();
   }
@@ -509,13 +664,13 @@
 
     source.onopen = () => {
       els.sseStatus.textContent = "Connected";
-      els.sseStatus.className = "status-pill status-connected";
+      els.sseStatus.className = "connection-badge status-connected";
     };
 
     source.onerror = () => {
       const closed = source.readyState === EventSource.CLOSED;
       els.sseStatus.textContent = closed ? "Disconnected" : "Reconnecting";
-      els.sseStatus.className = `status-pill ${closed ? "status-error" : "status-connecting"}`;
+      els.sseStatus.className = `connection-badge ${closed ? "status-error" : "status-connecting"}`;
     };
 
     const parseData = (ev) => {
@@ -564,13 +719,16 @@
     source.addEventListener("turn_completed", () => {
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
+      finalizeRunningTools("done");
       setTurnBusy(false);
       refreshBuffer();
+      refreshHistory();
     });
 
     source.addEventListener("turn_cancelled", () => {
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
+      finalizeRunningTools("cancelled");
       setTurnBusy(false);
       appendNotice("Turn cancelled.", "warning");
       refreshBuffer();
@@ -580,8 +738,9 @@
       const data = parseData(ev);
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
+      finalizeRunningTools("error");
       setTurnBusy(false);
-      appendNotice(data.error || "Turn failed.", "error");
+      appendNotice(data.message || data.error || "Turn failed.", "error");
     });
 
     source.addEventListener("buffer_updated", () => {
@@ -620,26 +779,6 @@
     source.addEventListener("unit_state_changed", handleSubagentEvent("unit_state_changed"));
   }
 
-  els.composerForm.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    if (els.btnSend.disabled) return;
-    const prompt = els.promptInput.value.trim();
-    if (!prompt) return;
-
-    appendUserMessage(prompt);
-    els.promptInput.value = "";
-    els.promptInput.style.height = "auto";
-    setTurnBusy(true);
-
-    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, { prompt });
-    if (!res.ok) {
-      setTurnBusy(false);
-      appendNotice(res.data.error || `Request failed (${res.status})`, "error");
-    }
-  });
-
-  const THEME_STORAGE_KEY = "rubik-web-theme";
-
   function readStoredTheme() {
     try {
       const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -669,77 +808,6 @@
     }
   }
 
-  els.promptInput.addEventListener("keydown", (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-      ev.preventDefault();
-      els.composerForm.requestSubmit();
-    }
-  });
-
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    if (els.btnStop && !els.btnStop.classList.contains("hidden") && !els.btnStop.disabled) {
-      ev.preventDefault();
-      els.btnStop.click();
-      return;
-    }
-
-    let dismissed = false;
-    if (els.conflictBanner && !els.conflictBanner.classList.contains("hidden")) {
-      hideConflicts();
-      dismissed = true;
-    }
-    const errorNotices = els.timeline ? els.timeline.querySelectorAll(".notice-error") : [];
-    if (errorNotices.length > 0) {
-      errorNotices.forEach((el) => el.remove());
-      dismissed = true;
-    }
-    if (dismissed) ev.preventDefault();
-  });
-
-  if (els.btnThemeToggle) {
-    els.btnThemeToggle.addEventListener("click", () => toggleTheme());
-  }
-
-  els.btnRefresh.addEventListener("click", () => refreshBuffer());
-  if (els.btnToggleDiff) {
-    els.btnToggleDiff.addEventListener("click", () => {
-      setDiffPaneOpen(appEl.classList.contains("diff-collapsed"));
-    });
-  }
-  if (els.btnStop) {
-    els.btnStop.addEventListener("click", async () => {
-      els.btnStop.disabled = true;
-      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {});
-      if (!res.ok) {
-        els.btnStop.disabled = false;
-        appendNotice(res.data.error || `Cancel failed (${res.status})`, "error");
-      }
-    });
-  }
-  els.btnApplyAll.addEventListener("click", () => applyBuffer(false));
-  els.btnDiscardAll.addEventListener("click", () => discardBuffer());
-  els.btnForceApply.addEventListener("click", () => applyBuffer(true));
-  els.btnCancelConflict.addEventListener("click", () => hideConflicts());
-
-  els.btnUnified.addEventListener("click", () => {
-    state.diffFormat = "line-by-line";
-    els.btnUnified.classList.add("active");
-    els.btnUnified.setAttribute("aria-pressed", "true");
-    els.btnSbs.classList.remove("active");
-    els.btnSbs.setAttribute("aria-pressed", "false");
-    renderDiff(state.lastDiff);
-  });
-
-  els.btnSbs.addEventListener("click", () => {
-    state.diffFormat = "side-by-side";
-    els.btnSbs.classList.add("active");
-    els.btnSbs.setAttribute("aria-pressed", "true");
-    els.btnUnified.classList.remove("active");
-    els.btnUnified.setAttribute("aria-pressed", "false");
-    renderDiff(state.lastDiff);
-  });
-
   async function refreshModels() {
     if (!els.modelSelect) return;
     try {
@@ -752,9 +820,7 @@
       models.forEach((entry) => {
         const opt = document.createElement("option");
         opt.value = JSON.stringify({ role: entry.role, model: entry.name });
-        opt.textContent = entry.provider
-          ? `${entry.role}: ${entry.provider}/${entry.name}`
-          : `${entry.role}: ${entry.name}`;
+        opt.textContent = `${entry.name} (${entry.role})`;
         if (entry.role === data.active_role && entry.name === data.active_model) {
           opt.selected = true;
         }
@@ -765,7 +831,7 @@
         els.activeModel.textContent = data.active_model;
       }
     } catch (_err) {
-      // Ignore transient network errors during background refresh.
+      // Ignore transient network errors.
     }
   }
 
@@ -773,15 +839,29 @@
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     state.toolCards.clear();
+    state.runningTools = [];
     state.approvalCards.clear();
     els.timeline.innerHTML = "";
-    if (messages.length === 0) {
-      els.timeline.innerHTML = '<div class="timeline-empty">No messages in this session.</div>';
+
+    const displayable = messages.filter((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim());
+    if (displayable.length === 0) {
+      els.timeline.innerHTML = '<div class="timeline-empty"><div class="diff-empty-sub">No messages in this session yet.</div></div>';
+      els.conversationTitle.textContent = "New conversation";
+      state.hasCustomTitle = false;
       return;
     }
-    messages.forEach((msg) => {
+
+    const firstUser = displayable.find((m) => m.role === "user");
+    if (firstUser) {
+      setConversationTitle(firstUser.content);
+    } else {
+      els.conversationTitle.textContent = "New conversation";
+      state.hasCustomTitle = false;
+    }
+
+    displayable.forEach((msg) => {
       if (msg.role === "user") {
-        appendUserMessage(msg.content || "");
+        appendUserMessage(msg.content || "", false);
       } else if (msg.role === "assistant") {
         const card = document.createElement("article");
         card.className = "message message-assistant";
@@ -790,22 +870,56 @@
         els.timeline.appendChild(card);
       }
     });
-    scrollTimeline();
+    scrollTimeline(true);
+  }
+
+  async function hydrateActiveSession() {
+    try {
+      const [statusRes, transcriptRes, approvalsRes] = await Promise.all([
+        fetch(`/sessions/${encodeURIComponent(sessionId)}/status`),
+        fetch(`/sessions/${encodeURIComponent(sessionId)}/transcript`),
+        fetch(`/sessions/${encodeURIComponent(sessionId)}/approvals`)
+      ]);
+
+      if (statusRes.ok) {
+        const statusData = await statusRes.json();
+        if (statusData.turn_active) setTurnBusy(true);
+      }
+
+      if (transcriptRes.ok) {
+        const tData = await transcriptRes.json();
+        const msgs = Array.isArray(tData.messages) ? tData.messages : [];
+        if (msgs.some((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim())) {
+          renderTranscriptMessages(msgs);
+        }
+      }
+
+      if (approvalsRes.ok) {
+        const aData = await approvalsRes.json();
+        const pending = Array.isArray(aData.approvals) ? aData.approvals : [];
+        pending.forEach((item) => renderApprovalCard(item));
+      }
+    } catch (_err) {
+      // Non-fatal on initial boot.
+    }
   }
 
   async function viewTranscript(targetSessionId) {
     try {
       const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
       if (!res.ok) {
-        appendNotice(`Failed to load transcript for ${targetSessionId}`, "error");
+        showToast(`Failed to load transcript for ${targetSessionId}`, "error");
         return;
       }
       const data = await res.json();
+      state.hasCustomTitle = false;
       renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
-      appendNotice(`Viewing transcript for session ${targetSessionId}`, "warning");
-      scrollTimeline();
+      if (targetSessionId !== sessionId) {
+        appendNotice(`Previewing read-only transcript (${targetSessionId}). Click Resume in the sidebar to continue it.`, "warning");
+      }
+      closeMobileSidebar();
     } catch (_err) {
-      appendNotice(`Network error loading transcript for ${targetSessionId}`, "error");
+      showToast("Network error loading transcript", "error");
     }
   }
 
@@ -814,7 +928,7 @@
       activate: true
     });
     if (!res.ok) {
-      appendNotice(res.data.error || `Failed to resume session ${sourceSessionId}`, "error");
+      showToast(res.data.error || `Failed to resume session`, "error");
       return;
     }
     if (res.data.activated) {
@@ -822,10 +936,22 @@
       return;
     }
     state.resumedFrom = sourceSessionId;
+    state.hasCustomTitle = false;
     renderTranscriptMessages(Array.isArray(res.data.messages) ? res.data.messages : []);
     refreshHistory();
-    appendNotice(`Resumed session ${sourceSessionId} (${res.data.message_count} messages)`, "warning");
-    scrollTimeline();
+    showToast(`Resumed conversation (${res.data.message_count} messages)`, "success");
+  }
+
+  async function createNewSession() {
+    if (state.busy) return;
+    if (els.btnNewSession) els.btnNewSession.disabled = true;
+    const res = await apiPost("/sessions", {});
+    if (!res.ok) {
+      if (els.btnNewSession) els.btnNewSession.disabled = false;
+      showToast(res.data.error || "Could not start new conversation", "error");
+      return;
+    }
+    window.location.reload();
   }
 
   async function refreshHistory() {
@@ -839,65 +965,53 @@
       els.historyList.innerHTML = "";
       if (sessions.length === 0) {
         const li = document.createElement("li");
-        li.className = "file-empty";
-        li.textContent = "No past sessions";
+        li.className = "list-empty";
+        li.textContent = "No past conversations";
         els.historyList.appendChild(li);
         return;
       }
 
       sessions.forEach((entry) => {
         const li = document.createElement("li");
-        li.className = "history-item";
-        const label = entry.last_prompt || entry.id;
+        const isCurrent = entry.id === sessionId || entry.active;
+        li.className = `history-item${isCurrent ? " is-active" : ""}`;
+        const label = (entry.last_prompt || "").trim() || `Session ${entry.id.slice(0, 8)}`;
         li.innerHTML = `
           <button type="button" class="history-link" title="${escapeHtml(entry.id)}">
-            <span class="history-id">${escapeHtml(entry.id)}</span>
             <span class="history-preview">${escapeHtml(label)}</span>
+            <span class="history-meta">${escapeHtml(entry.id.slice(0, 14))}</span>
           </button>
-          ${entry.active ? '<span class="badge badge-accent">active</span>' : entry.id === state.resumedFrom ? '<span class="badge badge-accent" title="Loaded into the active session">resumed</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume" title="Load this conversation into the active session">Resume</button>'}
+          ${isCurrent ? '<span class="active-dot" title="Active session"></span>' : '<button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation">Resume</button>'}
         `;
         li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
         const resumeBtn = li.querySelector(".history-resume");
         if (resumeBtn) {
           resumeBtn.disabled = state.busy === true;
-          resumeBtn.addEventListener("click", () => resumeSession(entry.id));
+          resumeBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            resumeSession(entry.id);
+          });
         }
         els.historyList.appendChild(li);
       });
     } catch (_err) {
-      // Ignore transient network errors during background refresh.
+      // Ignore transient network errors.
     }
-  }
-
-  if (els.modelSelect) {
-    els.modelSelect.addEventListener("change", async () => {
-      let payload = {};
-      try {
-        payload = JSON.parse(els.modelSelect.value);
-      } catch (_err) {
-        payload = { model: els.modelSelect.value };
-      }
-      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
-      if (!res.ok) {
-        appendNotice(res.data.error || "Failed to switch model", "error");
-        return;
-      }
-      if (els.activeModel && res.data.active_model) {
-        els.activeModel.textContent = res.data.active_model;
-      }
-    });
   }
 
   function renderSubagents() {
     if (!els.subagentList || !els.subagentCount) return;
     const entries = Array.isArray(state.subagents) ? state.subagents : [];
     els.subagentCount.textContent = String(entries.length);
+    if (els.subagentsGroup) {
+      els.subagentsGroup.classList.toggle("is-empty", entries.length === 0);
+    }
     els.subagentList.innerHTML = "";
 
     if (entries.length === 0) {
       const li = document.createElement("li");
-      li.className = "file-empty";
-      li.textContent = "No subagent activity";
+      li.className = "list-empty";
+      li.textContent = "No active subagents";
       els.subagentList.appendChild(li);
       return;
     }
@@ -917,7 +1031,7 @@
       const statusText = String(entry.status || entry.event || "info");
       const isError = /error|fail|paused/i.test(statusText) || entry.event === "subagent_error_paused";
       const isDone = /complete|done/i.test(statusText) || entry.event === "subagent_completed";
-      statusEl.className = `badge ${isError ? "status-error" : (isDone ? "status-connected" : "badge-accent")}`;
+      statusEl.className = `badge ${isError ? "badge-error" : (isDone ? "badge-success" : "badge-accent")}`;
       statusEl.textContent = statusText;
 
       header.appendChild(idEl);
@@ -944,21 +1058,195 @@
       state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
       renderSubagents();
     } catch (_err) {
-      // Ignore transient network errors during background refresh.
+      // Ignore transient network errors.
     }
   }
 
-  if (els.btnRefreshHistory) {
-    els.btnRefreshHistory.addEventListener("click", () => refreshHistory());
+  function closeMobileSidebar() {
+    appEl.classList.remove("sidebar-open");
+    if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "false");
   }
 
-  if (els.btnRefreshSubagents) {
-    els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
+  function toggleSidebar() {
+    if (window.innerWidth <= 1024) {
+      const open = appEl.classList.toggle("sidebar-open");
+      if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(open));
+    } else {
+      const collapsed = appEl.classList.toggle("sidebar-collapsed");
+      if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(!collapsed));
+    }
   }
 
-  document.querySelectorAll(".suggestion-chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const prompt = chip.getAttribute("data-prompt") || "";
+  /* Event Bindings */
+  if (els.btnMenu) els.btnMenu.addEventListener("click", toggleSidebar);
+  if (els.btnCollapseSidebar) els.btnCollapseSidebar.addEventListener("click", toggleSidebar);
+  if (els.sidebarBackdrop) els.sidebarBackdrop.addEventListener("click", closeMobileSidebar);
+  if (els.btnNewSession) els.btnNewSession.addEventListener("click", createNewSession);
+
+  if (els.btnPlanMode) {
+    els.btnPlanMode.addEventListener("click", () => {
+      state.planOnly = !state.planOnly;
+      els.btnPlanMode.setAttribute("aria-pressed", String(state.planOnly));
+      showToast(state.planOnly ? "Plan mode enabled (read-only)" : "Agent mode enabled", "info");
+    });
+  }
+
+  els.timeline.addEventListener("scroll", () => {
+    state.stickToBottom = isNearBottom();
+    updateScrollButton();
+  });
+
+  if (els.btnScrollBottom) {
+    els.btnScrollBottom.addEventListener("click", () => scrollTimeline(true));
+  }
+
+  // Event delegation for Copy buttons on code blocks
+  els.timeline.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest('button[data-copy-code="true"]');
+    if (!btn) return;
+    const block = btn.closest(".code-block");
+    const codeEl = block ? block.querySelector("pre code") : null;
+    if (!codeEl) return;
+
+    try {
+      await navigator.clipboard.writeText(codeEl.textContent || "");
+      btn.textContent = "Copied";
+      btn.classList.add("copied");
+      window.setTimeout(() => {
+        btn.textContent = "Copy";
+        btn.classList.remove("copied");
+      }, 1600);
+    } catch (_err) {
+      showToast("Clipboard unavailable", "error");
+    }
+  });
+
+  els.composerForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (state.busy) return;
+    const prompt = els.promptInput.value.trim();
+    if (!prompt) return;
+
+    appendUserMessage(prompt, true);
+    els.promptInput.value = "";
+    els.promptInput.style.height = "auto";
+    setTurnBusy(true);
+
+    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, {
+      prompt,
+      plan_only: state.planOnly
+    });
+    if (!res.ok) {
+      setTurnBusy(false);
+      appendNotice(res.data.error || `Request failed (${res.status})`, "error");
+    }
+  });
+
+  els.promptInput.addEventListener("keydown", (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+      ev.preventDefault();
+      els.composerForm.requestSubmit();
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    if (els.btnStop && !els.btnStop.classList.contains("hidden") && !els.btnStop.disabled) {
+      ev.preventDefault();
+      els.btnStop.click();
+      return;
+    }
+
+    if (appEl.classList.contains("sidebar-open")) {
+      closeMobileSidebar();
+      ev.preventDefault();
+      return;
+    }
+
+    let dismissed = false;
+    if (els.conflictBanner && !els.conflictBanner.classList.contains("hidden")) {
+      hideConflicts();
+      dismissed = true;
+    }
+    const errorNotices = els.timeline ? els.timeline.querySelectorAll(".notice-error") : [];
+    if (errorNotices.length > 0) {
+      errorNotices.forEach((el) => el.remove());
+      dismissed = true;
+    }
+    if (dismissed) ev.preventDefault();
+  });
+
+  if (els.btnThemeToggle) els.btnThemeToggle.addEventListener("click", toggleTheme);
+  if (els.btnRefresh) els.btnRefresh.addEventListener("click", refreshBuffer);
+  if (els.btnRefreshHistory) els.btnRefreshHistory.addEventListener("click", refreshHistory);
+  if (els.btnRefreshSubagents) els.btnRefreshSubagents.addEventListener("click", refreshSubagents);
+
+  if (els.btnToggleDiff) {
+    els.btnToggleDiff.addEventListener("click", () => {
+      setDiffPaneOpen(appEl.classList.contains("diff-collapsed"));
+    });
+  }
+  if (els.btnCloseDiff) {
+    els.btnCloseDiff.addEventListener("click", () => setDiffPaneOpen(false));
+  }
+
+  if (els.btnStop) {
+    els.btnStop.addEventListener("click", async () => {
+      els.btnStop.disabled = true;
+      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {});
+      if (!res.ok) {
+        els.btnStop.disabled = false;
+        showToast(res.data.error || `Cancel failed (${res.status})`, "error");
+      }
+    });
+  }
+
+  els.btnApplyAll.addEventListener("click", () => applyBuffer(false));
+  els.btnDiscardAll.addEventListener("click", () => discardBuffer());
+  els.btnForceApply.addEventListener("click", () => applyBuffer(true));
+  els.btnCancelConflict.addEventListener("click", () => hideConflicts());
+
+  els.btnUnified.addEventListener("click", () => {
+    state.diffFormat = "line-by-line";
+    els.btnUnified.classList.add("active");
+    els.btnUnified.setAttribute("aria-pressed", "true");
+    els.btnSbs.classList.remove("active");
+    els.btnSbs.setAttribute("aria-pressed", "false");
+    renderDiff(state.lastDiff);
+  });
+
+  els.btnSbs.addEventListener("click", () => {
+    state.diffFormat = "side-by-side";
+    els.btnSbs.classList.add("active");
+    els.btnSbs.setAttribute("aria-pressed", "true");
+    els.btnUnified.classList.remove("active");
+    els.btnUnified.setAttribute("aria-pressed", "false");
+    renderDiff(state.lastDiff);
+  });
+
+  if (els.modelSelect) {
+    els.modelSelect.addEventListener("change", async () => {
+      let payload = {};
+      try {
+        payload = JSON.parse(els.modelSelect.value);
+      } catch (_err) {
+        payload = { model: els.modelSelect.value };
+      }
+      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
+      if (!res.ok) {
+        showToast(res.data.error || "Failed to switch model", "error");
+        return;
+      }
+      if (els.activeModel && res.data.active_model) {
+        els.activeModel.textContent = res.data.active_model;
+      }
+      showToast(`Switched to ${res.data.active_model || payload.model}`, "info");
+    });
+  }
+
+  document.querySelectorAll(".suggestion-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      const prompt = card.getAttribute("data-prompt") || "";
       if (!els.promptInput) return;
       els.promptInput.value = prompt;
       els.promptInput.focus();
@@ -978,6 +1266,7 @@
 
   applyTheme(readStoredTheme());
   connectEvents();
+  hydrateActiveSession();
   refreshBuffer();
   refreshModels();
   refreshHistory();

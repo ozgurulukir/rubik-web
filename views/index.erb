@@ -5,132 +5,185 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="<%= h(csrf_token) %>">
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
-  <title>rubik-web</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2310a37f'/%3E%3Cpath d='M7 7h4v4H7zM13 7h4v4h-4zM7 13h4v4H7zM13 13h4v4h-4z' fill='white' opacity='0.92'/%3E%3C/svg%3E">
+  <title>Rubik — <%= h(workspace_name) %></title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23d93848'/%3E%3Crect x='5' y='5' width='6' height='6' rx='1.5' fill='white'/%3E%3Crect x='13' y='5' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='5' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='13' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.9'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/vendor/github-dark.min.css">
   <link rel="stylesheet" href="/vendor/diff2html.min.css">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <div id="app" class="workspace-grid diff-collapsed" data-session-id="<%= h(session_id) %>">
+  <div id="app" class="workspace-shell diff-collapsed" data-session-id="<%= h(session_id) %>">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
     <aside id="sidebar" class="pane pane-sidebar" aria-label="Workspace sidebar">
       <header class="sidebar-header">
         <div class="brand">
-          <span class="brand-logo" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
               <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
-              <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.55"/>
-              <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.55"/>
-              <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.85"/>
+              <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+              <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+              <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.88"/>
             </svg>
           </span>
-          <span class="brand-name">rubik</span>
+          <span class="brand-name">Rubik</span>
           <span class="brand-version">v<%= h(version) %></span>
         </div>
         <div class="header-controls">
-          <button type="button" id="btn-theme-toggle" class="btn-icon" aria-label="Toggle color theme" aria-pressed="false" title="Toggle dark/light theme"></button>
-          <span id="sse-status" class="status-pill status-connecting" aria-live="polite">Connecting</span>
+          <button type="button" id="btn-theme-toggle" class="btn-icon" aria-label="Toggle color theme" aria-pressed="false" title="Toggle theme"></button>
+          <button type="button" id="btn-collapse-sidebar" class="btn-icon" aria-label="Collapse sidebar" title="Toggle sidebar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
         </div>
       </header>
 
-      <section class="sidebar-section sidebar-workspace">
-        <div class="workspace-card">
-          <div class="workspace-label">Workspace</div>
-          <div id="workspace-root" class="workspace-path" title="<%= h(workspace_root) %>"><%= h(workspace_root) %></div>
+      <div class="sidebar-top-actions">
+        <button type="button" id="btn-new-session" class="btn-new-chat">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New conversation</span>
+        </button>
+
+        <div class="workspace-pill" title="<%= h(workspace_root) %>">
+          <svg class="workspace-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+          <div class="workspace-meta">
+            <span class="workspace-name"><%= h(workspace_name) %></span>
+            <span id="workspace-root" class="workspace-path"><%= h(workspace_root) %></span>
+          </div>
         </div>
         <span id="active-model" class="sr-only"><%= h(active_model) %></span>
-        <div class="meta-row meta-row-stack">
-          <label for="model-select" class="meta-label">Model</label>
-          <select id="model-select" class="sidebar-select" aria-label="Model and role">
-            <option value=""><%= h(active_model) %></option>
-          </select>
-        </div>
-        <div class="meta-row meta-row-session">
-          <span class="meta-label">Session</span>
-          <code class="mono-inline" title="<%= h(session_id) %>"><%= h(session_id) %></code>
-        </div>
-      </section>
+      </div>
 
-      <section class="sidebar-section sidebar-history">
-        <div class="section-header">
-          <h2 class="section-title">History</h2>
-          <button type="button" id="btn-refresh-history" class="btn-icon" aria-label="Refresh session history" title="Refresh session history">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          </button>
-        </div>
-        <ul id="session-history-list" class="file-list history-list">
-          <li class="file-empty">No past sessions</li>
-        </ul>
-      </section>
+      <div class="sidebar-scroll">
+        <section class="sidebar-group sidebar-history">
+          <div class="section-header">
+            <h2 class="section-title">Conversations</h2>
+            <button type="button" id="btn-refresh-history" class="btn-icon btn-icon-xs" aria-label="Refresh session history" title="Refresh history">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </button>
+          </div>
+          <ul id="session-history-list" class="nav-list history-list">
+            <li class="list-empty">No past conversations</li>
+          </ul>
+        </section>
 
-      <section class="sidebar-section sidebar-subagents">
-        <div class="section-header">
-          <h2 class="section-title">Subagents <span id="subagent-count" class="count-chip">0</span></h2>
-          <button type="button" id="btn-refresh-subagents" class="btn-icon" aria-label="Refresh subagent activity" title="Refresh subagent activity">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          </button>
-        </div>
-        <ul id="subagent-activity-list" class="file-list subagent-list">
-          <li class="file-empty">No subagent activity</li>
-        </ul>
-      </section>
+        <section class="sidebar-group sidebar-files" id="sidebar-staged-group">
+          <div class="section-header">
+            <h2 class="section-title">Staged buffer <span id="dirty-count" class="count-chip">0</span></h2>
+            <button type="button" id="btn-refresh-buffer" class="btn-icon btn-icon-xs" aria-label="Refresh staged buffer" title="Refresh staged buffer">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </button>
+          </div>
+          <ul id="dirty-files-list" class="nav-list">
+            <li class="list-empty">Clean working buffer</li>
+          </ul>
+        </section>
 
-      <section class="sidebar-section sidebar-files">
-        <div class="section-header">
-          <h2 class="section-title">Staged Changes <span id="dirty-count" class="count-chip">0</span></h2>
-          <button type="button" id="btn-refresh-buffer" class="btn-icon" aria-label="Refresh staged buffer" title="Refresh staged buffer">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          </button>
-        </div>
-        <ul id="dirty-files-list" class="file-list">
-          <li class="file-empty">No staged changes</li>
-        </ul>
-      </section>
+        <section class="sidebar-group sidebar-subagents is-empty" id="sidebar-subagents-group">
+          <div class="section-header">
+            <h2 class="section-title">Subagents <span id="subagent-count" class="count-chip">0</span></h2>
+            <button type="button" id="btn-refresh-subagents" class="btn-icon btn-icon-xs" aria-label="Refresh subagent activity" title="Refresh subagents">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </button>
+          </div>
+          <ul id="subagent-activity-list" class="nav-list subagent-list">
+            <li class="list-empty">No active subagents</li>
+          </ul>
+        </section>
+      </div>
+
+      <footer class="sidebar-footer">
+        <span id="sse-status" class="connection-badge status-connecting" aria-live="polite">Connecting</span>
+        <code class="session-id-chip" title="Session ID: <%= h(session_id) %>"><%= h(session_id) %></code>
+      </footer>
     </aside>
 
     <main id="stream-pane" class="pane pane-stream" aria-label="Agent stream">
       <header class="pane-header stream-header">
-        <button type="button" id="btn-menu" class="btn-icon btn-menu" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <h1 class="pane-title">New conversation</h1>
+        <div class="stream-header-left">
+          <button type="button" id="btn-menu" class="btn-icon btn-menu" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false" title="Toggle sidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
+          <h1 id="conversation-title" class="pane-title">New conversation</h1>
+        </div>
         <div class="header-controls">
           <span id="turn-status" class="status-pill status-idle" aria-live="polite">Idle</span>
-          <button type="button" id="btn-toggle-diff" class="btn btn-ghost btn-sm btn-buffer-toggle" aria-controls="diff-pane" aria-expanded="false">Buffer</button>
+          <button type="button" id="btn-toggle-diff" class="btn-changes-toggle" aria-controls="diff-pane" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
+            <span id="diff-toggle-label">Changes</span>
+            <span id="diff-toggle-count" class="changes-badge hidden">0</span>
+          </button>
         </div>
       </header>
 
-      <section id="timeline" class="timeline" role="log" aria-live="polite" aria-relevant="additions text">
-        <div class="timeline-empty">
-          <div class="empty-hero">
-            <div class="empty-logo" aria-hidden="true">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-                <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
-                <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
-                <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
-                <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.85"/>
-              </svg>
-            </div>
-            <h2 class="empty-title">How can I help you today?</h2>
-            <p class="empty-subtitle">Ask Rubik to explore your repository, plan changes, or stage safe edits in the virtual buffer.</p>
-            <div class="empty-suggestions">
-              <button type="button" class="suggestion-chip" data-prompt="Summarize the architecture and key files in this repository.">Explain repository architecture</button>
-              <button type="button" class="suggestion-chip" data-prompt="Review recent code changes for potential bugs or edge cases.">Review for bugs &amp; edge cases</button>
-              <button type="button" class="suggestion-chip" data-prompt="Run a test and linting check plan for this project.">Plan test &amp; lint checks</button>
+      <div class="timeline-stage">
+        <section id="timeline" class="timeline" role="log" aria-live="polite" aria-relevant="additions text">
+          <div class="timeline-empty">
+            <div class="empty-hero">
+              <div class="empty-logo" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
+                  <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+                  <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+                  <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.88"/>
+                </svg>
+              </div>
+              <div class="empty-eyebrow"><%= h(workspace_name) %></div>
+              <h2 class="empty-title">What are we building today?</h2>
+              <p class="empty-subtitle">Explore code, plan changes, or edit files safely in Rubik's virtual staging buffer before anything touches disk.</p>
+              <div class="empty-suggestions">
+                <button type="button" class="suggestion-card" data-prompt="Summarize the architecture and key files in this repository.">
+                  <span class="suggestion-title">Explain architecture</span>
+                  <span class="suggestion-desc">Map key modules, entrypoints, and data flow</span>
+                </button>
+                <button type="button" class="suggestion-card" data-prompt="Review recent code changes for potential bugs, security issues, or edge cases.">
+                  <span class="suggestion-title">Audit for bugs &amp; edge cases</span>
+                  <span class="suggestion-desc">Inspect logic, error handling, and safety</span>
+                </button>
+                <button type="button" class="suggestion-card" data-prompt="Propose a focused refactoring plan to improve readability and testability.">
+                  <span class="suggestion-title">Plan a refactor</span>
+                  <span class="suggestion-desc">Identify hotspots without modifying files yet</span>
+                </button>
+                <button type="button" class="suggestion-card" data-prompt="Check the test suite setup and suggest missing test coverage for critical paths.">
+                  <span class="suggestion-title">Find test gaps</span>
+                  <span class="suggestion-desc">Highlight untested flows and edge cases</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <button type="button" id="btn-scroll-bottom" class="scroll-bottom-btn hidden" aria-label="Scroll to latest message">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+          <span>Latest</span>
+        </button>
+      </div>
 
       <div class="composer-dock">
         <form id="composer-form" class="composer" autocomplete="off">
           <label for="prompt-input" class="sr-only">Prompt</label>
-          <textarea id="prompt-input" name="prompt" rows="2" placeholder="Ask Rubik to inspect, plan, or edit your workspace..."></textarea>
-          <div class="composer-actions">
-            <span class="composer-hint">Ctrl+Enter to send · Esc to stop</span>
-            <div class="composer-buttons">
-              <button type="button" id="btn-stop" class="btn btn-danger btn-sm hidden" aria-label="Stop active turn" disabled>Stop</button>
-              <button type="submit" id="btn-send" class="btn btn-primary btn-sm" aria-label="Send prompt">
+          <textarea id="prompt-input" name="prompt" rows="1" placeholder="Ask Rubik anything about <%= h(workspace_name) %>..."></textarea>
+          <div class="composer-bar">
+            <div class="composer-controls-left">
+              <div class="composer-select-wrap">
+                <label for="model-select" class="sr-only">Model and role</label>
+                <select id="model-select" class="composer-select" aria-label="Model and role">
+                  <option value=""><%= h(active_model) %></option>
+                </select>
+              </div>
+              <button type="button" id="btn-plan-mode" class="mode-pill" aria-pressed="false" title="Toggle read-only Plan mode">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                <span>Plan</span>
+              </button>
+            </div>
+            <div class="composer-controls-right">
+              <span class="composer-hint">Ctrl+Enter to send · Esc to stop</span>
+              <button type="button" id="btn-stop" class="btn-stop hidden" aria-label="Stop active turn" disabled>
+                <span class="stop-square" aria-hidden="true"></span>
+                <span>Stop</span>
+              </button>
+              <button type="submit" id="btn-send" class="btn-send" aria-label="Send prompt">
                 <span class="sr-only">Send</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
               </button>
             </div>
           </div>
@@ -139,18 +192,31 @@
     </main>
 
     <aside id="diff-pane" class="pane pane-diff" aria-label="Buffer diff viewer">
-      <header class="pane-header">
-        <h2 class="pane-title">Changes</h2>
-        <div class="segmented-control" role="group" aria-label="Diff view mode">
-          <button type="button" id="btn-diff-unified" class="btn btn-sm active" aria-label="Unified diff view" aria-pressed="true">Unified</button>
-          <button type="button" id="btn-diff-sbs" class="btn btn-sm" aria-label="Side-by-side diff view" aria-pressed="false">Side-by-Side</button>
+      <header class="pane-header diff-header">
+        <div class="diff-header-left">
+          <h2 class="pane-title">Staged Changes</h2>
+          <span id="diff-file-count" class="count-chip">0</span>
+        </div>
+        <div class="header-controls">
+          <div class="segmented-control" role="group" aria-label="Diff view mode">
+            <button type="button" id="btn-diff-unified" class="seg-btn active" aria-label="Unified diff view" aria-pressed="true">Unified</button>
+            <button type="button" id="btn-diff-sbs" class="seg-btn" aria-label="Side-by-side diff view" aria-pressed="false">Split</button>
+          </div>
+          <button type="button" id="btn-close-diff" class="btn-icon" aria-label="Close changes panel" title="Close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
       </header>
 
       <div class="diff-toolbar">
-        <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Apply all staged changes" disabled>Apply All</button>
-        <button type="button" id="btn-discard-all" class="btn btn-danger btn-sm" aria-label="Discard all staged changes" disabled>Discard</button>
+        <div class="diff-toolbar-meta">Virtual buffer — disk untouched until applied</div>
+        <div class="diff-toolbar-actions">
+          <button type="button" id="btn-discard-all" class="btn btn-ghost-danger btn-sm" aria-label="Discard all staged changes" disabled>Discard</button>
+          <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Apply all staged changes" disabled>Apply All</button>
+        </div>
       </div>
+
+      <div id="diff-files-strip" class="diff-files-strip hidden" aria-label="Staged files"></div>
 
       <div id="conflict-banner" class="conflict-banner hidden" role="alert">
         <div class="conflict-title">Apply Conflict Detected</div>
@@ -163,10 +229,15 @@
       </div>
 
       <div id="diff-viewer" class="diff-viewer">
-        <div class="diff-empty">Staged edits will appear here before touching disk.</div>
+        <div class="diff-empty">
+          <div class="diff-empty-title">No staged edits yet</div>
+          <div class="diff-empty-sub">When Rubik edits files, diffs appear here for review before writing to disk.</div>
+        </div>
       </div>
     </aside>
   </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="/vendor/datastar.js"></script>
   <script src="/vendor/marked.min.js"></script>
