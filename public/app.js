@@ -35,6 +35,7 @@
     composerForm: document.getElementById("composer-form"),
     promptInput: document.getElementById("prompt-input"),
     btnPlanMode: document.getElementById("btn-plan-mode"),
+    composerHint: document.getElementById("composer-hint"),
     btnSend: document.getElementById("btn-send"),
     btnStop: document.getElementById("btn-stop"),
     btnToggleDiff: document.getElementById("btn-toggle-diff"),
@@ -89,8 +90,11 @@
     paletteItems: [],
     paletteIndex: 0,
     paletteReturnFocus: null,
-    thinkingEl: null
+    thinkingEl: null,
+    diffAutoOpenPending: false
   };
+
+  const DEFAULT_COMPOSER_HINT = els.composerHint ? els.composerHint.textContent : "";
 
   function escapeHtml(str) {
     return String(str)
@@ -208,11 +212,17 @@
     if (empty) empty.remove();
   }
 
+  function updateSendState() {
+    if (!els.btnSend) return;
+    const empty = !els.promptInput || !els.promptInput.value.trim();
+    els.btnSend.disabled = state.busy || empty;
+  }
+
   function setTurnBusy(busy) {
     state.busy = busy;
     document.querySelectorAll(".history-resume").forEach((btn) => { btn.disabled = busy; });
     if (els.btnNewSession) els.btnNewSession.disabled = busy;
-    els.btnSend.disabled = busy;
+    updateSendState();
     els.btnSend.classList.toggle("hidden", busy);
     if (els.btnStop) {
       els.btnStop.disabled = !busy;
@@ -490,8 +500,8 @@
       <div class="approval-actions"></div>
     `;
 
-    card.querySelector(".approval-kind").textContent = kind;
-    card.querySelector(".approval-title").textContent = data.title || "Approval requested";
+    card.querySelector(".approval-kind").textContent = isAskUser ? "Question" : (kind === "approval" ? "Permission" : kind);
+    card.querySelector(".approval-title").textContent = data.title || (isAskUser ? "Rubik has a question for you" : "Rubik needs your permission");
 
     if (details) {
       const detailsEl = card.querySelector(".approval-details");
@@ -567,6 +577,16 @@
     els.timeline.appendChild(card);
     state.approvalCards.set(id, card);
     scrollTimeline(true);
+
+    if (!isPaletteOpen()) {
+      const active = document.activeElement;
+      if (!active || active === document.body || active === els.promptInput) {
+        const focusTarget = isAskUser
+          ? card.querySelector(".approval-input")
+          : card.querySelector(".approval-actions .btn");
+        if (focusTarget) focusTarget.focus();
+      }
+    }
   }
 
   function resolveApprovalCard(data) {
@@ -634,9 +654,17 @@
   }
 
   function renderDirtyFiles(files, stats) {
+    const prevCount = state.dirtyFiles.length;
     state.dirtyFiles = Array.isArray(files) ? files : [];
     const count = state.dirtyFiles.length;
     const hasDirty = count > 0;
+
+    if (prevCount === 0 && count > 0 && state.diffAutoOpenPending) {
+      state.diffAutoOpenPending = false;
+      setDiffPaneOpen(true);
+    }
+    if (count === 0 && !state.busy) state.diffAutoOpenPending = false;
+    if (!hasDirty) resetNewSessionConfirm();
 
     if (els.stagedGroup) els.stagedGroup.classList.toggle("hidden", !hasDirty);
     if (els.diffStats) {
@@ -839,6 +867,7 @@
     };
 
     source.addEventListener("turn_started", () => {
+      state.diffAutoOpenPending = true;
       setTurnBusy(true);
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
@@ -1113,8 +1142,32 @@
     showToast(`Resumed conversation (${res.data.message_count} messages)`, "success");
   }
 
+  function resetNewSessionConfirm() {
+    const btn = els.btnNewSession;
+    if (!btn) return;
+    if (btn._confirmTimer) {
+      clearTimeout(btn._confirmTimer);
+      btn._confirmTimer = null;
+    }
+    delete btn.dataset.confirming;
+    btn.classList.remove("confirming");
+    const label = btn.querySelector("span");
+    if (label) label.textContent = "New conversation";
+  }
+
   async function createNewSession() {
     if (state.busy) return;
+    if (state.dirtyFiles.length > 0 && els.btnNewSession && !els.btnNewSession.dataset.confirming) {
+      const btn = els.btnNewSession;
+      btn.dataset.confirming = "true";
+      btn.classList.add("confirming");
+      const label = btn.querySelector("span");
+      if (label) label.textContent = "Discard changes & start new?";
+      if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
+      btn._confirmTimer = window.setTimeout(resetNewSessionConfirm, 3000);
+      return;
+    }
+    resetNewSessionConfirm();
     if (els.btnNewSession) els.btnNewSession.disabled = true;
     const res = await apiPost("/sessions", {});
     if (!res.ok) {
@@ -1468,6 +1521,11 @@
     els.btnPlanMode.addEventListener("click", () => {
       state.planOnly = !state.planOnly;
       els.btnPlanMode.setAttribute("aria-pressed", String(state.planOnly));
+      if (els.composerHint) {
+        els.composerHint.textContent = state.planOnly
+          ? "Plan only — Rubik will read and propose, no files changed"
+          : DEFAULT_COMPOSER_HINT;
+      }
       showToast(state.planOnly ? "Plan mode enabled (read-only)" : "Agent mode enabled", "info");
     });
   }
@@ -1699,7 +1757,7 @@
       if (els.streamSubtitleModel && res.data.active_model) {
         els.streamSubtitleModel.textContent = res.data.active_model;
       }
-      showToast(`Switched to ${res.data.active_model || payload.model}`, "info");
+      showToast(`Model switched to ${res.data.active_model || payload.model}`, "info");
     });
   }
 
@@ -1709,11 +1767,9 @@
       if (!els.promptInput) return;
       els.promptInput.value = prompt;
       els.promptInput.dispatchEvent(new Event("input"));
-      if (!state.busy) {
-        els.composerForm.requestSubmit();
-      } else {
-        els.promptInput.focus();
-      }
+      els.promptInput.focus();
+      const end = els.promptInput.value.length;
+      els.promptInput.setSelectionRange(end, end);
     });
   });
 
@@ -1722,7 +1778,10 @@
       els.promptInput.style.height = "auto";
       els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 200)}px`;
     };
-    els.promptInput.addEventListener("input", autoGrow);
+    els.promptInput.addEventListener("input", () => {
+      autoGrow();
+      updateSendState();
+    });
   }
 
   window.addEventListener("beforeunload", disconnectEvents);
@@ -1736,5 +1795,6 @@
   refreshModels();
   refreshHistory();
   refreshSubagents();
+  updateSendState();
   if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();
 })();

@@ -433,6 +433,11 @@ kbd {
   cursor: not-allowed;
 }
 
+.btn-new-chat.confirming {
+  background: var(--crimson);
+  border-color: var(--crimson);
+}
+
 .workspace-pill {
   display: flex;
   align-items: center;

@@ -47,7 +47,10 @@ module Rubik
       plugin :default_headers,
              "x-content-type-options" => "nosniff",
              "x-frame-options" => "DENY",
-             "referrer-policy" => "no-referrer"
+             "referrer-policy" => "no-referrer",
+             "content-security-policy" => "default-src 'self'; script-src 'self'; style-src 'self'; " \
+                                          "img-src 'self' data: https:; font-src 'self'; connect-src 'self'; " \
+                                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
       plugin :sessions,
              secret: SecureRandom.hex(64),
              cookie_options: { httponly: true, same_site: :lax }
@@ -59,7 +62,7 @@ module Rubik
       plugin :all_verbs
       plugin :json
       plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
-      plugin :public, root: PUBLIC_ROOT
+      plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=3600" }
       plugin :halt
       plugin :error_handler do |_error|
         response.status = 500

@@ -82,6 +82,39 @@ class TestApp < Minitest::Test
     assert_equal "no-referrer", last_response.headers["referrer-policy"]
   end
 
+  def test_content_security_policy_header_is_set_on_root
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+
+    assert_equal 200, last_response.status
+    csp = last_response.headers["content-security-policy"]
+    refute_nil csp
+    assert_includes csp, "default-src 'self'"
+    assert_includes csp, "script-src 'self'"
+    assert_includes csp, "style-src 'self'"
+    assert_includes csp, "connect-src 'self'"
+    assert_includes csp, "object-src 'none'"
+    assert_includes csp, "base-uri 'self'"
+    assert_includes csp, "frame-ancestors 'none'"
+  end
+
+  def test_static_assets_have_cache_control_but_html_does_not
+    get "/app.css", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+
+    get "/app.js", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+
+    get "/vendor/marked.min.js", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_nil last_response.headers["cache-control"]
+  end
+
   def test_get_session_status_returns_json_snapshot
     session = Rubik::Web::App.session_manager.default_session
     get "/sessions/#{session.id}/status", {}, { "HTTP_HOST" => "localhost:4567" }
