@@ -27,7 +27,7 @@ module Rubik
           opts[:sse_keepalive_interval] = sse_keepalive_interval
           opts[:sessions_dir] = sessions_dir
           @middleware = @middleware.reject { |entry| entry.first.first == Rack::Protection::HostAuthorization }
-          use Rack::Protection::HostAuthorization, permitted_hosts: hosts
+          use Rack::Protection::HostAuthorization, permitted_hosts: hosts, logging: false
         end
       end
 
@@ -46,7 +46,7 @@ module Rubik
         opts[:view_renderer] ||= ViewRenderer.new
       end
 
-      use Rack::Protection::HostAuthorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS
+      use Rack::Protection::HostAuthorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS, logging: false
 
       plugin :default_headers,
              "x-content-type-options" => "nosniff",
