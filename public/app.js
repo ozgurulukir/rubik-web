@@ -91,8 +91,16 @@
     paletteIndex: 0,
     paletteReturnFocus: null,
     thinkingEl: null,
-    diffAutoOpenPending: false
+    diffAutoOpenPending: false,
+    streamRafId: null,
+    lastDiffFormat: null,
+    sseDisconnected: false,
+    historySearchTimer: null,
+    transcriptLoadingEl: null,
+    transcriptRequestId: 0
   };
+
+  const emptyHeroTemplate = document.querySelector(".empty-hero");
 
   const DEFAULT_COMPOSER_HINT = els.composerHint ? els.composerHint.textContent : "";
 
@@ -122,13 +130,28 @@
     if (!els.toastContainer) return;
     const toast = document.createElement("div");
     toast.className = `toast toast-${kind}`;
-    toast.textContent = message;
+    const label = document.createElement("span");
+    label.className = "toast-message";
+    label.textContent = message;
+    toast.appendChild(label);
+    let dismissed = false;
+    let timer = null;
+    const dismissToast = () => {
+      if (dismissed) return;
+      dismissed = true;
+      if (timer !== null) window.clearTimeout(timer);
+      toast.classList.add("toast-leaving");
+      window.setTimeout(() => toast.remove(), prefersReducedMotion() ? 0 : 180);
+    };
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "toast-dismiss";
+    dismissBtn.setAttribute("aria-label", "Dismiss notification");
+    dismissBtn.innerHTML = X_ICON;
+    dismissBtn.addEventListener("click", dismissToast);
+    toast.appendChild(dismissBtn);
     els.toastContainer.appendChild(toast);
-    window.setTimeout(() => {
-      toast.style.opacity = "0";
-      toast.style.transition = "opacity 160ms ease";
-      window.setTimeout(() => toast.remove(), 180);
-    }, 3000);
+    timer = window.setTimeout(dismissToast, 3000);
   }
 
   function setConversationTitle(text) {
@@ -256,6 +279,26 @@
     }
   }
 
+  function hideTranscriptLoading() {
+    if (state.transcriptLoadingEl) {
+      state.transcriptLoadingEl.remove();
+      state.transcriptLoadingEl = null;
+    }
+  }
+
+  function showTranscriptLoading() {
+    hideTranscriptLoading();
+    clearTimelineEmpty();
+    const row = document.createElement("div");
+    row.className = "thinking-row transcript-loading-row";
+    row.setAttribute("aria-live", "polite");
+    row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
+    row.querySelector(".thinking-label").textContent = "Loading conversation…";
+    els.timeline.appendChild(row);
+    state.transcriptLoadingEl = row;
+    scrollTimeline(true);
+  }
+
   function addMessageActions(card, rawText) {
     if (!card || card.querySelector(".message-actions")) return;
     const actions = document.createElement("div");
@@ -301,6 +344,42 @@
     state.currentAssistantEl = card;
     state.currentAssistantText = "";
     return card;
+  }
+
+  function renderStreamingMessage() {
+    const card = state.currentAssistantEl;
+    if (!card || !card.isConnected) return;
+    const body = card.querySelector(".message-body");
+    if (!body) return;
+    body.innerHTML = renderMarkdown(state.currentAssistantText);
+    scrollTimeline();
+  }
+
+  function cancelScheduledStreamingRender() {
+    if (state.streamRafId !== null) {
+      if (typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(state.streamRafId);
+      }
+      state.streamRafId = null;
+    }
+  }
+
+  function flushStreamingRender() {
+    cancelScheduledStreamingRender();
+    renderStreamingMessage();
+  }
+
+  function scheduleStreamingRender() {
+    if (typeof window.requestAnimationFrame !== "function") {
+      renderStreamingMessage();
+      return;
+    }
+    if (state.streamRafId !== null) return;
+    const rafId = window.requestAnimationFrame(() => {
+      if (state.streamRafId === rafId) state.streamRafId = null;
+      renderStreamingMessage();
+    });
+    state.streamRafId = rafId;
   }
 
   function appendNotice(text, kind) {
@@ -401,6 +480,7 @@
   }
 
   function upsertToolCard(data, isResult) {
+    flushStreamingRender();
     hideThinking();
     clearTimelineEmpty();
     const name = data.name || data.tool || "tool";
@@ -762,7 +842,10 @@
   }
 
   function renderDiff(diffText) {
-    state.lastDiff = diffText || "";
+    const nextDiff = diffText || "";
+    if (nextDiff === state.lastDiff && state.diffFormat === state.lastDiffFormat) return;
+    state.lastDiff = nextDiff;
+    state.lastDiffFormat = state.diffFormat;
     if (!state.lastDiff.trim()) {
       els.diffViewer.innerHTML = `
         <div class="diff-empty">
@@ -858,12 +941,20 @@
     source.onopen = () => {
       els.sseStatus.textContent = "Connected";
       els.sseStatus.className = "connection-badge status-connected";
+      if (state.sseDisconnected) {
+        state.sseDisconnected = false;
+        showToast("Reconnected", "success");
+      }
     };
 
     source.onerror = () => {
       const closed = source.readyState === EventSource.CLOSED;
       els.sseStatus.textContent = closed ? "Disconnected" : "Reconnecting";
       els.sseStatus.className = `connection-badge ${closed ? "status-error" : "status-connecting"}`;
+      if (!state.sseDisconnected) {
+        state.sseDisconnected = true;
+        showToast(closed ? "Connection lost" : "Connection lost — reconnecting…", "error");
+      }
     };
 
     const parseData = (ev) => {
@@ -875,6 +966,7 @@
     };
 
     source.addEventListener("turn_started", () => {
+      flushStreamingRender();
       state.diffAutoOpenPending = true;
       setTurnBusy(true);
       state.currentAssistantEl = null;
@@ -886,13 +978,13 @@
       const data = parseData(ev);
       const text = data.text || data.content || data.delta || "";
       if (!text) return;
-      const card = ensureAssistantMessage();
+      ensureAssistantMessage();
       state.currentAssistantText += text;
-      card.querySelector(".message-body").innerHTML = renderMarkdown(state.currentAssistantText);
-      scrollTimeline();
+      scheduleStreamingRender();
     });
 
     source.addEventListener("chunk_end", () => {
+      flushStreamingRender();
       if (state.currentAssistantEl) {
         addMessageActions(state.currentAssistantEl, state.currentAssistantText);
       }
@@ -915,6 +1007,7 @@
     });
 
     source.addEventListener("turn_completed", () => {
+      flushStreamingRender();
       if (state.currentAssistantEl) {
         addMessageActions(state.currentAssistantEl, state.currentAssistantText);
       }
@@ -927,6 +1020,7 @@
     });
 
     source.addEventListener("turn_cancelled", () => {
+      flushStreamingRender();
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
       finalizeRunningTools("cancelled");
@@ -937,6 +1031,7 @@
 
     source.addEventListener("turn_error", (ev) => {
       const data = parseData(ev);
+      flushStreamingRender();
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
       finalizeRunningTools("error");
@@ -1039,7 +1134,41 @@
     }
   }
 
+  function buildEmptyTranscriptHero(keepTitle = false) {
+    const wrap = document.createElement("div");
+    wrap.className = "timeline-empty";
+    if (emptyHeroTemplate) {
+      const hero = emptyHeroTemplate.cloneNode(true);
+      const title = hero.querySelector(".empty-title");
+      if (title && !keepTitle) {
+        title.textContent = "No messages in this session yet";
+      }
+      if (title) title.removeAttribute("id");
+      wrap.appendChild(hero);
+      return wrap;
+    }
+    wrap.innerHTML = `
+      <div class="empty-hero">
+        <h2 class="empty-title">No messages in this session yet</h2>
+        <p class="empty-subtitle">This conversation has no messages yet. Ask Rubik something to get started.</p>
+        <div class="empty-suggestions">
+          <button type="button" class="suggestion-card" data-prompt="Summarize the architecture and key files in this repository.">
+            <span class="suggestion-title">Explain the project</span>
+            <span class="suggestion-desc">What each part does and how it fits together</span>
+          </button>
+        </div>
+      </div>`;
+    return wrap;
+  }
+
+  function restoreEmptyHeroIfTimelineEmpty() {
+    if (!els.timeline || els.timeline.children.length > 0) return;
+    els.timeline.appendChild(buildEmptyTranscriptHero(true));
+  }
+
   function renderTranscriptMessages(messages) {
+    cancelScheduledStreamingRender();
+    hideTranscriptLoading();
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     state.toolCards.clear();
@@ -1049,7 +1178,7 @@
 
     const displayable = messages.filter((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim());
     if (displayable.length === 0) {
-      els.timeline.innerHTML = '<div class="timeline-empty"><div class="diff-empty-sub">No messages in this session yet.</div></div>';
+      els.timeline.appendChild(buildEmptyTranscriptHero());
       els.conversationTitle.textContent = "New conversation";
       state.hasCustomTitle = false;
       return;
@@ -1110,13 +1239,21 @@
   }
 
   async function viewTranscript(targetSessionId) {
+    const requestId = ++state.transcriptRequestId;
+    showTranscriptLoading();
+    closeMobileSidebar();
     try {
       const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
+      if (requestId !== state.transcriptRequestId) return;
       if (!res.ok) {
+        hideTranscriptLoading();
+        restoreEmptyHeroIfTimelineEmpty();
         showToast(`Failed to load transcript for ${targetSessionId}`, "error");
         return;
       }
       const data = await res.json();
+      if (requestId !== state.transcriptRequestId) return;
+      hideTranscriptLoading();
       state.hasCustomTitle = false;
       state.viewingSessionId = targetSessionId;
       renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
@@ -1126,6 +1263,9 @@
       }
       closeMobileSidebar();
     } catch (_err) {
+      if (requestId !== state.transcriptRequestId) return;
+      hideTranscriptLoading();
+      restoreEmptyHeroIfTimelineEmpty();
       showToast("Network error loading transcript", "error");
     }
   }
@@ -1571,6 +1711,19 @@
     }
   });
 
+  // Event delegation for suggestion cards (static hero and JS-injected empty hero)
+  els.timeline.addEventListener("click", (ev) => {
+    const card = ev.target.closest(".suggestion-card");
+    if (!card) return;
+    const prompt = card.getAttribute("data-prompt") || "";
+    if (!els.promptInput) return;
+    els.promptInput.value = prompt;
+    els.promptInput.dispatchEvent(new Event("input"));
+    els.promptInput.focus();
+    const end = els.promptInput.value.length;
+    els.promptInput.setSelectionRange(end, end);
+  });
+
   els.composerForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (state.busy) return;
@@ -1707,7 +1860,11 @@
   if (els.historySearch) {
     els.historySearch.addEventListener("input", () => {
       state.historyQuery = els.historySearch.value;
-      renderHistoryList();
+      if (state.historySearchTimer !== null) window.clearTimeout(state.historySearchTimer);
+      state.historySearchTimer = window.setTimeout(() => {
+        state.historySearchTimer = null;
+        renderHistoryList();
+      }, 120);
     });
   }
 
@@ -1796,18 +1953,6 @@
       showToast(`Model switched to ${res.data.active_model || payload.model}`, "info");
     });
   }
-
-  document.querySelectorAll(".suggestion-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      const prompt = card.getAttribute("data-prompt") || "";
-      if (!els.promptInput) return;
-      els.promptInput.value = prompt;
-      els.promptInput.dispatchEvent(new Event("input"));
-      els.promptInput.focus();
-      const end = els.promptInput.value.length;
-      els.promptInput.setSelectionRange(end, end);
-    });
-  });
 
   if (els.promptInput) {
     const autoGrow = () => {

@@ -2108,6 +2108,17 @@ kbd {
   pointer-events: none;
 }
 
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .toast {
   pointer-events: auto;
   display: flex;
@@ -2120,7 +2131,38 @@ kbd {
   font-size: 12.5px;
   font-weight: 500;
   box-shadow: var(--shadow-float);
-  animation: msg-enter 160ms var(--ease-out);
+  animation: toast-in 180ms var(--ease-out);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.toast-leaving {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.toast-message {
+  flex: 1;
+}
+
+.toast-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.toast-dismiss:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
 }
 
 .toast-success {
@@ -2561,6 +2603,7 @@ kbd {
   .btn-icon-xs { width: 36px; height: 36px; }
   .btn { height: 40px; }
   .btn-sm, .btn-xs, .seg-btn, .message-action-btn, .btn-stop { height: 36px; }
+  .toast-dismiss { width: 36px; height: 36px; }
   .btn-changes-toggle, .mode-pill, .composer-select, .btn-palette-hint, .history-search { height: 40px; }
   .btn-send { width: 40px; height: 40px; }
   .btn-new-chat { height: 44px; }
