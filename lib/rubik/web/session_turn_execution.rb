@@ -128,9 +128,15 @@ module Rubik
 
       def record_assistant_reply!(result)
         assistant_text = extract_assistant_text(result)
-        @recorder.record_assistant_response(assistant_text) unless assistant_text.empty?
+        return if assistant_text.empty?
+
         @state_mutex.synchronize do
-          @conversation_history << { role: "assistant", content: assistant_text } unless assistant_text.empty?
+          # Serialize with cancel_turn: a cancel that landed while the loop
+          # was finishing must not be followed by an assistant reply.
+          raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON if @cancel_requested
+
+          @recorder.record_assistant_response(assistant_text)
+          @conversation_history << { role: "assistant", content: assistant_text }
         end
       end
 

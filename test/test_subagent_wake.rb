@@ -68,11 +68,13 @@ class TestSubagentWake < Minitest::Test
   def test_reactive_wakeup_disabled_injects_history_without_turn
     build_session([], reactive_wakeup: false)
 
+    # EventBus#emit drains subscribers synchronously, so any wake turn would
+    # already be active before this call returns.
     emit_question
-    wait_until { history_text.include?("q-9") }
-    sleep 0.05
 
     assert_empty @provider.calls
+    refute @session.turn_active?
+    refute @session.subagent_notice_router.pending_wake_notices?
     assert_includes history_text, "<subagent_notifications>"
     assert_includes history_text, "q-9"
   end
@@ -84,10 +86,10 @@ class TestSubagentWake < Minitest::Test
       :subagent_context_compacted,
       { id: "sub-2", role: "dev", state: "running", reason: "history too long" }
     )
-    wait_until { history_text.include?("sub-2") }
-    sleep 0.05
 
     assert_empty @provider.calls
+    refute @session.turn_active?
+    refute @session.subagent_notice_router.pending_wake_notices?
     assert_includes history_text, "sub-2"
   end
 
@@ -125,10 +127,10 @@ class TestSubagentWake < Minitest::Test
 
     emit_question(id: "sub-1", question_id: "q-1", reason: "First?")
     wait_for_turn_settle
-    wait_until { history_text.include?("q-2") }
-    sleep 0.05
 
     assert_equal 1, @provider.calls.size
+    refute @session.turn_active?
+    refute @session.subagent_notice_router.pending_wake_notices?
     assert_includes history_text, "q-2"
   end
 

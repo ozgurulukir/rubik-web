@@ -2,15 +2,20 @@
 
 require "securerandom"
 require "rubik"
+require_relative "session_boot"
 
 module Rubik
   module Web
     class Session
+      include SessionBoot
       include SessionEvents
       include SessionTurnExecution
       include SessionTurns
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
+      # Upper bound for a worker to observe cooperative cancellation during
+      # disposal; a provider that ignores cancellation must not hang teardown.
+      DISPOSE_WORKER_TIMEOUT = 10.0
 
       class TurnInProgressError < Rubik::Web::Error; end
       class DisposedError < Rubik::Web::Error; end
@@ -50,6 +55,7 @@ module Rubik
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
+        @state_cv = ConditionVariable.new
         @turn_active = false
         @cancel_requested = false
         @worker_thread = nil
@@ -139,27 +145,23 @@ module Rubik
       end
 
       def dispose!
-        worker = nil
         already_disposed = @state_mutex.synchronize do
           next true if @disposed
 
           @disposed = true
           @cancel_requested = true if @turn_active
-          worker = @worker_thread
           false
         end
         return nil if already_disposed
 
-        @approval_broker&.cancel_all!
+        # Cancel cooperative work and pending approvals before tearing down
+        # the runtime: the worker observes the token while its context and
+        # subagent supervisor are still alive.
+        cancel_turn
+        @approval_broker&.dispose!
         @broadcaster&.close
-        cancel_turn if @approval_broker
-        worker ||= @state_mutex.synchronize { @worker_thread }
-        if worker && worker != Thread.current
-          worker.join(1.0)
-          if worker.alive? && defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
-            Rubik::Log.warn(:web, "[Session] turn worker for session #{@id} did not stop within the dispose grace period")
-          end
-        end
+
+        await_worker_shutdown
         @context&.dispose
         @runtime_manager&.dispose!
         nil
@@ -167,133 +169,32 @@ module Rubik
 
       private
 
-      def boot_runtime!(event_bus)
-        @runtime_manager = Rubik::Runtime::Manager.new
-        @context = @runtime_manager.context.extend
+      # Waits until the turn slot is released AND the worker thread has
+      # exited, so a registration racing with dispose! cannot join after the
+      # runtime is gone. Skipped when called from the worker itself to avoid
+      # self-deadlock.
+      def await_worker_shutdown
+        worker = @state_mutex.synchronize { @worker_thread }
+        return if worker == Thread.current
 
-        @broadcaster = Broadcaster.new
-        @context.on_dispose { @broadcaster.close }
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + DISPOSE_WORKER_TIMEOUT
+        @state_mutex.synchronize do
+          while @turn_active
+            remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            break if remaining <= 0
 
-        @approval_broker = ApprovalBroker.new(
-          on_event: ->(event, data) { @broadcaster.publish(event: event, data: data.merge(session_id: @id)) }
-        )
-        @context.on_dispose { @approval_broker.cancel_all! }
-
-        @subagent_tracker = SubagentTracker.new
-        @owns_event_bus = event_bus.nil?
-        @event_bus = event_bus || Rubik::EventBus.new
-        @context.on_dispose { @event_bus.stop } if @owns_event_bus
-        subscribe_event_bus!
-      end
-
-      # Appends to <sessions_dir>/<id>.jsonl so resumed sessions keep one
-      # durable transcript and show up in Rubik's own session listings.
-      def boot_recorder!(sessions_dir)
-        dir = sessions_dir || File.join(@root_dir, ".rubik", "sessions")
-        @recorder = Rubik::Session::Recorder.new(sessions_dir: dir, session_name: "#{@id}.jsonl", root_dir: @root_dir)
-        return unless File.exist?(@recorder.session_file)
-
-        @recorder.switch_session_file(@recorder.session_file, cleanup_empty_current: false)
-      end
-
-      def boot_workspace!(config:, snapshot_dir:, llm_router:)
-        boot_buffers!(config: config, snapshot_dir: snapshot_dir)
-        boot_coeffects!(llm_router: llm_router)
-        boot_tools!
-      end
-
-      def boot_buffers!(config:, snapshot_dir:)
-        @config = config || Rubik::Config.new(root_dir: @root_dir)
-        @config.event_bus = @event_bus
-
-        @buffer_manager = Rubik::Buffer::Manager.new(root_dir: @root_dir, event_bus: @event_bus, config: @config)
-        @snapshot_store = Rubik::Buffer::SnapshotStore.new(storage_dir: snapshot_dir || default_snapshot_dir)
-        @buffer_manager.snapshot_store = @snapshot_store
-      end
-
-      def boot_coeffects!(llm_router:)
-        @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
-        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
-        @subagent_supervisor = build_subagent_supervisor
-        @runtime_manager.context.provide(Rubik::Coeffects::SUBAGENT_SUPERVISOR, @subagent_supervisor)
-        @context.on_dispose { @subagent_supervisor&.shutdown_all }
-
-        @shell = ShellFacade.new(
-          session_id: @id, recorder: @recorder, buffer_manager: @buffer_manager,
-          config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
-          context_index: @context_index, lsp_manager: nil, tool_registry: nil,
-          subagent_supervisor: @subagent_supervisor, commands: {}
-        )
-        @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
-
-        @ui_dialog = WebDialog.new(broker: @approval_broker, disposed: -> { disposed? })
-        @runtime_manager.context.provide(Rubik::Coeffects::UI_DIALOG, @ui_dialog)
-
-        @ui_approval = build_ui_approval_callback
-        @runtime_manager.context.provide(Rubik::Coeffects::UI_APPROVAL, @ui_approval)
-      end
-
-      def boot_tools!
-        @tool_registry = Rubik::Tools::Registry.build_default(
-          buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
-          config: @config, root_dir: @root_dir, context_index: @context_index,
-          subagent_supervisor: @subagent_supervisor
-        )
-        @shell.tool_registry = @tool_registry
-        @subagent_supervisor.tool_registry = @tool_registry
-      end
-
-      def build_ui_approval_callback
-        broker = @approval_broker
-        disposed_probe = -> { disposed? }
-        lambda do |prompt, default: "n"|
-          return nil if disposed_probe.call
-
-          result = broker.request(
-            kind: "approval",
-            title: prompt.to_s,
-            details: { "default" => default.to_s },
-            timeout: WebDialog::DEFAULT_TIMEOUT
-          )
-          result[:decision] == "approve"
-        rescue ApprovalBroker::TimeoutError, ApprovalBroker::CancelledError
-          nil
+            @state_cv.wait(@state_mutex, remaining)
+          end
+          worker ||= @worker_thread
         end
-      end
+        return if worker.nil? || worker == Thread.current
 
-      def build_subagent_supervisor
-        Rubik::Orchestrator::Subagent::Supervisor.new(
-          root_context: @runtime_manager.context,
-          buffer_manager: @buffer_manager,
-          tool_registry: nil,
-          provider: @provider,
-          router: @llm_router,
-          config: @config,
-          root_dir: @root_dir,
-          event_bus: @event_bus
-        )
-      end
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        worker.join(remaining) if remaining.positive?
+        return unless worker.alive?
+        return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
 
-      def normalize_history_messages(messages)
-        messages.filter_map do |msg|
-          next unless msg.is_a?(Hash)
-
-          role = (msg[:role] || msg["role"]).to_s
-          content = (msg[:content] || msg["content"]).to_s
-          next unless ["user", "assistant"].include?(role) && !content.strip.empty?
-
-          { role: role, content: content }
-        end
-      end
-
-      def validate_id!(value)
-        return if ID_PATTERN.match?(value)
-
-        raise ArgumentError, "Invalid session id '#{value}'. Allowed characters: letters, digits, underscores, hyphens."
-      end
-
-      def default_snapshot_dir
-        File.join(Rubik::Platform.home_dir, ".rubik", "snapshots", "web-#{@id}")
+        Rubik::Log.warn(:web, "[Session] turn worker for session #{@id} did not stop within #{DISPOSE_WORKER_TIMEOUT}s dispose timeout")
       end
     end
   end
