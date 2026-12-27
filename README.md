@@ -6,7 +6,7 @@
 
 Built on **Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**, it embeds `rubik` (`>= 0.22.0`) directly in-process via its public Ruby API — with no Node.js, no npm, no asset bundler, and no runtime CDN dependencies.
 
-![rubik-web three-pane workspace UI](docs/assets/rubik-web-ui.png)
+![rubik-web chat workspace UI](docs/assets/rubik-web-ui.png)
 
 ## Quickstart
 
