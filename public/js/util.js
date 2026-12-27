@@ -27,7 +27,7 @@ export function prefersReducedMotion() {
 export function sanitizeUrl(href) {
   if (!href) return "";
   const trimmed = String(href).trim();
-  if (/^\/\//.test(trimmed)) return "";
+  if (/^[\/\\]{2}/.test(trimmed) || /^\/\\/.test(trimmed)) return "";
   if (/^(https?:|mailto:|\/|#)/i.test(trimmed)) return trimmed;
   return "";
 }
