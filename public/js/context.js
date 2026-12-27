@@ -1,0 +1,110 @@
+// Shared page context: DOM refs, session identity, and UI state.
+// Module scripts are deferred, so the DOM is fully parsed by the
+// time this runs (the script tag sits at the end of <body>).
+
+export const appEl = document.getElementById("app");
+export const sessionId = appEl ? appEl.dataset.sessionId : "";
+
+const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+export const csrfToken = csrfMeta ? csrfMeta.getAttribute("content") : "";
+
+export const els = {
+  sidebarBackdrop: document.getElementById("sidebar-backdrop"),
+  btnMenu: document.getElementById("btn-menu"),
+  btnCollapseSidebar: document.getElementById("btn-collapse-sidebar"),
+  btnNewSession: document.getElementById("btn-new-session"),
+  conversationTitle: document.getElementById("conversation-title"),
+  sseStatus: document.getElementById("sse-status"),
+  dirtyCount: document.getElementById("dirty-count"),
+  dirtyList: document.getElementById("dirty-files-list"),
+  diffFileCount: document.getElementById("diff-file-count"),
+  diffToggleCount: document.getElementById("diff-toggle-count"),
+  diffFilesStrip: document.getElementById("diff-files-strip"),
+  timeline: document.getElementById("timeline"),
+  btnScrollBottom: document.getElementById("btn-scroll-bottom"),
+  composerForm: document.getElementById("composer-form"),
+  promptInput: document.getElementById("prompt-input"),
+  btnPlanMode: document.getElementById("btn-plan-mode"),
+  composerHint: document.getElementById("composer-hint"),
+  btnSend: document.getElementById("btn-send"),
+  btnStop: document.getElementById("btn-stop"),
+  btnToggleDiff: document.getElementById("btn-toggle-diff"),
+  btnCloseDiff: document.getElementById("btn-close-diff"),
+  btnUnified: document.getElementById("btn-diff-unified"),
+  btnSbs: document.getElementById("btn-diff-sbs"),
+  btnApplyAll: document.getElementById("btn-apply-all"),
+  btnDiscardAll: document.getElementById("btn-discard-all"),
+  conflictBanner: document.getElementById("conflict-banner"),
+  conflictList: document.getElementById("conflict-list"),
+  btnForceApply: document.getElementById("btn-force-apply"),
+  btnCancelConflict: document.getElementById("btn-cancel-conflict"),
+  diffViewer: document.getElementById("diff-viewer"),
+  activeModel: document.getElementById("active-model"),
+  streamSubtitleModel: document.getElementById("stream-subtitle-model"),
+  modelSelect: document.getElementById("model-select"),
+  historyList: document.getElementById("session-history-list"),
+  btnToggleSubagents: document.getElementById("btn-toggle-subagents"),
+  subagentsToggleCount: document.getElementById("subagents-toggle-count"),
+  tabChanges: document.getElementById("tab-changes"),
+  tabSubagents: document.getElementById("tab-subagents"),
+  changesPanel: document.getElementById("changes-panel"),
+  subagentsPanel: document.getElementById("subagents-panel"),
+  diffViewControls: document.getElementById("diff-view-controls"),
+  subagentsTabCount: document.getElementById("subagents-tab-count"),
+  subagentsTabs: document.getElementById("subagent-tabs"),
+  subagentDetail: document.getElementById("subagent-detail"),
+  subagentsLiveSummary: document.getElementById("subagents-live-summary"),
+  btnRefreshSubagents: document.getElementById("btn-refresh-subagents"),
+  btnThemeToggle: document.getElementById("btn-theme-toggle"),
+  toastContainer: document.getElementById("toast-container"),
+  historySearch: document.getElementById("history-search"),
+  stagedGroup: document.getElementById("sidebar-staged-group"),
+  diffStats: document.getElementById("diff-stats"),
+  emptyGreeting: document.getElementById("empty-greeting"),
+  btnOpenPalette: document.getElementById("btn-open-palette"),
+  palette: document.getElementById("command-palette"),
+  paletteInput: document.getElementById("palette-input"),
+  paletteList: document.getElementById("palette-list")
+};
+
+export const state = {
+  diffFormat: "line-by-line",
+  lastDiff: "",
+  dirtyFiles: [],
+  subagents: [],
+  liveSubagents: [],
+  selectedSubagentId: null,
+  paneTab: "changes",
+  subagentAutoOpenPending: false,
+  subagentPollTimer: null,
+  eventSource: null,
+  currentAssistantEl: null,
+  currentAssistantText: "",
+  toolCards: new Map(),
+  runningTools: [],
+  approvalCards: new Map(),
+  busy: false,
+  planOnly: false,
+  stickToBottom: true,
+  hasCustomTitle: false,
+  resumedFrom: null,
+  allSessions: [],
+  historyQuery: "",
+  viewingSessionId: null,
+  paletteItems: [],
+  paletteIndex: 0,
+  paletteReturnFocus: null,
+  thinkingEl: null,
+  diffAutoOpenPending: false,
+  streamRafId: null,
+  lastDiffFormat: null,
+  sseDisconnected: false,
+  historySearchTimer: null,
+  transcriptLoadingEl: null,
+  transcriptRequestId: 0,
+  bufferEtag: null
+};
+
+export const emptyHeroTemplate = document.querySelector(".empty-hero");
+
+export const DEFAULT_COMPOSER_HINT = els.composerHint ? els.composerHint.textContent : "";

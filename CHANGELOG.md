@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A Subagents panel in the review drawer: a header button with a live count opens the panel on the Subagents tab, where each delegated helper appears as a selectable tab showing its task, live status, result, and a chronological context-flow timeline (state changes, questions, messages, pauses, compaction, completion). The panel opens automatically when a subagent starts during a turn, and `GET /sessions/:id/subagents` now also returns sanitized live instance state alongside the event snapshot.
 - Buffer snapshot responses now carry a strong `ETag`; clients can revalidate with `If-None-Match` and receive `304 Not Modified` with an empty body when staged changes have not changed, avoiding a full diff transfer and re-render.
-- A `Content-Security-Policy` header (`default-src 'self'`, no inline scripts) is sent on every response, and static assets are served with one-hour public caching.
+- A `Content-Security-Policy` header (`default-src 'self'`, no inline scripts) is sent on every response, and static assets are served with `Cache-Control: public, max-age=0, must-revalidate` so split ES-module sub-imports and `@import`ed stylesheets never serve stale code against fresh HTML.
 
 ### Changed
 
+- Frontend code split from single-file `public/app.js`/`public/app.css` into native ES modules (`public/js/`, loaded via `<script type="module">`) and `@import`ed stylesheets (`public/css/`) — still zero-build (no bundler or Node at runtime); vendored UMD libraries stay classic scripts.
 - Workspace redesigned into a calmer, mainstream chat shell: warm graphite/alabaster surfaces, softer larger radii, a `15px` base font, and a larger empty-state hero with suggestion cards.
 - Composer send state is guarded (disabled while a reply is running or the prompt is empty), Plan mode explains itself inline, starting a new conversation asks before discarding staged changes, and the Changes drawer opens automatically when the first staged edit arrives.
 - Streaming assistant text is throttled to one render per animation frame, and the diff view is no longer rebuilt when a buffer refresh brings no changes.

@@ -1,0 +1,93 @@
+/* ==========================================================================
+   Badges & Header Controls
+   ========================================================================== */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.badge-muted {
+  background: var(--surface-raised);
+  color: var(--ink-tertiary);
+}
+
+.badge-accent {
+  background: var(--ruby-soft);
+  color: var(--ruby);
+}
+
+.badge-dirty {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.badge-success {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.badge-error {
+  background: var(--crimson-soft);
+  color: var(--crimson);
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.btn-changes-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.btn-changes-toggle:hover {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.btn-changes-toggle.has-changes {
+  border-color: var(--amber-line);
+  color: var(--ink);
+}
+
+.changes-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-menu {
+  display: none;
+}
+
+.workspace-shell.sidebar-collapsed .btn-menu {
+  display: inline-flex;
+}
+

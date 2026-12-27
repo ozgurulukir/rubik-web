@@ -1,0 +1,134 @@
+/* ==========================================================================
+   Rubik Web — Design System & Workspace Styles
+   Warm graphite (dark) & alabaster paper (light) with Ruby accent
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces (warm graphite, softer than pure black, whisper-quiet steps) */
+  --canvas: #141312;
+  --rail: #1a1817;
+  --surface: #211e1c;
+  --surface-raised: #2a2725;
+  --surface-hover: #332f2c;
+  --inset: #100f0e;
+
+  /* Borders (warm-tinted, low opacity) */
+  --line-subtle: rgba(255, 244, 230, 0.06);
+  --line: rgba(255, 244, 230, 0.10);
+  --line-strong: rgba(255, 244, 230, 0.17);
+
+  /* Ink (4-level text hierarchy, warm whites) */
+  --ink: #f5f1ec;
+  --ink-secondary: #b8afa4;
+  --ink-tertiary: #a0988e;
+  --ink-muted: #8f887e;
+
+  /* Brand Ruby Accent (refined, slightly softer) */
+  --ruby: #ee6c7a;
+  --ruby-hover: #f2727f;
+  --ruby-solid: #d63a4a;
+  --ruby-solid-hover: #e0485a;
+  --ruby-soft: rgba(236, 95, 110, 0.14);
+  --ruby-ring: rgba(236, 95, 110, 0.28);
+
+  /* Semantic */
+  --sage: #38b77e;
+  /* Solid fills behind white label text: darker than the text tokens above
+     so white text clears 4.5:1 (sage text token on dark is only 2.55:1). */
+  --sage-solid: #1e7d52;
+  --sage-soft: rgba(56, 183, 126, 0.13);
+  --sage-line: rgba(56, 183, 126, 0.28);
+
+  --amber: #f0b443;
+  --amber-soft: rgba(240, 180, 67, 0.13);
+  --amber-line: rgba(240, 180, 67, 0.30);
+
+  --crimson: #f36b70;
+  --crimson-solid: #be2434;
+  --crimson-soft: rgba(242, 99, 104, 0.13);
+  --crimson-line: rgba(242, 99, 104, 0.30);
+
+  /* User message surface */
+  --bubble-user: #2c2825;
+
+  /* Elevation (softer, more diffuse) */
+  --ring-card: 0 0 0 1px rgba(255, 244, 230, 0.08);
+  --shadow-composer: 0 12px 32px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 244, 230, 0.09);
+  --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 244, 230, 0.09);
+
+  /* Diff colors (dark) */
+  --diff-ins-bg: rgba(56, 183, 126, 0.14);
+  --diff-ins-word: rgba(56, 183, 126, 0.32);
+  --diff-ins-ink: #9ae6be;
+  --diff-del-bg: rgba(242, 99, 104, 0.14);
+  --diff-del-word: rgba(242, 99, 104, 0.32);
+  --diff-del-ink: #f8b4b7;
+
+  /* Geometry & Type (larger, softer radius scale) */
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --canvas: #fbfaf8;
+  --rail: #f6f3f0;
+  --surface: #ffffff;
+  --surface-raised: #f1ede9;
+  --surface-hover: #e9e4de;
+  --inset: #f4f1ed;
+
+  --line-subtle: rgba(74, 58, 44, 0.07);
+  --line: rgba(74, 58, 44, 0.11);
+  --line-strong: rgba(74, 58, 44, 0.19);
+
+  --ink: #221d1a;
+  --ink-secondary: #57504a;
+  --ink-tertiary: #69635b;
+  --ink-muted: #736e66;
+
+  --ruby: #c92a3e;
+  --ruby-hover: #b22234;
+  --ruby-solid: #c92a3e;
+  --ruby-solid-hover: #b22234;
+  --ruby-soft: rgba(201, 42, 62, 0.09);
+  --ruby-ring: rgba(201, 42, 62, 0.24);
+
+  --sage: #18794e;
+  --sage-solid: #18794e;
+  --sage-soft: rgba(24, 121, 78, 0.09);
+  --sage-line: rgba(24, 121, 78, 0.26);
+
+  --amber: #ab4f09;
+  --amber-soft: rgba(180, 83, 9, 0.09);
+  --amber-line: rgba(180, 83, 9, 0.26);
+
+  --crimson: #ca2323;
+  --crimson-solid: #ca2323;
+  --crimson-soft: rgba(220, 38, 38, 0.08);
+  --crimson-line: rgba(220, 38, 38, 0.24);
+
+  --bubble-user: #f1ede9;
+
+  --ring-card: 0 0 0 1px rgba(74, 58, 44, 0.08), 0 1px 2px rgba(74, 58, 44, 0.04);
+  --shadow-composer: 0 0 0 1px rgba(74, 58, 44, 0.09), 0 6px 20px rgba(74, 58, 44, 0.07), 0 1px 3px rgba(74, 58, 44, 0.04);
+  --shadow-float: 0 0 0 1px rgba(74, 58, 44, 0.09), 0 10px 28px rgba(74, 58, 44, 0.11);
+
+  --diff-ins-bg: rgba(24, 121, 78, 0.09);
+  --diff-ins-word: rgba(24, 121, 78, 0.24);
+  --diff-ins-ink: #115e3b;
+  --diff-del-bg: rgba(220, 38, 38, 0.08);
+  --diff-del-word: rgba(220, 38, 38, 0.22);
+  --diff-del-ink: #991b1b;
+}
+

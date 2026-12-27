@@ -19,6 +19,8 @@ class TestGemspec < Minitest::Test
     assert_includes files, "views/index.erb"
     assert_includes files, "public/app.js"
     assert_includes files, "public/app.css"
+    assert_includes files, "public/js/main.js"
+    assert_includes files, "public/css/tokens.css"
     assert_includes files, "README.md"
     assert_includes files, "CHANGELOG.md"
 

@@ -100,15 +100,15 @@ class TestApp < Minitest::Test
   def test_static_assets_have_cache_control_but_html_does_not
     get "/app.css", {}, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status
-    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
 
     get "/app.js", {}, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status
-    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
 
     get "/vendor/marked.min.js", {}, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status
-    assert_equal "public, max-age=3600", last_response.headers["cache-control"]
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
 
     get "/", {}, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status

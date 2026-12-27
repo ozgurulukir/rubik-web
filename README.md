@@ -78,7 +78,7 @@ Open `http://127.0.0.1:4567` in your browser.
 - **Loopback-only by default:** Binds to `127.0.0.1` and refuses non-loopback hosts unless both `--allow-remote` and `--token` are passed.
 - **DNS rebinding protection:** `Rack::Protection::HostAuthorization` validates the `Host` header on every request.
 - **CSRF protection:** State-mutating routes (`POST`) validate CSRF tokens via Roda `route_csrf`.
-- **Content Security Policy & caching:** Every response sends a strict `Content-Security-Policy` (`default-src 'self'`); static assets are served with `Cache-Control: public, max-age=3600`.
+- **Content Security Policy & caching:** Every response sends a strict `Content-Security-Policy` (`default-src 'self'`); static assets are served with `Cache-Control: public, max-age=0, must-revalidate` so native ES-module sub-imports and `@import`ed stylesheets (which cannot carry the entry files' `?v=` token) never pair fresh HTML with stale code.
 - **No secrets in browser or logs:** Provider API keys and `SecretStore` values are never serialized into HTML, JSON, SSE payloads, or logs.
 - **Workspace confinement & approval scope:** File, diff, and apply operations go through `Rubik::Buffer::Manager` path sanitization. Virtual buffer approval gates disk writes for staged file edits; it is not an OS sandbox for arbitrary shell commands.
 

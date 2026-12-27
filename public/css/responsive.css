@@ -1,0 +1,116 @@
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 1400px) {
+  .composer-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .workspace-shell,
+  .workspace-shell.diff-collapsed,
+  .workspace-shell.sidebar-collapsed,
+  .workspace-shell.sidebar-collapsed.diff-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .btn-menu {
+    display: inline-flex;
+  }
+
+  .pane-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 276px;
+    z-index: 30;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 200ms var(--ease-out), visibility 200ms var(--ease-out);
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .workspace-shell.sidebar-open .pane-sidebar {
+    transform: translateX(0);
+    visibility: visible;
+  }
+
+  .workspace-shell.sidebar-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.48);
+    z-index: 25;
+  }
+
+  .pane-diff {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border-left: none;
+  }
+
+  .workspace-shell.diff-collapsed .pane-diff {
+    display: none;
+  }
+
+  .composer-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .timeline {
+    padding: 20px 14px 16px;
+  }
+
+  .empty-title {
+    font-size: 26px;
+  }
+
+  .stream-subtitle {
+    display: none;
+  }
+
+  .composer-dock {
+    padding: 8px 12px 14px;
+  }
+
+  .empty-suggestions {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline > .message-user {
+    max-width: 88%;
+  }
+
+  .message-assistant {
+    padding-left: 0;
+  }
+
+  .message-assistant::before {
+    display: none;
+  }
+
+  .tool-card {
+    padding-left: 0;
+  }
+
+  .thinking-row {
+    padding-left: 0;
+  }
+
+  .message-actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

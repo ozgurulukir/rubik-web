@@ -119,6 +119,9 @@ See [.interface-design/system.md](../.interface-design/system.md) for the author
 
 All assets are pinned with version comments and loaded locally from `/vendor/...` (zero external network calls).
 
+### App Assets (`public/app.js`, `public/app.css`)
+Thin entry points only: `app.js` is a native ES module (`<script type="module">`) importing feature modules from `public/js/` (timeline, buffer, events/SSE, sessions, subagents, palette, composer, …), and `app.css` `@import`s themed sheets from `public/css/` in cascade order. The browser resolves both graphs directly over HTTP — no bundler, transpiler, or Node step — keeping the zero-build invariant. Vendored UMD libraries stay classic scripts ahead of the module entry so their globals (`marked`, `hljs`, `Diff2Html`) are ready when modules execute. Because sub-imports cannot carry the entry files' `?v=` cache-busting token, static assets are served with `Cache-Control: public, max-age=0, must-revalidate`.
+
 ---
 
 ## 6. Upstream `rubik` API Enhancements (Tracked)

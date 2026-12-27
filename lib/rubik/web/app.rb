@@ -62,7 +62,11 @@ module Rubik
       plugin :all_verbs
       plugin :json
       plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
-      plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=3600" }
+      # Revalidate on every load: ES-module sub-imports (js/*.js) and
+      # @imported sheets (css/*.css) cannot carry the ?v= cache-busting
+      # token the entry files use, so a long max-age could pair a fresh
+      # entry with stale submodules. Loopback-only makes 304s cheap.
+      plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=0, must-revalidate" }
       plugin :halt
       plugin :error_handler do |_error|
         response.status = 500

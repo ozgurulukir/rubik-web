@@ -1,0 +1,120 @@
+/* ==========================================================================
+   Accessibility & Responsive Polish
+   ========================================================================== */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 9px 16px;
+  clip: auto;
+  border-radius: var(--radius-pill);
+  background: var(--ruby-solid);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  z-index: 100;
+}
+
+/* Keep the empty hero fully reachable on short screens: margin-auto
+   centering falls back to top alignment (scrollable) when content
+   is taller than the timeline instead of clipping its top. */
+.timeline-empty {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.empty-hero {
+  margin: auto;
+}
+
+/* Notched phones: lift the composer clear of the home indicator. */
+.composer-dock {
+  padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 640px) {
+  .composer-dock {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .composer-field-label {
+    display: none;
+  }
+
+  .composer-select-wrap {
+    max-width: 150px;
+  }
+
+  .btn-changes-toggle {
+    padding: 0 8px;
+  }
+
+  .stream-header {
+    padding: 0 12px;
+    gap: 6px;
+  }
+
+  .pane-tab {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .subagent-detail {
+    padding: 14px 14px 18px;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-icon { width: 40px; height: 40px; }
+  .btn-icon-xs { width: 36px; height: 36px; }
+  .btn { height: 40px; }
+  .btn-sm, .btn-xs, .seg-btn, .message-action-btn, .btn-stop { height: 36px; }
+  .toast-dismiss { width: 36px; height: 36px; }
+  .btn-changes-toggle, .mode-pill, .composer-select, .btn-palette-hint, .history-search { height: 40px; }
+  .btn-send { width: 40px; height: 40px; }
+  .btn-new-chat { height: 44px; }
+  .scroll-bottom-btn { height: 36px; }
+  .btn-copy-code { min-height: 36px; }
+  .history-delete, .history-resume { opacity: 1; }
+  .pane-tab { height: 38px; }
+  .subagent-tab-btn { height: 40px; }
+}
+
+@media (forced-colors: active) {
+  .badge,
+  .count-chip,
+  .changes-badge {
+    border: 1px solid CanvasText;
+  }
+
+  .connection-badge::before,
+  .active-dot {
+    background: CanvasText;
+  }
+
+  .seg-btn.active {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

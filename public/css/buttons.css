@@ -1,0 +1,180 @@
+/* ==========================================================================
+   Buttons & Segmented Controls
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.btn-xs {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: var(--radius-xs);
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.btn-icon:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.btn-icon-xs {
+  width: 22px;
+  height: 22px;
+}
+
+.btn-primary {
+  background: var(--ruby-solid);
+  border-color: var(--ruby-solid);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--ruby-solid-hover);
+  border-color: var(--ruby-solid-hover);
+}
+
+.btn-success {
+  background: var(--sage-solid);
+  border-color: var(--sage-solid);
+  color: #ffffff;
+}
+
+/* Explicit hover fill: .btn:hover:not(:disabled) would otherwise repaint
+   these solid buttons with --surface-raised underneath the white/dark label. */
+.btn-success:hover:not(:disabled) {
+  background: var(--sage-solid);
+  border-color: var(--sage-solid);
+  filter: brightness(1.06);
+}
+
+.btn-warning {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #111113;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: var(--amber);
+  border-color: var(--amber);
+  filter: brightness(1.06);
+}
+
+/* Light-theme amber is dark enough for white label text (5.45:1) but not
+   for the dark label above (3.46:1); dark-theme amber keeps the dark label. */
+:root[data-theme="light"] .btn-warning {
+  color: #ffffff;
+}
+
+.btn-danger {
+  background: transparent;
+  border-color: var(--crimson-line);
+  color: var(--crimson);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--crimson-soft);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.btn-ghost-danger {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--crimson);
+}
+
+.btn-ghost-danger:hover:not(:disabled) {
+  background: var(--crimson-soft);
+  border-color: var(--crimson-line);
+}
+
+.segmented-control {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--inset);
+  border: 1px solid var(--line-subtle);
+  gap: 2px;
+}
+
+.seg-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+}
+
+.seg-btn.active {
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--ring-card);
+}
+

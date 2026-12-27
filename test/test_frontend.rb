@@ -79,6 +79,7 @@ class TestFrontend < Minitest::Test
     end
     assert_match(%r{/app\.css\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.css")
     assert_match(%r{/app\.js\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.js")
+    assert_includes body, '<script type="module" src="/app.js', "Expected app.js to load as a native ES module (zero-build)"
 
     refute_match(%r{(?:src|href)\s*=\s*["']https?://}i, body, "Index HTML must not reference external CDN assets")
   end
@@ -89,6 +90,45 @@ class TestFrontend < Minitest::Test
 
       assert_equal 200, last_response.status, "Expected 200 for #{asset_path}"
       refute_empty last_response.body, "Expected non-empty body for #{asset_path}"
+    end
+  end
+
+  # app.js/app.css are thin entry points; the real code lives in native
+  # ES modules (public/js/) and @imported sheets (public/css/) so the
+  # workspace stays zero-build (no bundler, no Node at runtime).
+  def test_split_module_and_stylesheet_assets_are_served
+    public_root = File.expand_path("../public", __dir__)
+    js_files = Dir.glob(File.join(public_root, "js", "*.js"))
+    css_files = Dir.glob(File.join(public_root, "css", "*.css"))
+
+    refute_empty js_files, "Expected split ES modules under public/js/"
+    refute_empty css_files, "Expected split stylesheets under public/css/"
+    assert_includes js_files.map { |path| File.basename(path) }, "main.js"
+    assert_includes css_files.map { |path| File.basename(path) }, "tokens.css"
+
+    (js_files + css_files).each do |path|
+      asset_path = path.sub(public_root, "")
+      get asset_path, {}, { "HTTP_HOST" => "localhost:4567" }
+
+      assert_equal 200, last_response.status, "Expected 200 for #{asset_path}"
+      refute_empty last_response.body, "Expected non-empty body for #{asset_path}"
+    end
+  end
+
+  def test_module_imports_and_css_imports_resolve_to_real_files
+    public_root = File.expand_path("../public", __dir__)
+
+    Dir.glob(File.join(public_root, "js", "*.js")).each do |path|
+      File.read(path).scan(/^\s*import\s+(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']/) do |(relative)|
+        target = File.expand_path(relative, File.dirname(path))
+        assert File.file?(target), "Expected #{path} import #{relative} to resolve to a real file (got #{target})"
+      end
+    end
+
+    css_entry = File.read(File.join(public_root, "app.css"))
+    css_entry.scan(/@import\s+["'](\.[^"']+)["']/) do |(relative)|
+      target = File.expand_path(relative, public_root)
+      assert File.file?(target), "Expected app.css @import #{relative} to resolve to a real file"
     end
   end
 

@@ -19,7 +19,7 @@
 - **Solid semantic fills:** `--sage-solid` (`#1e7d52` dark / `#18794e` light) and `--crimson-solid` (`#be2434` dark / `#ca2323` light) — darker than the `--sage` / `--crimson` text tokens, reserved for solid buttons/badges carrying white text (≥4.5:1).
 - **Border radius scale:** `--radius-xs: 8px` · `--radius-sm: 10px` · `--radius-md: 16px` · `--radius-lg: 28px` (composer) · `--radius-pill: 999px`.
 - **Base type:** `15px` root font size (`html, body`); conversation prose inherits it.
-- **Response headers:** A strict `Content-Security-Policy` (`default-src 'self'`, no inline scripts) is sent on every response, and static assets under `public/` are served with `Cache-Control: public, max-age=3600`.
+- **Response headers:** A strict `Content-Security-Policy` (`default-src 'self'`, no inline scripts) is sent on every response, and static assets under `public/` are served with `Cache-Control: public, max-age=0, must-revalidate` (ES-module sub-imports and `@import`ed sheets cannot carry the entry `?v=` token, so they must revalidate instead of serving stale code).
 
 ## Hierarchy & Layout Proportions
 
