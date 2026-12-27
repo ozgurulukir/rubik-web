@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "English"
 require_relative "lib/rubik/web/version"
 
 Gem::Specification.new do |spec|
@@ -16,24 +15,18 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.4.0"
 
-  git_files = Dir.chdir(__dir__) { `git ls-files -z 2>/dev/null`.split("\x0") }
-  spec.files = if $CHILD_STATUS&.success? && !git_files.empty?
-                 git_files.select do |f|
-                   File.file?(File.join(__dir__, f)) &&
-                     f.match?(%r{\A(lib/|public/|views/|bin/rubik-web\z|docs/|README\.md\z|LICENSE|CHANGELOG\.md\z)})
-                 end
-               else
-                 Dir[
-                   "lib/**/*.rb",
-                   "public/**/*",
-                   "views/**/*",
-                   "bin/rubik-web",
-                   "README.md",
-                   "LICENSE*",
-                   "CHANGELOG.md",
-                   "docs/**/*.md"
-                 ].select { |f| File.file?(f) }
-               end
+  spec.files = Dir.chdir(__dir__) do
+    Dir[
+      "lib/**/*.rb",
+      "public/**/*",
+      "views/**/*",
+      "bin/rubik-web",
+      "README.md",
+      "LICENSE*",
+      "CHANGELOG.md",
+      "docs/**/*"
+    ].select { |f| File.file?(f) }.sort
+  end
   spec.bindir        = "bin"
   spec.executables   = ["rubik-web"]
   spec.require_paths = ["lib"]
