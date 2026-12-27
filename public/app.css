@@ -508,10 +508,6 @@ kbd {
   gap: 4px;
 }
 
-.sidebar-subagents.is-empty {
-  display: none;
-}
-
 .history-search-wrap {
   position: relative;
   margin: 2px 0 6px;
@@ -737,42 +733,6 @@ kbd {
 }
 
 .file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Subagents */
-.subagent-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 11px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--line-subtle);
-}
-
-.subagent-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.subagent-id {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.subagent-summary {
-  font-size: 11.5px;
-  color: var(--ink-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1590,6 +1550,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   height: 32px;
   padding: 0 13px;
   border-radius: var(--radius-pill);
@@ -2095,6 +2056,341 @@ kbd {
 }
 
 /* ==========================================================================
+   Tabbed Review Pane (Changes / Subagents) & Subagents Panel
+   ========================================================================== */
+#changes-panel,
+#subagents-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pane-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--inset);
+  border: 1px solid var(--line-subtle);
+  min-width: 0;
+}
+
+.pane-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.pane-tab:hover {
+  color: var(--ink);
+}
+
+.pane-tab.active {
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--ring-card);
+}
+
+.changes-badge.is-running {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+.subagents-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--rail);
+  flex-shrink: 0;
+}
+
+.subagents-live-summary {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+
+.subagent-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 230px;
+  transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.subagent-tab-btn:hover {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.subagent-tab-btn.is-active {
+  background: var(--surface-raised);
+  border-color: var(--ruby-ring);
+  color: var(--ink);
+  box-shadow: var(--ring-card);
+}
+
+.subagent-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.subagent-tab-dot.is-running {
+  background: var(--ruby);
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+.subagent-tab-dot.is-done {
+  background: var(--sage);
+}
+
+.subagent-tab-dot.is-error {
+  background: var(--crimson);
+}
+
+.subagent-tab-dot.is-waiting {
+  background: var(--amber);
+}
+
+.subagent-tab-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-tab-state {
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.subagent-detail {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.subagent-detail .diff-empty {
+  height: auto;
+  flex: 1;
+  min-height: 220px;
+}
+
+.subagent-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.subagent-detail-titlewrap {
+  min-width: 0;
+}
+
+.subagent-detail-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.subagent-detail-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.subagent-meta {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.subagent-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  padding: 3px 0;
+}
+
+.subagent-meta-label {
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.subagent-meta-value {
+  color: var(--ink);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.subagent-meta-value.is-error-text {
+  color: var(--crimson);
+}
+
+.subagent-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subagent-section-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-tertiary);
+}
+
+.subagent-prompt {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.subagent-result {
+  font-size: 13.5px;
+}
+
+.subagent-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.subagent-ref-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  color: var(--ink-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.subagent-flow {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subagent-flow-item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 12.5px;
+}
+
+.subagent-flow-item::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--line-strong);
+}
+
+.subagent-flow-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.subagent-flow-summary {
+  flex: 1 1 100%;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.subagent-flow-details {
+  flex: 1 1 100%;
+}
+
+.subagent-flow-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-tertiary);
+  padding: 2px 0;
+}
+
+.subagent-flow-details summary:hover {
+  color: var(--ink);
+}
+
+.subagent-flow-details .tool-pre {
+  margin-top: 6px;
+  max-height: 200px;
+}
+
+/* ==========================================================================
    Toast Notifications
    ========================================================================== */
 .toast-container {
@@ -2594,7 +2890,21 @@ kbd {
   }
 
   .btn-changes-toggle {
-    padding: 0 10px;
+    padding: 0 8px;
+  }
+
+  .stream-header {
+    padding: 0 12px;
+    gap: 6px;
+  }
+
+  .pane-tab {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .subagent-detail {
+    padding: 14px 14px 18px;
   }
 }
 
@@ -2610,6 +2920,8 @@ kbd {
   .scroll-bottom-btn { height: 36px; }
   .btn-copy-code { min-height: 36px; }
   .history-delete, .history-resume { opacity: 1; }
+  .pane-tab { height: 38px; }
+  .subagent-tab-btn { height: 40px; }
 }
 
 @media (forced-colors: active) {

@@ -58,7 +58,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | :--- | :--- | :--- |
 | `GET` | `/sessions/:id/models` | List configured models/roles and active selection (secrets stripped) |
 | `POST` | `/sessions/:id/model` | Switch active model/role for the session |
-| `GET` | `/sessions/:id/subagents` | Return snapshot of recent subagent lifecycle events |
+| `GET` | `/sessions/:id/subagents` | Return snapshot of recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status, and result (`live`) |
 
 ## SSE Event Types
 
@@ -67,6 +67,6 @@ Events streamed on `GET /sessions/:id/events` include:
 - Turn lifecycle: `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`, `turn_cancelled`, `turn_error`
 - Buffer updates: `buffer_updated`
 - Approvals: `approval_requested`, `approval_resolved`
-- Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`
+- Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`, `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
 
 Sensitive keys (API keys, tokens, secrets) are redacted before serialization.

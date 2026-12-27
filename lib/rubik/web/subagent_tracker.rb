@@ -15,8 +15,16 @@ module Rubik
         "subagent_completed" => "completed",
         "subagent_error_paused" => "error_paused",
         "subagent_message_to_parent" => "message",
-        "unit_state_changed" => "updated"
+        "unit_state_changed" => "updated",
+        "subagent_budget_exhausted" => "budget_exhausted",
+        "subagent_context_compacted" => "context_compacted",
+        "subagent_auto_apply_failed" => "auto_apply_failed",
+        "subagent_question" => "question"
       }.freeze
+
+      LIVE_LIMIT = 50
+      PROMPT_LIMIT = 2000
+      RESULT_LIMIT = 4000
 
       def initialize(max_events: DEFAULT_MAX_EVENTS)
         @max_events = [max_events.to_i, 1].max
@@ -31,7 +39,7 @@ module Rubik
           id: extract_id(sanitized),
           event: event_str,
           status: extract_status(event_str, sanitized),
-          summary: extract_summary(sanitized),
+          summary: extract_summary(event_str, sanitized),
           payload: sanitized,
           timestamp: Time.now.utc.iso8601
         }
@@ -54,21 +62,88 @@ module Rubik
         @mutex.synchronize { @events.clear }
       end
 
+      # Sanitized deep copy of an arbitrary payload (sensitive keys stripped).
+      # Public so routes can serialize live supervisor instances the same way.
+      def sanitize(obj)
+        sanitize_value(obj)
+      end
+
+      # Serialized live instances from a subagent supervisor (active, finished,
+      # and dependency-queued specs), bounded and sanitized. Never raises:
+      # a broken supervisor yields an empty list rather than a failed request.
+      def live_snapshot(supervisor)
+        return [] if supervisor.nil? || !supervisor.respond_to?(:list)
+
+        Array(supervisor.list).first(LIVE_LIMIT).filter_map do |inst|
+          serialize_live(inst)
+        rescue StandardError
+          nil
+        end
+      rescue StandardError
+        []
+      end
+
       private
 
+      def serialize_live(inst)
+        data = inst.respond_to?(:to_h) ? inst.to_h : {}
+        data = fallback_live_data(inst) if data.nil? || data.empty?
+        data = data.merge(prompt: inst.prompt) if inst.respond_to?(:prompt) && !data.key?(:prompt) && !data.key?("prompt")
+        data[:prompt] = truncate(data[:prompt], PROMPT_LIMIT) if data.key?(:prompt)
+        data[:result] = truncate(data[:result], RESULT_LIMIT) if data.key?(:result)
+        data[:id] = data[:id].to_s if data.key?(:id) && !data[:id].nil?
+        sanitize_value(data)
+      end
+
+      # Shape for supervisor entries without a usable #to_h (e.g.
+      # dependency-queued DeferredSpecs): read the public readers directly.
+      def fallback_live_data(inst)
+        {
+          id: reader_or_nil(inst, :id),
+          parent_id: reader_or_nil(inst, :parent_id),
+          role: reader_or_nil(inst, :role),
+          type: reader_or_nil(inst, :type_name),
+          state: reader_or_nil(inst, :state)&.to_s,
+          prompt: reader_or_nil(inst, :prompt),
+          max_steps: reader_or_nil(inst, :max_steps)
+        }
+      end
+
+      def reader_or_nil(obj, name)
+        obj.respond_to?(name) ? obj.public_send(name) : nil
+      end
+
+      def truncate(value, limit)
+        return value if value.nil?
+
+        text = value.to_s
+        text.length > limit ? text[0, limit] : value
+      end
+
       def extract_id(data)
-        raw = fetch_first(data, ["subagent_id", "unit_id", "agent_id", "id", "name"])
+        raw = fetch_first(data, ["subagent_id", "unit_id", "agent_id", "id", "sender_id", "name"])
         raw&.to_s
       end
 
       def extract_status(event_str, data)
-        raw = fetch_first(data, ["state", "status"])
+        raw = fetch_first(data, ["to_state", "state", "status"])
         return raw.to_s unless raw.nil? || raw.to_s.strip.empty?
 
         DEFAULT_STATUS_BY_EVENT.fetch(event_str, "info")
       end
 
-      def extract_summary(data)
+      def extract_summary(event_str, data)
+        if event_str == "unit_state_changed"
+          transition = [fetch_first(data, ["from_state"]), fetch_first(data, ["to_state"])]
+          transition = transition.compact.map(&:to_s).reject(&:empty?)
+          unless transition.empty?
+            text = transition.join(" → ")
+            reason = fetch_first(data, ["reason"]).to_s.lines.first.to_s.strip
+            text = "#{text} — #{reason}" unless reason.empty?
+            return text[0, MAX_SUMMARY_LENGTH]
+          end
+        end
+
         raw = fetch_first(data, ["message", "summary", "error", "reason", "output", "text", "state", "status"])
         return "" if raw.nil?
 

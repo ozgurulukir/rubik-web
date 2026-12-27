@@ -53,9 +53,18 @@
     streamSubtitleModel: document.getElementById("stream-subtitle-model"),
     modelSelect: document.getElementById("model-select"),
     historyList: document.getElementById("session-history-list"),
-    subagentsGroup: document.getElementById("sidebar-subagents-group"),
-    subagentCount: document.getElementById("subagent-count"),
-    subagentList: document.getElementById("subagent-activity-list"),
+    btnToggleSubagents: document.getElementById("btn-toggle-subagents"),
+    subagentsToggleCount: document.getElementById("subagents-toggle-count"),
+    tabChanges: document.getElementById("tab-changes"),
+    tabSubagents: document.getElementById("tab-subagents"),
+    changesPanel: document.getElementById("changes-panel"),
+    subagentsPanel: document.getElementById("subagents-panel"),
+    diffViewControls: document.getElementById("diff-view-controls"),
+    subagentsTabCount: document.getElementById("subagents-tab-count"),
+    subagentsTabs: document.getElementById("subagent-tabs"),
+    subagentDetail: document.getElementById("subagent-detail"),
+    subagentsLiveSummary: document.getElementById("subagents-live-summary"),
+    btnRefreshSubagents: document.getElementById("btn-refresh-subagents"),
     btnThemeToggle: document.getElementById("btn-theme-toggle"),
     toastContainer: document.getElementById("toast-container"),
     historySearch: document.getElementById("history-search"),
@@ -73,6 +82,11 @@
     lastDiff: "",
     dirtyFiles: [],
     subagents: [],
+    liveSubagents: [],
+    selectedSubagentId: null,
+    paneTab: "changes",
+    subagentAutoOpenPending: false,
+    subagentPollTimer: null,
     eventSource: null,
     currentAssistantEl: null,
     currentAssistantText: "",
@@ -259,6 +273,8 @@
       els.btnStop.classList.toggle("hidden", !busy);
     }
     if (!busy) hideThinking();
+    if (!busy) stopSubagentPolling();
+    if (busy) startSubagentPolling();
   }
 
   function showThinking(label) {
@@ -733,10 +749,74 @@
     }
   }
 
+  function isPaneOpen() {
+    return !appEl.classList.contains("diff-collapsed");
+  }
+
+  function syncPaneToggles() {
+    const open = isPaneOpen();
+    if (els.btnToggleDiff) {
+      els.btnToggleDiff.setAttribute("aria-expanded", String(open && state.paneTab === "changes"));
+    }
+    if (els.btnToggleSubagents) {
+      els.btnToggleSubagents.setAttribute("aria-expanded", String(open && state.paneTab === "subagents"));
+    }
+  }
+
   function setDiffPaneOpen(open) {
     appEl.classList.toggle("diff-collapsed", !open);
-    if (els.btnToggleDiff) {
-      els.btnToggleDiff.setAttribute("aria-expanded", String(Boolean(open)));
+    syncPaneToggles();
+    if (!open) stopSubagentPolling();
+    if (open && state.paneTab === "subagents") startSubagentPolling();
+  }
+
+  function setPaneTab(tab) {
+    state.paneTab = tab === "subagents" ? "subagents" : "changes";
+    const isSubagents = state.paneTab === "subagents";
+    if (els.tabChanges) {
+      els.tabChanges.classList.toggle("active", !isSubagents);
+      els.tabChanges.setAttribute("aria-selected", String(!isSubagents));
+      els.tabChanges.tabIndex = !isSubagents ? 0 : -1;
+    }
+    if (els.tabSubagents) {
+      els.tabSubagents.classList.toggle("active", isSubagents);
+      els.tabSubagents.setAttribute("aria-selected", String(isSubagents));
+      els.tabSubagents.tabIndex = isSubagents ? 0 : -1;
+    }
+    if (els.changesPanel) els.changesPanel.classList.toggle("hidden", isSubagents);
+    if (els.subagentsPanel) els.subagentsPanel.classList.toggle("hidden", !isSubagents);
+    if (els.diffViewControls) els.diffViewControls.classList.toggle("hidden", isSubagents);
+    syncPaneToggles();
+    if (isSubagents && isPaneOpen()) {
+      refreshSubagents();
+      startSubagentPolling();
+    } else {
+      stopSubagentPolling();
+    }
+  }
+
+  function openPaneTab(tab) {
+    setPaneTab(tab);
+    setDiffPaneOpen(true);
+  }
+
+  function toggleSubagentsPane() {
+    if (isPaneOpen() && state.paneTab === "subagents") {
+      setDiffPaneOpen(false);
+    } else {
+      openPaneTab("subagents");
+    }
+  }
+
+  function startSubagentPolling() {
+    if (state.subagentPollTimer) return;
+    state.subagentPollTimer = window.setInterval(() => { refreshSubagents(); }, 3000);
+  }
+
+  function stopSubagentPolling() {
+    if (state.subagentPollTimer) {
+      window.clearInterval(state.subagentPollTimer);
+      state.subagentPollTimer = null;
     }
   }
 
@@ -1060,26 +1140,40 @@
 
     const handleSubagentEvent = (eventName) => (ev) => {
       const data = parseData(ev);
-      const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.name || null;
-      const status = data.state || data.status || eventName;
-      const summary = data.message || data.summary || data.error || data.reason || data.output || data.text || "";
-      state.subagents.push({
+      const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.sender_id || data.name || null;
+      const entry = {
         id: id ? String(id) : null,
         event: eventName,
-        status: String(status),
-        summary: String(summary).split("\n")[0].slice(0, 300),
-        payload: data
-      });
+        status: subagentEventStatus(data, eventName),
+        summary: subagentEventSummary(data, eventName),
+        payload: data,
+        timestamp: new Date().toISOString()
+      };
+      const isNewGroup = entry.id && !state.subagents.some((item) => item.id === entry.id)
+        && !state.liveSubagents.some((item) => String(item.id) === entry.id);
+      state.subagents.push(entry);
       if (state.subagents.length > 100) {
         state.subagents.splice(0, state.subagents.length - 100);
       }
       renderSubagents();
+      refreshSubagents();
+      const isActivation = eventName === "unit_state_changed"
+        && (entry.status === "active" || entry.status === "running");
+      if (state.subagentAutoOpenPending && state.busy && (isActivation || isNewGroup)) {
+        state.subagentAutoOpenPending = false;
+        if (entry.id) state.selectedSubagentId = entry.id;
+        openPaneTab("subagents");
+      }
     };
 
     source.addEventListener("subagent_completed", handleSubagentEvent("subagent_completed"));
     source.addEventListener("subagent_error_paused", handleSubagentEvent("subagent_error_paused"));
     source.addEventListener("subagent_message_to_parent", handleSubagentEvent("subagent_message_to_parent"));
     source.addEventListener("unit_state_changed", handleSubagentEvent("unit_state_changed"));
+    source.addEventListener("subagent_budget_exhausted", handleSubagentEvent("subagent_budget_exhausted"));
+    source.addEventListener("subagent_context_compacted", handleSubagentEvent("subagent_context_compacted"));
+    source.addEventListener("subagent_auto_apply_failed", handleSubagentEvent("subagent_auto_apply_failed"));
+    source.addEventListener("subagent_question", handleSubagentEvent("subagent_question"));
   }
 
   function readStoredTheme() {
@@ -1491,64 +1585,420 @@
     }
   }
 
-  function renderSubagents() {
-    if (!els.subagentList || !els.subagentCount) return;
-    const entries = Array.isArray(state.subagents) ? state.subagents : [];
-    els.subagentCount.textContent = String(entries.length);
-    if (els.subagentsGroup) {
-      els.subagentsGroup.classList.toggle("is-empty", entries.length === 0);
-    }
-    els.subagentList.innerHTML = "";
+  const SUBAGENT_EVENT_LABELS = {
+    subagent_completed: "Completed",
+    subagent_error_paused: "Paused on error",
+    subagent_budget_exhausted: "Step budget exhausted",
+    subagent_context_compacted: "Context compacted",
+    subagent_auto_apply_failed: "Auto-apply failed",
+    subagent_question: "Asked a question",
+    subagent_message_to_parent: "Message to Rubik",
+    unit_state_changed: "State change"
+  };
 
-    if (entries.length === 0) {
-      const li = document.createElement("li");
-      li.className = "list-empty";
-      li.textContent = "No active subagents";
-      els.subagentList.appendChild(li);
+  const SUBAGENT_DEFAULT_STATUS = {
+    subagent_completed: "completed",
+    subagent_error_paused: "error_paused",
+    subagent_budget_exhausted: "budget_exhausted",
+    subagent_context_compacted: "context_compacted",
+    subagent_auto_apply_failed: "auto_apply_failed",
+    subagent_question: "question",
+    subagent_message_to_parent: "message",
+    unit_state_changed: "updated"
+  };
+
+  function subagentEventStatus(data, eventName) {
+    const raw = data.to_state || data.state || data.status || SUBAGENT_DEFAULT_STATUS[eventName] || "info";
+    return String(raw);
+  }
+
+  function subagentEventSummary(data, eventName) {
+    if (eventName === "unit_state_changed" && (data.from_state || data.to_state)) {
+      const transition = [data.from_state, data.to_state].filter(Boolean).join(" → ");
+      const reason = data.reason ? ` — ${String(data.reason).split("\n")[0]}` : "";
+      return `${transition}${reason}`.slice(0, 300);
+    }
+    const raw = data.message || data.summary || data.error || data.reason || data.output || data.text || "";
+    return String(raw).split("\n")[0].slice(0, 300);
+  }
+
+  function classifySubagentState(stateText) {
+    const s = String(stateText || "").toLowerCase();
+    if (/error|fail|paused_error|budget_exhausted|auto_apply/.test(s)) return "error";
+    if (/(^|_)(running|active|executing)(_|$)/.test(s)) return "running";
+    if (/complete|done|reaped|disposed|settled/.test(s)) return "done";
+    if (/pending|queued|spawning|waiting|paused|canceling|question|message/.test(s)) return "waiting";
+    return "idle";
+  }
+
+  function subagentBadgeClass(kind) {
+    if (kind === "running") return "badge-accent";
+    if (kind === "done") return "badge-success";
+    if (kind === "error") return "badge-error";
+    if (kind === "waiting") return "badge-dirty";
+    return "badge-muted";
+  }
+
+  function humanizeSubagentState(stateText) {
+    const text = String(stateText || "").replace(/_/g, " ").trim();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Unknown";
+  }
+
+  function formatDuration(totalSeconds) {
+    const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m ${sec % 60}s`;
+    return `${Math.floor(min / 60)}h ${min % 60}m`;
+  }
+
+  function formatClockTime(isoValue) {
+    if (!isoValue) return "";
+    const date = new Date(isoValue);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour12: false });
+  }
+
+  function groupSubagents() {
+    const byId = new Map();
+    const ensure = (id) => {
+      if (!byId.has(id)) byId.set(id, { id, events: [], live: null });
+      return byId.get(id);
+    };
+    (Array.isArray(state.liveSubagents) ? state.liveSubagents : []).forEach((live) => {
+      if (live && live.id) ensure(String(live.id)).live = live;
+    });
+    (Array.isArray(state.subagents) ? state.subagents : []).forEach((entry) => {
+      ensure(entry.id ? String(entry.id) : "(no id)").events.push(entry);
+    });
+    const groups = Array.from(byId.values());
+    groups.forEach((group) => {
+      group.lastEvent = group.events[group.events.length - 1] || null;
+      const stateText = group.live ? group.live.state : group.lastEvent ? group.lastEvent.status : "";
+      group.kind = classifySubagentState(stateText);
+      group.stateLabel = humanizeSubagentState(stateText);
+      const payload = group.lastEvent ? group.lastEvent.payload : null;
+      group.label = String(
+        (group.live && (group.live.role || group.live.type))
+        || (payload && payload.role)
+        || group.id
+      );
+      group.timestamp = (group.live && group.live.started_at)
+        || (group.lastEvent && group.lastEvent.timestamp)
+        || null;
+    });
+    groups.sort((a, b) => {
+      const rank = (kind) => (kind === "running" ? 0 : kind === "waiting" ? 1 : kind === "error" ? 2 : 3);
+      const byKind = rank(a.kind) - rank(b.kind);
+      if (byKind !== 0) return byKind;
+      return (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0);
+    });
+    return groups;
+  }
+
+  function appendSubagentSection(parent, title) {
+    const section = document.createElement("section");
+    section.className = "subagent-section";
+    const heading = document.createElement("h3");
+    heading.className = "subagent-section-title";
+    heading.textContent = title;
+    section.appendChild(heading);
+    parent.appendChild(section);
+    return section;
+  }
+
+  function appendMetaRow(parent, label, value, extraClass) {
+    if (value === undefined || value === null || value === "") return;
+    const row = document.createElement("div");
+    row.className = "subagent-meta-row";
+    const labelEl = document.createElement("span");
+    labelEl.className = "subagent-meta-label";
+    labelEl.textContent = label;
+    const valueEl = document.createElement("span");
+    valueEl.className = `subagent-meta-value${extraClass ? ` ${extraClass}` : ""}`;
+    valueEl.textContent = String(value);
+    row.appendChild(labelEl);
+    row.appendChild(valueEl);
+    parent.appendChild(row);
+  }
+
+  function renderSubagentDetail(group) {
+    const detail = els.subagentDetail;
+    if (!detail) return;
+    const wasNearBottom = detail.scrollHeight - detail.scrollTop - detail.clientHeight < 80;
+    const prevScrollTop = detail.scrollTop;
+    const openDetailIndexes = Array.from(detail.querySelectorAll("details"))
+      .map((el, idx) => (el.open ? idx : -1))
+      .filter((idx) => idx >= 0);
+    detail.innerHTML = "";
+
+    if (!group) {
+      detail.innerHTML = `
+        <div class="diff-empty">
+          <div class="diff-empty-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <div class="diff-empty-title">No subagents yet</div>
+          <div class="diff-empty-sub">When Rubik delegates a task, you'll follow its progress here — live, from the moment it starts.</div>
+        </div>
+      `;
       return;
     }
 
-    entries.slice().reverse().forEach((entry) => {
-      const li = document.createElement("li");
-      li.className = "subagent-item";
+    const live = group.live || {};
+    const header = document.createElement("div");
+    header.className = "subagent-detail-header";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "subagent-detail-titlewrap";
+    const titleEl = document.createElement("h3");
+    titleEl.className = "subagent-detail-title";
+    titleEl.textContent = group.label;
+    const idEl = document.createElement("div");
+    idEl.className = "subagent-detail-id";
+    idEl.textContent = group.id;
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(idEl);
+    const badgeEl = document.createElement("span");
+    badgeEl.className = `badge ${subagentBadgeClass(group.kind)}`;
+    badgeEl.textContent = group.stateLabel;
+    header.appendChild(titleWrap);
+    header.appendChild(badgeEl);
+    detail.appendChild(header);
 
-      const header = document.createElement("div");
-      header.className = "subagent-header";
+    const meta = document.createElement("div");
+    meta.className = "subagent-meta";
+    if (live.started_at) {
+      appendMetaRow(meta, "Started", `${relativeTime(live.started_at)} · ${formatClockTime(live.started_at)}`);
+    }
+    if (live.uptime_seconds !== undefined && live.uptime_seconds !== null) {
+      appendMetaRow(meta, group.kind === "done" || group.kind === "error" ? "Ran for" : "Running for", formatDuration(live.uptime_seconds));
+    }
+    if (live.current_step !== undefined && live.current_step !== null && live.max_steps) {
+      appendMetaRow(meta, "Steps", `${live.current_step} of ${live.max_steps}`);
+    } else if (live.max_steps) {
+      appendMetaRow(meta, "Step budget", String(live.max_steps));
+    }
+    if (live.grants_received) {
+      appendMetaRow(meta, "Budget grants", String(live.grants_received));
+    }
+    if (live.run) {
+      appendMetaRow(meta, "Run", String(live.run));
+    }
+    if (meta.children.length > 0) detail.appendChild(meta);
 
-      const idEl = document.createElement("span");
-      idEl.className = "subagent-id";
-      idEl.textContent = entry.id || entry.event || "subagent";
-
-      const statusEl = document.createElement("span");
-      const statusText = String(entry.status || entry.event || "info");
-      const isError = /error|fail|paused/i.test(statusText) || entry.event === "subagent_error_paused";
-      const isDone = /complete|done/i.test(statusText) || entry.event === "subagent_completed";
-      statusEl.className = `badge ${isError ? "badge-error" : (isDone ? "badge-success" : "badge-accent")}`;
-      statusEl.textContent = statusText;
-
-      header.appendChild(idEl);
-      header.appendChild(statusEl);
-      li.appendChild(header);
-
-      if (entry.summary) {
-        const summaryEl = document.createElement("div");
-        summaryEl.className = "subagent-summary";
-        summaryEl.textContent = entry.summary;
-        li.appendChild(summaryEl);
+    if (live.prompt) {
+      const section = appendSubagentSection(detail, "Task");
+      const promptText = String(live.prompt);
+      if (promptText.length > 500) {
+        const preview = document.createElement("p");
+        preview.className = "subagent-prompt";
+        preview.textContent = promptText.slice(0, 500);
+        section.appendChild(preview);
+        const wrap = document.createElement("details");
+        wrap.className = "subagent-flow-details";
+        const summary = document.createElement("summary");
+        summary.textContent = "Show full task";
+        const full = document.createElement("p");
+        full.className = "subagent-prompt";
+        full.textContent = promptText;
+        wrap.appendChild(summary);
+        wrap.appendChild(full);
+        section.appendChild(wrap);
+      } else {
+        const para = document.createElement("p");
+        para.className = "subagent-prompt";
+        para.textContent = promptText;
+        section.appendChild(para);
       }
+      appendMetaRow(section, "Type", live.type || "");
+      appendMetaRow(section, "Model", live.model || "");
+      if (live.parent_id && String(live.parent_id) !== group.id) {
+        appendMetaRow(section, "Parent", String(live.parent_id));
+      }
+    }
 
-      els.subagentList.appendChild(li);
+    if (group.live) {
+      const section =       appendSubagentSection(detail, "Live status");
+      const operation = live.operation;
+      let operationText = "";
+      if (typeof operation === "string") {
+        operationText = operation;
+      } else if (operation && typeof operation === "object") {
+        operationText = String(operation.name || operation.tool || operation.action || JSON.stringify(operation)).slice(0, 120);
+      }
+      appendMetaRow(section, "Now", operationText);
+      if (live.last_progress_seconds_ago !== undefined && live.last_progress_seconds_ago !== null) {
+        const ago = Math.round(Number(live.last_progress_seconds_ago));
+        appendMetaRow(section, "Last activity", Number.isNaN(ago) ? "" : ago < 2 ? "just now" : `${ago}s ago`);
+      }
+      appendMetaRow(section, "Note", live.state_note || "");
+      appendMetaRow(section, "Error", live.last_error || "", "is-error-text");
+    }
+
+    const resultText = live.result ? String(live.result) : live.result_summary ? String(live.result_summary) : "";
+    if (resultText) {
+      const section = appendSubagentSection(detail, "Result");
+      const body = document.createElement("div");
+      body.className = "subagent-result message-body";
+      body.innerHTML = renderMarkdown(resultText.slice(0, 12000));
+      section.appendChild(body);
+    }
+    if (live.result_ref || live.transcript_ref) {
+      const refs = document.createElement("div");
+      refs.className = "subagent-refs";
+      [live.result_ref, live.transcript_ref].filter(Boolean).forEach((ref) => {
+        const chip = document.createElement("span");
+        chip.className = "subagent-ref-chip";
+        chip.textContent = String(ref);
+        refs.appendChild(chip);
+      });
+      detail.appendChild(refs);
+    }
+
+    if (group.events.length > 0) {
+      const section = appendSubagentSection(detail, "Context flow");
+      const list = document.createElement("ol");
+      list.className = "subagent-flow";
+      group.events.forEach((entry) => {
+        const item = document.createElement("li");
+        item.className = "subagent-flow-item";
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "subagent-flow-time";
+        timeEl.textContent = formatClockTime(entry.timestamp);
+        item.appendChild(timeEl);
+
+        const kindEl = document.createElement("span");
+        kindEl.className = `badge ${subagentBadgeClass(classifySubagentState(entry.status))}`;
+        kindEl.textContent = SUBAGENT_EVENT_LABELS[entry.event] || entry.event || "Event";
+        item.appendChild(kindEl);
+
+        if (entry.summary) {
+          const summaryEl = document.createElement("span");
+          summaryEl.className = "subagent-flow-summary";
+          summaryEl.textContent = entry.summary;
+          item.appendChild(summaryEl);
+        }
+
+        if (entry.payload && Object.keys(entry.payload).length > 0) {
+          const wrap = document.createElement("details");
+          wrap.className = "subagent-flow-details";
+          const summary = document.createElement("summary");
+          summary.textContent = "Details";
+          const pre = document.createElement("pre");
+          pre.className = "tool-pre";
+          pre.textContent = formatJson(entry.payload);
+          wrap.appendChild(summary);
+          wrap.appendChild(pre);
+          item.appendChild(wrap);
+        }
+
+        list.appendChild(item);
+      });
+      section.appendChild(list);
+    }
+
+    if (openDetailIndexes.length > 0) {
+      const allDetails = detail.querySelectorAll("details");
+      openDetailIndexes.forEach((idx) => {
+        if (allDetails[idx]) allDetails[idx].open = true;
+      });
+    }
+    detail.scrollTop = wasNearBottom ? detail.scrollHeight : prevScrollTop;
+  }
+
+  function renderSubagents() {
+    if (!els.subagentsTabs || !els.subagentDetail) return;
+    const groups = groupSubagents();
+    const runningCount = groups.filter((group) => group.kind === "running").length;
+
+    if (els.subagentsToggleCount) {
+      els.subagentsToggleCount.textContent = String(groups.length);
+      els.subagentsToggleCount.classList.toggle("hidden", groups.length === 0);
+      els.subagentsToggleCount.classList.toggle("is-running", runningCount > 0);
+    }
+    if (els.subagentsTabCount) {
+      els.subagentsTabCount.textContent = String(groups.length);
+      els.subagentsTabCount.classList.toggle("hidden", groups.length === 0);
+      els.subagentsTabCount.classList.toggle("has-items", runningCount > 0 || groups.some((g) => g.kind === "error"));
+    }
+    if (els.btnToggleSubagents) {
+      els.btnToggleSubagents.classList.toggle("has-changes", runningCount > 0);
+    }
+    if (els.subagentsLiveSummary) {
+      els.subagentsLiveSummary.textContent = groups.length === 0
+        ? "No subagents yet"
+        : runningCount > 0
+          ? `${runningCount} running · ${groups.length} total`
+          : `${groups.length} subagent${groups.length === 1 ? "" : "s"}`;
+    }
+
+    if (state.selectedSubagentId && !groups.some((group) => group.id === state.selectedSubagentId)) {
+      state.selectedSubagentId = null;
+    }
+    if (!state.selectedSubagentId && groups.length > 0) {
+      const preferred = groups.find((group) => group.kind === "running") || groups[0];
+      state.selectedSubagentId = preferred.id;
+    }
+
+    const focusedId = document.activeElement && els.subagentsTabs.contains(document.activeElement)
+      ? document.activeElement.dataset.subagentId
+      : null;
+    els.subagentsTabs.innerHTML = "";
+    els.subagentsTabs.classList.toggle("hidden", groups.length === 0);
+    groups.forEach((group) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `subagent-tab-btn${group.id === state.selectedSubagentId ? " is-active" : ""}`;
+      btn.dataset.subagentId = group.id;
+      btn.setAttribute("aria-pressed", String(group.id === state.selectedSubagentId));
+      btn.setAttribute("aria-label", `${group.label} (${group.stateLabel})`);
+      btn.title = `${group.label} · ${group.stateLabel}`;
+
+      const dot = document.createElement("span");
+      dot.className = `subagent-tab-dot is-${group.kind}`;
+      dot.setAttribute("aria-hidden", "true");
+      const labelEl = document.createElement("span");
+      labelEl.className = "subagent-tab-label";
+      labelEl.textContent = group.label;
+      const stateEl = document.createElement("span");
+      stateEl.className = "subagent-tab-state";
+      stateEl.textContent = group.stateLabel;
+      btn.appendChild(dot);
+      btn.appendChild(labelEl);
+      btn.appendChild(stateEl);
+      els.subagentsTabs.appendChild(btn);
     });
+    if (focusedId) {
+      const escaped = window.CSS && typeof CSS.escape === "function" ? CSS.escape(focusedId) : focusedId;
+      const refocus = els.subagentsTabs.querySelector(`[data-subagent-id="${escaped}"]`);
+      if (refocus) refocus.focus();
+    }
+
+    const selected = groups.find((group) => group.id === state.selectedSubagentId) || null;
+    renderSubagentDetail(selected);
   }
 
   async function refreshSubagents() {
-    if (!els.subagentList) return;
+    if (!els.subagentsTabs) return;
     try {
       const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/subagents`);
       if (!res.ok) return;
       const data = await res.json();
+      const knownIds = new Set(groupSubagents().map((group) => group.id));
       state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
+      state.liveSubagents = Array.isArray(data.live) ? data.live : [];
       renderSubagents();
+      if (state.subagentAutoOpenPending && state.busy) {
+        const groups = groupSubagents();
+        const fresh = groups.find((group) => !knownIds.has(group.id))
+          || groups.find((group) => group.kind === "running");
+        if (fresh) {
+          state.subagentAutoOpenPending = false;
+          state.selectedSubagentId = fresh.id;
+          renderSubagents();
+          openPaneTab("subagents");
+        }
+      }
     } catch (_err) {
       // Ignore transient network errors.
     }
@@ -1590,6 +2040,7 @@
     return [
       { label: "New conversation", hint: "Start fresh", run: () => createNewSession() },
       { label: "Toggle changes panel", hint: "Review edits", run: () => setDiffPaneOpen(appEl.classList.contains("diff-collapsed")) },
+      { label: "Toggle subagents panel", hint: "Follow delegated work", run: () => toggleSubagentsPane() },
       { label: "Toggle theme", hint: "Light / dark", run: () => toggleTheme() },
       { label: "Toggle sidebar", hint: "Show / hide", run: () => toggleSidebar() },
       { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },
@@ -1808,7 +2259,8 @@
 
     if (window.innerWidth <= 1024 && !appEl.classList.contains("diff-collapsed")) {
       setDiffPaneOpen(false);
-      if (els.btnToggleDiff) els.btnToggleDiff.focus();
+      const toggleEl = state.paneTab === "subagents" ? els.btnToggleSubagents : els.btnToggleDiff;
+      if (toggleEl) toggleEl.focus();
       ev.preventDefault();
       return;
     }
@@ -1883,11 +2335,48 @@
 
   if (els.btnToggleDiff) {
     els.btnToggleDiff.addEventListener("click", () => {
-      setDiffPaneOpen(appEl.classList.contains("diff-collapsed"));
+      if (!isPaneOpen()) {
+        openPaneTab("changes");
+      } else if (state.paneTab !== "changes") {
+        setPaneTab("changes");
+      } else {
+        setDiffPaneOpen(false);
+      }
     });
+  }
+  if (els.btnToggleSubagents) {
+    els.btnToggleSubagents.addEventListener("click", toggleSubagentsPane);
   }
   if (els.btnCloseDiff) {
     els.btnCloseDiff.addEventListener("click", () => setDiffPaneOpen(false));
+  }
+  if (els.tabChanges) {
+    els.tabChanges.addEventListener("click", () => setPaneTab("changes"));
+  }
+  if (els.tabSubagents) {
+    els.tabSubagents.addEventListener("click", () => setPaneTab("subagents"));
+  }
+  [els.tabChanges, els.tabSubagents].forEach((tabEl) => {
+    if (!tabEl) return;
+    tabEl.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      const next = state.paneTab === "changes" ? "subagents" : "changes";
+      setPaneTab(next);
+      const nextEl = next === "subagents" ? els.tabSubagents : els.tabChanges;
+      if (nextEl) nextEl.focus();
+    });
+  });
+  if (els.subagentsTabs) {
+    els.subagentsTabs.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-subagent-id]");
+      if (!btn) return;
+      state.selectedSubagentId = btn.dataset.subagentId;
+      renderSubagents();
+    });
+  }
+  if (els.btnRefreshSubagents) {
+    els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
   }
 
   if (els.btnStop) {

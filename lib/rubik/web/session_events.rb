@@ -6,11 +6,17 @@ module Rubik
     module SessionEvents
       SENSITIVE_KEY_PATTERN = /api_key|secret|token|password|authorization/i
 
+      # The last four names mirror Rubik::SubagentContract::Notices::*_EVENT
+      # (no Rubik::Events leaf constants exist for them yet).
       SUBAGENT_BUS_EVENTS = [
         Rubik::Events::SUBAGENT_COMPLETED,
         Rubik::Events::SUBAGENT_ERROR_PAUSED,
         Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT,
-        Rubik::Events::UNIT_STATE_CHANGED
+        Rubik::Events::UNIT_STATE_CHANGED,
+        :subagent_budget_exhausted,
+        :subagent_context_compacted,
+        :subagent_auto_apply_failed,
+        :subagent_question
       ].freeze
 
       FORWARDED_BUS_EVENTS = ([Rubik::Events::TURN_FINISHED] + SUBAGENT_BUS_EVENTS).freeze

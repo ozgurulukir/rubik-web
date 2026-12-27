@@ -135,7 +135,13 @@ module Rubik
         end
 
         req.on "subagents" do
-          req.get { { session_id: session.id, subagents: session.subagent_tracker.snapshot } }
+          req.get do
+            {
+              session_id: session.id,
+              subagents: session.subagent_tracker.snapshot,
+              live: session.subagent_tracker.live_snapshot(session.subagent_supervisor)
+            }
+          end
         end
 
         req.on "models" do

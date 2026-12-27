@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A Subagents panel in the review drawer: a header button with a live count opens the panel on the Subagents tab, where each delegated helper appears as a selectable tab showing its task, live status, result, and a chronological context-flow timeline (state changes, questions, messages, pauses, compaction, completion). The panel opens automatically when a subagent starts during a turn, and `GET /sessions/:id/subagents` now also returns sanitized live instance state alongside the event snapshot.
 - Buffer snapshot responses now carry a strong `ETag`; clients can revalidate with `If-None-Match` and receive `304 Not Modified` with an empty body when staged changes have not changed, avoiding a full diff transfer and re-render.
 - A `Content-Security-Policy` header (`default-src 'self'`, no inline scripts) is sent on every response, and static assets are served with one-hour public caching.
 

@@ -84,15 +84,6 @@
             <li class="list-empty">Clean working buffer</li>
           </ul>
         </section>
-
-        <section class="sidebar-group sidebar-subagents is-empty" id="sidebar-subagents-group">
-          <div class="section-header">
-            <h2 class="section-title">Background helpers <span id="subagent-count" class="count-chip">0</span></h2>
-          </div>
-          <ul id="subagent-activity-list" class="nav-list subagent-list">
-            <li class="list-empty">No active subagents</li>
-          </ul>
-        </section>
       </div>
 
       <footer class="sidebar-footer">
@@ -113,6 +104,11 @@
           </div>
         </div>
         <div class="header-controls">
+          <button type="button" id="btn-toggle-subagents" class="btn-changes-toggle" aria-controls="diff-pane" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Subagents</span>
+            <span id="subagents-toggle-count" class="changes-badge hidden">0</span>
+          </button>
           <button type="button" id="btn-toggle-diff" class="btn-changes-toggle" aria-controls="diff-pane" aria-expanded="false">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
             <span id="diff-toggle-label">Changes</span>
@@ -198,23 +194,30 @@
       </div>
     </main>
 
-    <aside id="diff-pane" class="pane pane-diff" aria-label="Review changes">
+    <aside id="diff-pane" class="pane pane-diff" aria-label="Changes and subagents">
       <header class="pane-header diff-header">
-        <div class="diff-header-left">
-          <h2 class="pane-title">Review changes</h2>
-          <span id="diff-file-count" class="count-chip">0</span>
+        <div class="pane-tabs" role="tablist" aria-label="Review panel">
+          <button type="button" id="tab-changes" class="pane-tab active" role="tab" aria-selected="true" aria-controls="changes-panel">
+            <span>Changes</span>
+            <span id="diff-file-count" class="count-chip">0</span>
+          </button>
+          <button type="button" id="tab-subagents" class="pane-tab" role="tab" aria-selected="false" aria-controls="subagents-panel" tabindex="-1">
+            <span>Subagents</span>
+            <span id="subagents-tab-count" class="count-chip hidden">0</span>
+          </button>
         </div>
         <div class="header-controls">
-          <div class="segmented-control" role="group" aria-label="Diff view mode">
+          <div id="diff-view-controls" class="segmented-control" role="group" aria-label="Diff view mode">
             <button type="button" id="btn-diff-unified" class="seg-btn active" aria-label="Unified diff view" aria-pressed="true">Unified</button>
             <button type="button" id="btn-diff-sbs" class="seg-btn" aria-label="Side-by-side diff view" aria-pressed="false">Split</button>
           </div>
-          <button type="button" id="btn-close-diff" class="btn-icon" aria-label="Close changes panel" title="Close">
+          <button type="button" id="btn-close-diff" class="btn-icon" aria-label="Close panel" title="Close">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
       </header>
 
+      <div id="changes-panel" role="tabpanel" aria-labelledby="tab-changes">
       <div class="diff-toolbar">
         <div class="diff-toolbar-meta" id="diff-stats">Nothing is saved yet — review before applying</div>
         <div class="diff-toolbar-actions">
@@ -242,6 +245,24 @@
           </div>
           <div class="diff-empty-title">No changes yet</div>
           <div class="diff-empty-sub">When Rubik edits a file, you'll review it here before anything is saved to disk.</div>
+        </div>
+      </div>
+      </div>
+
+      <div id="subagents-panel" role="tabpanel" aria-labelledby="tab-subagents" class="hidden">
+        <div class="subagents-toolbar">
+          <span id="subagents-live-summary" class="subagents-live-summary">No subagents yet</span>
+          <button type="button" id="btn-refresh-subagents" class="btn btn-ghost btn-sm" aria-label="Refresh subagents">Refresh</button>
+        </div>
+        <div id="subagent-tabs" class="subagent-tabs" role="group" aria-label="Subagents in this session"></div>
+        <div id="subagent-detail" class="subagent-detail">
+          <div class="diff-empty">
+            <div class="diff-empty-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div class="diff-empty-title">No subagents yet</div>
+            <div class="diff-empty-sub">When Rubik delegates a task, you'll follow its progress here — live, from the moment it starts.</div>
+          </div>
         </div>
       </div>
     </aside>
