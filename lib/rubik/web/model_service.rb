@@ -55,7 +55,7 @@ module Rubik
         return [] if config.nil?
 
         entries = []
-        raw_models = config[:models] if config.respond_to?(:[])
+        raw_models = config.respond_to?(:[]) ? config[:models] : nil
 
         if raw_models.is_a?(Hash)
           raw_models.each do |role_key, spec|

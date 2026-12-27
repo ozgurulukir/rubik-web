@@ -12,7 +12,7 @@ module Rubik
       PORT_RANGE = (0..65_535)
 
       class BearerAuth
-        BEARER_PATTERN = /\ABearer\s+(.+)\z/i
+        BEARER_PATTERN = /\ABearer\s++(.+)\z/i
 
         def initialize(app, token:)
           @app = app
