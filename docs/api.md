@@ -6,9 +6,20 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 ## Security & Headers
 
-- **Host validation:** Every request is checked by `Rack::Protection::HostAuthorization` (`localhost`, `127.0.0.1`, `[::1]` in default loopback mode). Invalid `Host` headers return `403 Forbidden`.
-- **CSRF protection:** All `POST` endpoints require a valid CSRF token (`X-CSRF-Token` header or form parameter) issued by Roda `route_csrf`. Missing or invalid tokens return `403 Forbidden`.
-- **Remote authentication:** When started with `--allow-remote --token <TOKEN>`, requests must include `Authorization: Bearer <TOKEN>`; unauthorized requests return `401 Unauthorized`.
+- **Host validation:** Every request (including the `/auth` login page) is checked by
+  `Rack::Protection::HostAuthorization`. Default loopback mode permits `localhost`, `127.0.0.1`, `[::1]`, and `::1`;
+  with `--allow-remote` and a wildcard bind (`0.0.0.0`, `::`, `[::]`), permitted hosts also include local non-loopback
+  interface addresses from `Socket.ip_address_list` plus the configured `--host`. Invalid `Host` headers return
+  `403 Forbidden`.
+- **CSRF protection:** All state-mutating requests (`POST`, `DELETE`) require a valid CSRF token (`X-CSRF-Token` header
+  or form parameter) issued by Roda `route_csrf`. Missing or invalid tokens return `403 Forbidden`.
+- **Remote authentication:** Loopback mode has no auth middleware. When `--allow-remote` is set with `--token <TOKEN>`
+  (or `RUBIK_WEB_TOKEN`), `BrowserAuth` accepts either `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring
+  `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS). A browser gets the cookie
+  from `GET /auth` (HTML login form when requesting `GET /` with `Accept: text/html`) and `POST /auth` (CSRF cookie +
+  `Origin` check, `303` redirect to `/`). Unauthenticated requests return `401 Unauthorized`; cookie-authenticated
+  state-mutating requests still require Roda's CSRF token. Auth responses also send `Content-Security-Policy`,
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Cache-Control: no-store`.
 
 ## Endpoints
 
@@ -25,6 +36,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | :--- | :--- | :--- |
 | `GET` | `/sessions` | List active and persisted historical sessions |
 | `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
+| `GET` | `/sessions/:id/status` | Return a JSON session status snapshot (`id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `disposed`, `created_at`, `history_size`); `404` if unknown |
 | `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
 | `DELETE` | `/sessions/:id` | Delete a persisted session transcript and dispose the in-memory session (`400` if the id is invalid, `404` if unknown, `409` if its turn is active, CSRF required) |
@@ -64,9 +76,11 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 Events streamed on `GET /sessions/:id/events` include:
 
-- Turn lifecycle: `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`, `turn_cancelled`, `turn_error`
+- Turn lifecycle: `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`,
+  `turn_completed`, `turn_cancelled`, `turn_error`
 - Buffer updates: `buffer_updated`
 - Approvals: `approval_requested`, `approval_resolved`
-- Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`, `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
+- Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
+  `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
 
 Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
