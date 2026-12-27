@@ -163,8 +163,8 @@ export function renderSubagents() {
     els.subagentsTabs.appendChild(btn);
   });
   if (focusedId) {
-    const escaped = window.CSS && typeof CSS.escape === "function" ? CSS.escape(focusedId) : focusedId;
-    const refocus = els.subagentsTabs.querySelector(`[data-subagent-id="${escaped}"]`);
+    const refocus = Array.from(els.subagentsTabs.querySelectorAll("[data-subagent-id]"))
+      .find((btn) => btn.dataset.subagentId === focusedId);
     if (refocus) refocus.focus();
   }
 
@@ -174,10 +174,18 @@ export function renderSubagents() {
 
 export async function refreshSubagents() {
   if (!els.subagentsTabs) return;
+  const seq = ++state.subagentsRequestSeq;
+  if (state.subagentsAbort) state.subagentsAbort.abort();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  state.subagentsAbort = controller;
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/subagents`);
-    if (!res.ok) return;
+    const res = await fetch(
+      `/sessions/${encodeURIComponent(sessionId)}/subagents`,
+      controller ? { signal: controller.signal } : undefined
+    );
+    if (seq !== state.subagentsRequestSeq || !res.ok) return;
     const data = await res.json();
+    if (seq !== state.subagentsRequestSeq) return;
     const knownIds = new Set(groupSubagents().map((group) => group.id));
     state.subagents = Array.isArray(data.subagents) ? data.subagents : [];
     state.liveSubagents = Array.isArray(data.live) ? data.live : [];
@@ -194,6 +202,8 @@ export async function refreshSubagents() {
       }
     }
   } catch (_err) {
-    // Ignore transient network errors.
+    // Ignore transient network errors and aborted superseded requests.
+  } finally {
+    if (state.subagentsAbort === controller) state.subagentsAbort = null;
   }
 }

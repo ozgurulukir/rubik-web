@@ -41,8 +41,9 @@
   color: var(--ink-muted);
 }
 
-.composer textarea:focus {
-  outline: none;
+.composer textarea:focus-visible {
+  outline: 2px solid var(--ruby);
+  outline-offset: 2px;
 }
 
 .composer-bar {

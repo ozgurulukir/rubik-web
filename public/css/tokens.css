@@ -27,7 +27,6 @@
 
   /* Brand Ruby Accent (refined, slightly softer) */
   --ruby: #ee6c7a;
-  --ruby-hover: #f2727f;
   --ruby-solid: #d63a4a;
   --ruby-solid-hover: #e0485a;
   --ruby-soft: rgba(236, 95, 110, 0.14);
@@ -39,7 +38,6 @@
      so white text clears 4.5:1 (sage text token on dark is only 2.55:1). */
   --sage-solid: #1e7d52;
   --sage-soft: rgba(56, 183, 126, 0.13);
-  --sage-line: rgba(56, 183, 126, 0.28);
 
   --amber: #f0b443;
   --amber-soft: rgba(240, 180, 67, 0.13);
@@ -98,7 +96,6 @@
   --ink-muted: #736e66;
 
   --ruby: #c92a3e;
-  --ruby-hover: #b22234;
   --ruby-solid: #c92a3e;
   --ruby-solid-hover: #b22234;
   --ruby-soft: rgba(201, 42, 62, 0.09);
@@ -107,9 +104,8 @@
   --sage: #18794e;
   --sage-solid: #18794e;
   --sage-soft: rgba(24, 121, 78, 0.09);
-  --sage-line: rgba(24, 121, 78, 0.26);
 
-  --amber: #ab4f09;
+  --amber: #9c4708;
   --amber-soft: rgba(180, 83, 9, 0.09);
   --amber-line: rgba(180, 83, 9, 0.26);
 

@@ -94,6 +94,10 @@
   .history-delete, .history-resume { opacity: 1; }
   .pane-tab { height: 38px; }
   .subagent-tab-btn { height: 40px; }
+  .diff-file-jump,
+  .approval-option-check,
+  .palette-item { min-height: 36px; }
+  .approval-input { height: 36px; }
 }
 
 @media (forced-colors: active) {

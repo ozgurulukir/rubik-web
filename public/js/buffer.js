@@ -152,19 +152,30 @@ export function renderDiff(diffText) {
 }
 
 export async function refreshBuffer() {
+  const seq = ++state.bufferRequestSeq;
+  if (state.bufferAbort) state.bufferAbort.abort();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  state.bufferAbort = controller;
   try {
     const headers = {};
     if (state.bufferEtag) headers["If-None-Match"] = state.bufferEtag;
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`, { headers });
+    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`, {
+      headers,
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    if (seq !== state.bufferRequestSeq) return;
     if (res.status === 304) return;
     if (!res.ok) return;
     const data = await res.json();
+    if (seq !== state.bufferRequestSeq) return;
     renderDirtyFiles(data.dirty_files, data.stats);
     renderDiff(data.diff);
     const etag = res.headers.get("ETag");
     if (etag) state.bufferEtag = etag;
   } catch (_err) {
-    // Ignore transient network errors during background refresh.
+    // Ignore transient network errors and aborted superseded requests.
+  } finally {
+    if (state.bufferAbort === controller) state.bufferAbort = null;
   }
 }
 

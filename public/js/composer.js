@@ -58,7 +58,9 @@ export function bindComposer() {
 
     state.viewingSessionId = null;
     renderHistoryList();
-    appendUserMessage(prompt, true);
+    const hadCustomTitle = state.hasCustomTitle;
+    const previousTitle = els.conversationTitle ? els.conversationTitle.textContent : "";
+    const userCard = appendUserMessage(prompt, true);
     els.promptInput.value = "";
     els.promptInput.style.height = "auto";
     setTurnBusy(true);
@@ -69,7 +71,14 @@ export function bindComposer() {
       plan_only: state.planOnly
     });
     if (!res.ok) {
+      userCard.remove();
+      if (!hadCustomTitle) {
+        state.hasCustomTitle = false;
+        if (els.conversationTitle) els.conversationTitle.textContent = previousTitle;
+      }
+      els.promptInput.value = prompt;
       setTurnBusy(false);
+      els.promptInput.dispatchEvent(new Event("input"));
       appendNotice(res.data.error || `Request failed (${res.status})`, "error");
     }
   });

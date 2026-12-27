@@ -189,4 +189,28 @@ class TestFrontend < Minitest::Test
 
     assert_includes html, "openai/gpt-4.1"
   end
+
+  def test_accessibility_markup_and_focus_styles
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+    body = last_response.body
+
+    assert_includes body, '<meta name="theme-color" content="#141312">'
+    assert_match(/id="btn-toggle-subagents"[^>]*aria-controls="subagents-panel"/, body)
+    assert_match(/id="btn-send"[^>]*aria-label="Send prompt"/, body)
+    refute_match(/id="btn-send"[^>]*>\s*<span class="sr-only">/, body)
+
+    css_root = File.expand_path("../public/css", __dir__)
+    css = Dir.glob(File.join(css_root, "*.css")).to_h { |path| [File.basename(path), File.read(path)] }
+
+    refute_match(/outline:\s*none/, css.values.join("\n"), "Stylesheets must not suppress focus outlines")
+    assert_match(/\.palette-input:focus-visible/, css.fetch("palette.css"))
+    assert_match(/\.composer textarea:focus-visible/, css.fetch("composer.css"))
+    assert_match(/\.history-search:focus-visible/, css.fetch("sidebar.css"))
+    assert_includes css.fetch("palette.css"), ".palette-item.is-active .palette-item-hint"
+
+    coarse = css.fetch("accessibility.css")[/@media \(pointer: coarse\) \{(.*?)\n\}/m, 1]
+    [".diff-file-jump", ".approval-option-check", ".palette-item", ".approval-input"].each do |selector|
+      assert_includes coarse, selector, "Expected #{selector} touch target in coarse-pointer block"
+    end
+  end
 end

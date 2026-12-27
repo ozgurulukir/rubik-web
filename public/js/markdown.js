@@ -2,6 +2,33 @@
 
 import { escapeHtml, sanitizeUrl } from "./util.js";
 
+const LABEL_ALLOWED_TAGS = new Set(["strong", "em", "del", "code", "br", "a", "img"]);
+const LABEL_ALLOWED_ATTRS = new Set(["href", "src", "rel", "target", "alt", "loading"]);
+
+// Defense-in-depth for inline HTML produced by parseInline on link labels.
+function sanitizeInlineHtml(html) {
+  return String(html || "").replace(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g, (_match, slash, tag, attrs) => {
+    const name = tag.toLowerCase();
+    if (!LABEL_ALLOWED_TAGS.has(name)) return "";
+    if (slash) return `</${name}>`;
+    let safe = true;
+    const safeAttrs = [];
+    const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+    let attr;
+    while ((attr = attrRe.exec(attrs)) !== null) {
+      const attrName = attr[1].toLowerCase();
+      const value = attr[2] ?? attr[3] ?? attr[4] ?? "";
+      if (!LABEL_ALLOWED_ATTRS.has(attrName)) continue;
+      if ((attrName === "href" || attrName === "src") && !sanitizeUrl(value)) {
+        safe = false;
+        break;
+      }
+      safeAttrs.push(`${attrName}="${escapeHtml(value)}"`);
+    }
+    return safe ? `<${name}${safeAttrs.length ? ` ${safeAttrs.join(" ")}` : ""}>` : "";
+  });
+}
+
 export function renderMarkdown(markdownText) {
   const raw = String(markdownText || "");
   if (!window.marked) {
@@ -10,11 +37,13 @@ export function renderMarkdown(markdownText) {
 
   const renderer = new window.marked.Renderer();
   renderer.html = (token) => escapeHtml(typeof token === "string" ? token : token.text || "");
-  renderer.link = (token) => {
+  renderer.link = function (token) {
     const rawHref = typeof token === "object" ? token.href : token;
     const rawText = typeof token === "object" ? token.text : "";
     const href = sanitizeUrl(rawHref);
-    const label = escapeHtml(rawText || href);
+    const label = typeof token === "object" && token.tokens && this.parser
+      ? sanitizeInlineHtml(this.parser.parseInline(token.tokens))
+      : escapeHtml(rawText || href);
     if (!href) return label;
     return `<a href="${escapeHtml(href)}" rel="noopener noreferrer" target="_blank">${label}</a>`;
   };

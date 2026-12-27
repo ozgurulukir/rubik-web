@@ -32,7 +32,7 @@ export function renderApprovalCard(data) {
     </details>
     <div class="approval-options hidden"></div>
     <div class="approval-answer-row hidden">
-      <input type="text" class="approval-input" placeholder="Type your answer..." aria-label="Type your answer" />
+      <input type="text" class="approval-input" placeholder="Type your answer…" aria-label="Type your answer" autocomplete="off" />
       <button type="button" class="btn btn-primary btn-sm approval-submit">Submit</button>
     </div>
     <div class="approval-actions"></div>
