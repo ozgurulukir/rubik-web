@@ -82,14 +82,15 @@ class TestServer < Minitest::Test
       auth_token: "super-secret-token"
     )
     session = Rack::Test::Session.new(Rack::MockSession.new(server.rack_app))
+    host = { "HTTP_HOST" => "127.0.0.1:8080" }
 
-    session.get "/"
+    session.get "/", {}, host
     assert_equal 401, session.last_response.status
 
-    session.get "/", {}, { "HTTP_AUTHORIZATION" => "Bearer wrong-token" }
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer wrong-token")
     assert_equal 401, session.last_response.status
 
-    session.get "/", {}, { "HTTP_AUTHORIZATION" => "Bearer super-secret-token" }
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer super-secret-token")
     assert_equal 200, session.last_response.status
     assert_equal "ok", session.last_response.body
   end
@@ -181,6 +182,103 @@ class TestServer < Minitest::Test
     if thread&.alive?
       thread.kill
       thread.join(1)
+    end
+  end
+end
+
+class TestBroadcasterCloseRace < Minitest::Test
+  # Injects a concurrent publish between close's pop(true) and its retry push.
+  class GatedQueue
+    attr_reader :started
+
+    def initialize(capacity, gate:, on_pop:)
+      @queue = Thread::SizedQueue.new(capacity)
+      @gate = gate
+      @on_pop = on_pop
+      @started = Queue.new
+      @published = Queue.new
+      @gated = false
+      @pop_hooked = false
+    end
+
+    def seed(item)
+      @queue.push(item, true)
+    end
+
+    def push(*)
+      if @gated
+        @queue.push(*)
+      else
+        @gated = true
+        @started << true
+        @gate.pop
+        begin
+          @queue.push(*)
+        ensure
+          @published << true
+        end
+      end
+    end
+
+    def pop(*)
+      item = @queue.pop(*)
+      unless @pop_hooked
+        @pop_hooked = true
+        @on_pop.call
+      end
+      item
+    end
+
+    def wait_for_publish
+      @published.pop
+    end
+  end
+
+  def test_close_sentinel_survives_concurrent_publish
+    publisher = nil
+    watchdog = nil
+    20.times do
+      broadcaster = Rubik::Web::Broadcaster.new(capacity: 1)
+      gate = Queue.new
+      queue = nil
+      queue = GatedQueue.new(1, gate: gate, on_pop: lambda do
+        gate << true
+        queue.wait_for_publish
+      end)
+      broadcaster.instance_variable_get(:@subscribers) << queue
+      queue.seed(:fill)
+
+      publisher = Thread.new { broadcaster.publish(event: "late") }
+      refute_nil queue.started.pop(timeout: 2), "expected publisher to reach queue.push"
+      watchdog = Thread.new do
+        sleep 0.05
+        gate << true
+      end
+
+      broadcaster.close
+      publisher.join(2)
+      assert_equal Rubik::Web::Broadcaster::CLOSE_SENTINEL, queue.pop(true),
+                   "close sentinel must be enqueued even when publish overlaps close"
+    ensure
+      watchdog&.kill
+      watchdog&.join(1)
+      publisher&.kill
+      publisher&.join(1)
+    end
+  end
+
+  def test_close_sentinel_survives_publish_stress
+    50.times do
+      broadcaster = Rubik::Web::Broadcaster.new(capacity: 1)
+      queue = broadcaster.subscribe
+      broadcaster.publish(event: "seed")
+
+      publisher = Thread.new { 20.times { broadcaster.publish(event: "chunk") } }
+      closer = Thread.new { broadcaster.close }
+      publisher.join(2)
+      closer.join(2)
+
+      assert_equal Rubik::Web::Broadcaster::CLOSE_SENTINEL, queue.pop(true)
     end
   end
 end

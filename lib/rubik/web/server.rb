@@ -2,42 +2,18 @@
 
 require "puma"
 require "puma/server"
-require "rack/utils"
+require "rack/protection/host_authorization"
 require "rbconfig"
+require "socket"
+
+require_relative "browser_auth"
 
 module Rubik
   module Web
     class Server
       LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"].freeze
       PORT_RANGE = (0..65_535)
-
-      class BearerAuth
-        BEARER_PATTERN = /\ABearer\s++(.+)\z/i
-
-        def initialize(app, token:)
-          @app = app
-          @token = token
-        end
-
-        def call(env)
-          header = env["HTTP_AUTHORIZATION"].to_s
-          match = BEARER_PATTERN.match(header)
-          provided = match ? match[1] : ""
-
-          unless !provided.empty? && Rack::Utils.secure_compare(provided, @token)
-            return [
-              401,
-              {
-                "content-type" => "text/plain; charset=utf-8",
-                "www-authenticate" => 'Bearer realm="rubik-web"'
-              },
-              ["Unauthorized"]
-            ]
-          end
-
-          @app.call(env)
-        end
-      end
+      BrowserAuth = Rubik::Web::BrowserAuth
 
       attr_reader :host, :port, :root, :allow_remote, :rack_app, :session_manager
 
@@ -68,6 +44,7 @@ module Rubik
         @puma_server = nil
 
         validate_options!
+        @permitted_hosts = permitted_hosts
         if app
           @session_manager = session_manager
           @app = app
@@ -75,10 +52,10 @@ module Rubik
           @session_manager = session_manager || SessionManager.new(default_root_dir: @root)
           @app = App.build(
             session_manager: @session_manager,
-            permitted_hosts: permitted_hosts
+            permitted_hosts: @permitted_hosts
           ).freeze.app
         end
-        @rack_app = @auth_token.empty? ? @app : BearerAuth.new(@app, token: @auth_token)
+        @rack_app = build_rack_app
       end
 
       def loopback?
@@ -103,6 +80,7 @@ module Rubik
       end
 
       def start
+        @shutdown_mutex.synchronize { @shutdown_called = false }
         puma = Puma::Server.new(@rack_app)
         puma.add_tcp_listener(@host, @port)
         read_io, write_io = IO.pipe
@@ -147,12 +125,42 @@ module Rubik
               "To fix, pass a valid TCP port number."
       end
 
+      def build_rack_app
+        return @app if @auth_token.empty?
+
+        auth = BrowserAuth.new(@app, token: @auth_token)
+        # HostAuthorization must also cover the unauthenticated /auth login page.
+        Rack::Protection::HostAuthorization.new(auth, permitted_hosts: @permitted_hosts, logging: false)
+      end
+
       def permitted_hosts
         return App::PERMITTED_LOOPBACK_HOSTS unless @allow_remote
 
-        extra = [@host]
-        extra << "[#{@host}]" if @host.include?(":") && !@host.start_with?("[")
-        (App::PERMITTED_LOOPBACK_HOSTS + extra).uniq
+        hosts = App::PERMITTED_LOOPBACK_HOSTS.dup
+        hosts.concat(wildcard_bind? ? interface_hosts : [])
+        hosts.concat(configured_hosts)
+        hosts.uniq.freeze
+      end
+
+      def wildcard_bind?
+        ["0.0.0.0", "::", "[::]"].include?(@host.downcase)
+      end
+
+      def interface_hosts
+        Socket.ip_address_list.filter_map do |addr|
+          next if addr.ipv4_loopback? || addr.ipv6_loopback? || addr.ipv6_linklocal? ||
+                  addr.ipv6_unspecified? || addr.ipv4_multicast? || addr.ipv6_multicast?
+
+          ip = addr.ip_address.downcase
+          ip.include?(":") ? "[#{ip}]" : ip
+        end
+      rescue SocketError
+        []
+      end
+
+      def configured_hosts
+        normalized = @host.downcase.delete_prefix("[").delete_suffix("]")
+        normalized.include?(":") ? [normalized, "[#{normalized}]"] : [normalized]
       end
 
       def validate_options!
