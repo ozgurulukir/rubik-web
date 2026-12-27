@@ -85,7 +85,10 @@ module Rubik
         puma.add_tcp_listener(@host, @port)
         read_io, write_io = IO.pipe
         signal_thread = Thread.new do
-          puma.stop if read_io.read(1)
+          if read_io.read(1)
+            run_shutdown_callback
+            puma.stop
+          end
         rescue IOError
           nil
         end
@@ -104,8 +107,8 @@ module Rubik
       end
 
       def stop
-        @puma_server&.stop(true)
         run_shutdown_callback
+        @puma_server&.stop(true)
       end
 
       private

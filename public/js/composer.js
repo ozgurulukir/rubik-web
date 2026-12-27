@@ -6,24 +6,101 @@ import { showToast } from "./toast.js";
 import { appendUserMessage, setTurnBusy, showThinking, appendNotice, updateSendState } from "./timeline.js";
 import { renderHistoryList } from "./sessions.js";
 
+let modelEntries = [];
+let activeModelIndex = 0;
+let focusedModelIndex = -1;
+
+function closeModelMenu(restoreFocus = false) {
+  if (!els.modelMenu || !els.modelSelect) return;
+  if (els.modelMenu.classList.contains("hidden")) return;
+  els.modelMenu.classList.add("hidden");
+  els.modelSelect.setAttribute("aria-expanded", "false");
+  focusedModelIndex = -1;
+  if (restoreFocus) els.modelSelect.focus();
+}
+
+function setFocusedOption(idx) {
+  if (!els.modelMenu) return;
+  const items = els.modelMenu.querySelectorAll(".composer-select-option");
+  if (items.length === 0) return;
+  focusedModelIndex = ((idx % items.length) + items.length) % items.length;
+  items.forEach((btn, i) => btn.classList.toggle("is-active", i === focusedModelIndex));
+  items[focusedModelIndex].scrollIntoView({ block: "nearest" });
+}
+
+function openModelMenu() {
+  if (!els.modelMenu || !els.modelSelect || modelEntries.length === 0) return;
+  els.modelMenu.classList.remove("hidden");
+  els.modelSelect.setAttribute("aria-expanded", "true");
+  setFocusedOption(activeModelIndex >= 0 ? activeModelIndex : 0);
+}
+
+async function selectModelEntry(index) {
+  const entry = modelEntries[index];
+  if (!entry) return;
+  closeModelMenu(true);
+  const payload = { role: entry.role, model: entry.name };
+  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
+  if (!res.ok) {
+    showToast(res.data.error || "Failed to switch model", "error");
+    return;
+  }
+  activeModelIndex = index;
+  renderModelMenu();
+  if (els.activeModel && res.data.active_model) {
+    els.activeModel.textContent = res.data.active_model;
+  }
+  if (els.streamSubtitleModel && res.data.active_model) {
+    els.streamSubtitleModel.textContent = res.data.active_model;
+  }
+  showToast(`Model switched to ${res.data.active_model || entry.name}`, "info");
+}
+
+function renderModelMenu() {
+  if (!els.modelMenu) return;
+  els.modelMenu.innerHTML = "";
+  modelEntries.forEach((entry, index) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "presentation");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "composer-select-option";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(index === activeModelIndex));
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "composer-select-option-name";
+    nameSpan.textContent = entry.name;
+
+    const roleSpan = document.createElement("span");
+    roleSpan.className = "composer-select-option-role";
+    roleSpan.textContent = entry.role;
+
+    btn.appendChild(nameSpan);
+    btn.appendChild(roleSpan);
+    btn.addEventListener("click", () => selectModelEntry(index));
+    li.appendChild(btn);
+    els.modelMenu.appendChild(li);
+  });
+
+  const active = modelEntries[activeModelIndex];
+  if (active && els.modelSelectLabel) {
+    els.modelSelectLabel.textContent = `${active.name} (${active.role})`;
+  }
+}
+
 export async function refreshModels() {
   if (!els.modelSelect) return;
   try {
     const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
     if (!res.ok) return;
     const data = await res.json();
-    const models = Array.isArray(data.models) ? data.models : [];
-
-    els.modelSelect.innerHTML = "";
-    models.forEach((entry) => {
-      const opt = document.createElement("option");
-      opt.value = JSON.stringify({ role: entry.role, model: entry.name });
-      opt.textContent = `${entry.name} (${entry.role})`;
-      if (entry.role === data.active_role && entry.name === data.active_model) {
-        opt.selected = true;
-      }
-      els.modelSelect.appendChild(opt);
-    });
+    modelEntries = Array.isArray(data.models) ? data.models : [];
+    const idx = modelEntries.findIndex(
+      (entry) => entry.role === data.active_role && entry.name === data.active_model
+    );
+    activeModelIndex = idx >= 0 ? idx : 0;
+    renderModelMenu();
 
     if (els.activeModel && data.active_model) {
       els.activeModel.textContent = data.active_model;
@@ -102,26 +179,47 @@ export function bindComposer() {
     });
   }
 
-  if (els.modelSelect) {
-    els.modelSelect.addEventListener("change", async () => {
-      let payload = {};
-      try {
-        payload = JSON.parse(els.modelSelect.value);
-      } catch (_err) {
-        payload = { model: els.modelSelect.value };
+  if (els.modelSelect && els.modelMenu) {
+    els.modelSelect.addEventListener("click", () => {
+      if (els.modelMenu.classList.contains("hidden")) {
+        openModelMenu();
+      } else {
+        closeModelMenu();
       }
-      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
-      if (!res.ok) {
-        showToast(res.data.error || "Failed to switch model", "error");
-        return;
+    });
+
+    els.modelSelect.addEventListener("keydown", (ev) => {
+      const isOpen = !els.modelMenu.classList.contains("hidden");
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        if (!isOpen) openModelMenu();
+        else setFocusedOption(focusedModelIndex + 1);
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (!isOpen) openModelMenu();
+        else setFocusedOption(focusedModelIndex - 1);
+      } else if (ev.key === "Enter" || ev.key === " ") {
+        if (isOpen && focusedModelIndex >= 0) {
+          ev.preventDefault();
+          selectModelEntry(focusedModelIndex);
+        }
+      } else if (ev.key === "Escape" && isOpen) {
+        ev.preventDefault();
+        closeModelMenu(true);
       }
-      if (els.activeModel && res.data.active_model) {
-        els.activeModel.textContent = res.data.active_model;
+    });
+
+    els.modelMenu.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeModelMenu(true);
       }
-      if (els.streamSubtitleModel && res.data.active_model) {
-        els.streamSubtitleModel.textContent = res.data.active_model;
+    });
+
+    document.addEventListener("click", (ev) => {
+      if (!els.modelSelect.contains(ev.target) && !els.modelMenu.contains(ev.target)) {
+        closeModelMenu();
       }
-      showToast(`Model switched to ${res.data.active_model || payload.model}`, "info");
     });
   }
 

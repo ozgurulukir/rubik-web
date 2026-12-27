@@ -42,6 +42,8 @@ export const els = {
   activeModel: document.getElementById("active-model"),
   streamSubtitleModel: document.getElementById("stream-subtitle-model"),
   modelSelect: document.getElementById("model-select"),
+  modelSelectLabel: document.getElementById("model-select-label"),
+  modelMenu: document.getElementById("model-menu"),
   historyList: document.getElementById("session-history-list"),
   btnToggleSubagents: document.getElementById("btn-toggle-subagents"),
   subagentsToggleCount: document.getElementById("subagents-toggle-count"),

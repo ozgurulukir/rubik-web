@@ -34,10 +34,9 @@
   font-size: 14.5px;
 }
 
-/* Inset outline: .palette clips overflow, so an outside outline would be hidden. */
 .palette-input:focus-visible {
-  outline: 2px solid var(--ruby);
-  outline-offset: -2px;
+  outline: 2px solid transparent;
+  border-bottom-color: var(--ruby);
 }
 
 .palette-list {
