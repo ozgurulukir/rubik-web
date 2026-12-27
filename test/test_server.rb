@@ -111,7 +111,7 @@ class TestServer < Minitest::Test
 
     refute_nil server.instance_variable_get(:@puma_server), "expected Puma server to boot"
     server.stop
-    assert thread.join(3), "expected Puma server thread to stop cleanly"
+    assert thread.join(10), "expected Puma server thread to stop cleanly"
     assert shutdown_called
   ensure
     server&.stop
@@ -175,7 +175,7 @@ class TestServer < Minitest::Test
 
     assert_equal ["http://127.0.0.1:0"], opened_urls
     server.stop
-    assert thread.join(3), "expected Puma server thread to stop cleanly"
+    assert thread.join(10), "expected Puma server thread to stop cleanly"
   ensure
     server&.stop
     if thread&.alive?

@@ -34,7 +34,7 @@ module Rubik
       end
 
       # Autonomous wake turn for pending subagent notices. The synthetic
-      # prompt is never recorded as a user turn (see record_turn_history!);
+      # prompt is never recorded as a user turn (see execute_turn);
       # the injected <subagent_notifications> rows carry the context.
       def start_autonomous_notice_turn
         return nil if disposed? || autonomous_turn? || turn_active?

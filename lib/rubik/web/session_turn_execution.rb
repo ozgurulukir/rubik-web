@@ -11,6 +11,9 @@ module Rubik
         @turn_mutex.synchronize do
           active_provider, active_model = resolve_provider_and_model(prompt, model)
           history_snapshot = conversation_history
+          # Record the user prompt up front so a refresh, cancel, or failure
+          # mid-turn still shows the prompt in the transcript.
+          record_user_prompt!(prompt) unless autonomous
           token = register_turn_cancel_token
           loop_runner = build_loop_runner(active_provider, active_model, on_step)
 
@@ -20,7 +23,7 @@ module Rubik
             history: history_snapshot, token: token, autonomous: autonomous
           )
 
-          record_turn_history!(prompt, result, autonomous: autonomous)
+          record_assistant_reply!(result)
           result
         end
       end
@@ -63,7 +66,7 @@ module Rubik
         )
         # A cancel that landed while the loop was finishing its last call
         # must not record a completed turn: raising here still runs the
-        # ensure cleanup and skips record_turn_history!.
+        # ensure cleanup and skips record_assistant_reply!.
         raise Rubik::Orchestrator::CancelledError, token.reason if token.cancelled?
 
         result
@@ -118,15 +121,15 @@ module Rubik
         end
       end
 
-      def record_turn_history!(prompt, result, autonomous: false)
+      def record_user_prompt!(prompt)
+        @recorder.record_user_turn(prompt.to_s)
+        @state_mutex.synchronize { @conversation_history << { role: "user", content: prompt.to_s } }
+      end
+
+      def record_assistant_reply!(result)
         assistant_text = extract_assistant_text(result)
-        # An autonomous wake prompt is synthetic: never record it as a user
-        # turn (transcript or in-memory history). The injected notice rows
-        # already carry the context; only the reply is real.
-        @recorder.record_user_turn(prompt.to_s) unless autonomous
         @recorder.record_assistant_response(assistant_text) unless assistant_text.empty?
         @state_mutex.synchronize do
-          @conversation_history << { role: "user", content: prompt.to_s } unless autonomous
           @conversation_history << { role: "assistant", content: assistant_text } unless assistant_text.empty?
         end
       end

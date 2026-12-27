@@ -85,6 +85,22 @@ class TestSession < Minitest::Test
     session&.dispose!
   end
 
+  def test_user_prompt_is_recorded_before_the_turn_finishes
+    session = Rubik::Web::Session.new(root_dir: @workspace_dir, provider: ScriptedProvider.new([]), snapshot_dir: @snapshot_dir)
+    seen = nil
+    session.define_singleton_method(:run_loop_with_cleanup) do |*_args, **_kw|
+      seen = conversation_history
+      raise "provider failed"
+    end
+
+    assert_raises(RuntimeError) { session.run_turn("Still here after refresh") }
+
+    assert_equal [{ role: "user", content: "Still here after refresh" }], seen
+    assert_equal [{ role: "user", content: "Still here after refresh" }], session.conversation_history
+  ensure
+    session&.dispose!
+  end
+
   def test_concurrent_turn_raises_turn_in_progress_error
     entered = Queue.new
     release = Queue.new
