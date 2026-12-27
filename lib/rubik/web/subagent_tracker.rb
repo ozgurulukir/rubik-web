@@ -9,7 +9,7 @@ module Rubik
     class SubagentTracker
       DEFAULT_MAX_EVENTS = 100
       MAX_SUMMARY_LENGTH = 300
-      SENSITIVE_KEY_PATTERN = /api_key|secret|token|password|authorization/i
+      SENSITIVE_KEY_PATTERN = PayloadSanitizer::SENSITIVE_KEY_PATTERN
 
       DEFAULT_STATUS_BY_EVENT = {
         "subagent_completed" => "completed",
@@ -32,15 +32,19 @@ module Rubik
         @events = []
       end
 
-      def record(event_name, payload)
-        sanitized = sanitize_value(payload.is_a?(Hash) ? payload : { value: payload.to_s })
+      def record(event_name, payload, sanitized: false)
+        data = if sanitized && payload.is_a?(Hash)
+                 payload
+               else
+                 PayloadSanitizer.sanitize(payload.is_a?(Hash) ? payload : { value: payload.to_s })
+               end
         event_str = event_name.to_s
         entry = {
-          id: extract_id(sanitized),
+          id: extract_id(data),
           event: event_str,
-          status: extract_status(event_str, sanitized),
-          summary: extract_summary(event_str, sanitized),
-          payload: sanitized,
+          status: extract_status(event_str, data),
+          summary: extract_summary(event_str, data),
+          payload: data,
           timestamp: Time.now.utc.iso8601
         }
 
@@ -65,7 +69,7 @@ module Rubik
       # Sanitized deep copy of an arbitrary payload (sensitive keys stripped).
       # Public so routes can serialize live supervisor instances the same way.
       def sanitize(obj)
-        sanitize_value(obj)
+        PayloadSanitizer.sanitize(obj)
       end
 
       # Serialized live instances from a subagent supervisor (active, finished,
@@ -92,7 +96,7 @@ module Rubik
         data[:prompt] = truncate(data[:prompt], PROMPT_LIMIT) if data.key?(:prompt)
         data[:result] = truncate(data[:result], RESULT_LIMIT) if data.key?(:result)
         data[:id] = data[:id].to_s if data.key?(:id) && !data[:id].nil?
-        sanitize_value(data)
+        PayloadSanitizer.sanitize(data)
       end
 
       # Shape for supervisor entries without a usable #to_h (e.g.
@@ -159,23 +163,6 @@ module Rubik
           return hash[sym] if hash.key?(sym) && !hash[sym].nil?
         end
         nil
-      end
-
-      def sanitize_value(obj)
-        case obj
-        when Hash
-          obj.each_with_object({}) do |(key, value), acc|
-            next if SENSITIVE_KEY_PATTERN.match?(key.to_s)
-
-            acc[key] = sanitize_value(value)
-          end
-        when Array
-          obj.map { |item| sanitize_value(item) }
-        when String, Numeric, TrueClass, FalseClass, NilClass
-          obj
-        else
-          obj.to_s
-        end
       end
 
       def deep_copy(obj)

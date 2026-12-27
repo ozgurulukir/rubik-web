@@ -264,5 +264,8 @@ class TestSession < Minitest::Test
     assert_includes contents, "Hello"
     assert_includes contents, "Second"
     assert_includes contents, "again"
+  ensure
+    first&.dispose!
+    resumed&.dispose!
   end
 end

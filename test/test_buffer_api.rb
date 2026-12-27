@@ -33,14 +33,6 @@ class TestBufferAPI < Minitest::Test
     @app_class
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/meta name="csrf-token" content="([^"]+)"/)
-    refute_nil match
-    match[1]
-  end
-
   def post_json(path, body = {}, csrf: true)
     headers = {
       "HTTP_HOST" => "127.0.0.1",
@@ -248,5 +240,16 @@ class TestBufferAPI < Minitest::Test
     body = JSON.parse(last_response.body)
     assert_equal ["other.txt"], body["discarded"]
     assert_empty body["dirty_files"]
+  end
+
+  def test_apply_writes_crash_durable_snapshot_to_snapshot_store
+    @session.buffer_manager.write("hello.txt", "snapshotted content\n")
+
+    post_json "/sessions/buf-session/buffer/apply", {}, csrf: true
+    assert_equal 200, last_response.status
+    assert_equal "snapshotted content\n", File.read(@file_path)
+
+    snapshots = @session.snapshot_store.snapshots
+    refute_empty snapshots, "Expected Buffer::SnapshotStore to record a snapshot on apply!"
   end
 end

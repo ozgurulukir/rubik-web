@@ -11,6 +11,7 @@ module Rubik
     class ApprovalBroker
       VALID_DECISIONS = ["approve", "deny", "answer"].freeze
       DEFAULT_TIMEOUT = 120
+      MAX_RESOLVED_ENTRIES = 100
 
       class NotFoundError < Rubik::Web::Error; end
       class AlreadyResolvedError < Rubik::Web::Error; end
@@ -27,6 +28,7 @@ module Rubik
         @on_event = on_event
         @mutex = Mutex.new
         @entries = {}
+        @terminal_ids = []
         @disposed = false
       end
 
@@ -68,6 +70,7 @@ module Rubik
           entry.answer = answer
           entry.cv.broadcast
           resolution = resolution_payload(entry)
+          record_terminal_entry(entry.id)
         end
 
         emit_event("approval_resolved", resolution)
@@ -105,6 +108,7 @@ module Rubik
             entry.answer = nil
             entry.cv.broadcast
             cancelled << resolution_payload(entry)
+            record_terminal_entry(entry.id)
           end
         end
 
@@ -139,6 +143,7 @@ module Rubik
               entry.status = :timed_out
               entry.decision = "timeout"
               timed_out_payload = resolution_payload(entry)
+              record_terminal_entry(entry.id)
               break
             end
             entry.cv.wait(@mutex, remaining)
@@ -181,6 +186,11 @@ module Rubik
           decision: entry.decision,
           answer: entry.answer
         }
+      end
+
+      def record_terminal_entry(id)
+        @terminal_ids << id
+        @entries.delete(@terminal_ids.shift) while @terminal_ids.size > MAX_RESOLVED_ENTRIES
       end
 
       def emit_event(event, payload)

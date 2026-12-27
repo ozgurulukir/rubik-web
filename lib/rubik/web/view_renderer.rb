@@ -57,14 +57,14 @@ module Rubik
       # a handful of stat calls) so local development updates apply at once.
       def asset_version
         digest = Digest::SHA256.new
-        Dir.glob(File.join(PUBLIC_ROOT, "**", "*")).each do |path|
+        Dir.glob(File.join(PUBLIC_ROOT, "**", "*"), sort: true).each do |path|
           next unless File.file?(path)
 
           stat = File.stat(path)
           digest.update("#{path}:#{stat.mtime.to_i}:#{stat.size}\n")
         end
         digest.hexdigest[0, 12]
-      rescue StandardError
+      rescue SystemCallError
         "dev"
       end
 

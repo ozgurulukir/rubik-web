@@ -99,6 +99,8 @@ export const state = {
   streamRafId: null,
   lastDiffFormat: null,
   sseDisconnected: false,
+  sseReconnectTimer: null,
+  sseReconnectDelay: 1000,
   historySearchTimer: null,
   transcriptLoadingEl: null,
   transcriptRequestId: 0,

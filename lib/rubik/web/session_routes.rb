@@ -1,56 +1,41 @@
 # frozen_string_literal: true
 
-require "digest"
-
 module Rubik
   module Web
     # Cohesive Roda route helpers for /sessions/:id/* endpoints.
     module SessionRoutes
+      include SessionResourceRoutes
+
       private
 
       def route_sessions(req)
         req.is do
-          req.get do
-            { sessions: self.class.history_service.list_sessions }
-          end
-
-          req.post do
-            handle_create_session
-          end
+          req.get { { sessions: self.class.history_service.list_sessions } }
+          req.post { handle_create_session }
         end
 
         req.on String do |session_id|
           route_session_history(req, session_id)
 
           session = self.class.session_manager[session_id]
-          unless session
-            response.status = 404
-            next { error: "Session not found" }
-          end
+          next error_response(404, "Session not found") unless session
 
           route_active_session(req, session)
         end
       end
 
       def handle_create_session
-        session = self.class.session_manager.create_and_activate
-        response.status = 201
-        { session_id: session.id, activated: true, status: session.status }
-      rescue Session::TurnInProgressError
-        response.status = 409
-        { error: "Turn already in progress" }
+        with_session_errors do
+          session = self.class.session_manager.create_and_activate
+          response.status = 201
+          { session_id: session.id, activated: true, status: session.status }
+        end
       end
 
       def route_session_history(req, session_id)
         req.on "transcript" do
           req.get do
-            self.class.history_service.read_transcript(session_id)
-          rescue HistoryService::InvalidSessionIdError => e
-            response.status = 400
-            { error: e.message }
-          rescue HistoryService::SessionNotFoundError => e
-            response.status = 404
-            { error: e.message }
+            with_session_errors { self.class.history_service.read_transcript(session_id) }
           end
         end
 
@@ -59,50 +44,26 @@ module Rubik
         end
 
         req.is do
-          req.delete do
-            handle_delete_session(session_id)
-          end
+          req.delete { handle_delete_session(session_id) }
         end
       end
 
       def handle_delete_session(session_id)
-        self.class.history_service.delete_session(session_id)
-      rescue HistoryService::InvalidSessionIdError => e
-        response.status = 400
-        { error: e.message }
-      rescue HistoryService::SessionNotFoundError => e
-        response.status = 404
-        { error: e.message }
-      rescue Session::TurnInProgressError
-        response.status = 409
-        { error: "Turn already in progress" }
+        with_session_errors { self.class.history_service.delete_session(session_id) }
       end
 
       def handle_resume(req, session_id)
-        return handle_activate_resume(session_id) if req.params["activate"]
+        with_session_errors do
+          return handle_activate_resume(session_id) if req.params["activate"]
 
-        target_session, resolved_source = resolve_resume_targets(req, session_id)
-        unless target_session
-          response.status = 404
-          return { error: "Session not found" }
+          target_session, resolved_source = resolve_resume_targets(req, session_id)
+          return error_response(404, "Session not found") unless target_session
+
+          self.class.history_service.resume(
+            target_session: target_session,
+            source_session_id: resolved_source
+          )
         end
-
-        self.class.history_service.resume(
-          target_session: target_session,
-          source_session_id: resolved_source
-        )
-      rescue HistoryService::InvalidSessionIdError => e
-        response.status = 400
-        { error: e.message }
-      rescue HistoryService::SessionNotFoundError => e
-        response.status = 404
-        { error: e.message }
-      rescue Session::TurnInProgressError
-        response.status = 409
-        { error: "Turn already in progress" }
-      rescue Session::DisposedError
-        response.status = 410
-        { error: "Session disposed" }
       end
 
       def handle_activate_resume(source_id)
@@ -174,63 +135,26 @@ module Rubik
       end
 
       def handle_model_switch(req, session)
-        ModelService.new(session).switch_model(
-          model: req.params["model"],
-          role: req.params["role"]
-        )
-      rescue ArgumentError => e
-        response.status = 400
-        { error: e.message }
-      rescue Session::DisposedError
-        response.status = 410
-        { error: "Session disposed" }
+        with_session_errors do
+          ModelService.new(session).switch_model(
+            model: req.params["model"],
+            role: req.params["role"]
+          )
+        end
       end
 
       def handle_start_turn(req, session)
         prompt = req.params["prompt"].to_s
-        if prompt.strip.empty?
-          response.status = 422
-          return { error: "Prompt cannot be blank" }
-        end
+        return error_response(422, "Prompt cannot be blank") if prompt.strip.empty?
 
-        session.start_turn(
-          prompt,
-          model: req.params["model"],
-          plan_only: req.params["plan_only"] == true
-        )
-        response.status = 202
-        { status: "accepted", session_id: session.id }
-      rescue Session::TurnInProgressError
-        response.status = 409
-        { error: "Turn already in progress" }
-      rescue Session::DisposedError
-        response.status = 410
-        { error: "Session disposed" }
-      end
-
-      def route_session_approvals(req, session)
-        req.is do
-          req.get { { session_id: session.id, approvals: session.approval_broker.pending } }
-        end
-
-        req.on String do |approval_id|
-          req.post do
-            result = session.approval_broker.resolve(
-              approval_id,
-              decision: req.params["decision"],
-              answer: req.params["answer"]
-            )
-            { session_id: session.id, approval: result }
-          rescue ArgumentError => e
-            response.status = 400
-            { error: e.message }
-          rescue ApprovalBroker::NotFoundError
-            response.status = 404
-            { error: "Approval not found" }
-          rescue ApprovalBroker::AlreadyResolvedError
-            response.status = 409
-            { error: "Approval already resolved" }
-          end
+        with_session_errors do
+          session.start_turn(
+            prompt,
+            model: req.params["model"],
+            plan_only: req.params["plan_only"] == true
+          )
+          response.status = 202
+          { status: "accepted", session_id: session.id }
         end
       end
 
@@ -262,64 +186,27 @@ module Rubik
         end
       end
 
-      def route_session_buffer(req, session)
-        buffer_service = BufferService.new(session)
-
-        req.is do
-          req.get do
-            snapshot = buffer_service.snapshot
-            etag = buffer_etag(snapshot)
-            response["ETag"] = etag
-            if req.env["HTTP_IF_NONE_MATCH"] == etag
-              response.status = 304
-              ""
-            else
-              snapshot
-            end
-          end
-        end
-
-        req.on "apply" do
-          req.post do
-            result = buffer_service.apply(paths: req.params["paths"], force: req.params["force"] == true)
-            response.status = result[:conflicts].empty? ? 200 : 409
-            result
-          rescue Session::TurnInProgressError
-            response.status = 409
-            { error: "Turn already in progress" }
-          rescue Session::DisposedError
-            response.status = 410
-            { error: "Session disposed" }
-          rescue ArgumentError => e
-            response.status = 422
-            { error: e.message }
-          end
-        end
-
-        req.on "discard" do
-          req.post do
-            buffer_service.discard(paths: req.params["paths"])
-          rescue Session::TurnInProgressError
-            response.status = 409
-            { error: "Turn already in progress" }
-          rescue Session::DisposedError
-            response.status = 410
-            { error: "Session disposed" }
-          rescue ArgumentError => e
-            response.status = 422
-            { error: e.message }
-          end
-        end
+      def with_session_errors(argument_error_status: 400)
+        yield
+      rescue HistoryService::InvalidSessionIdError => e
+        error_response(400, e.message)
+      rescue ArgumentError => e
+        error_response(argument_error_status, e.message)
+      rescue HistoryService::SessionNotFoundError => e
+        error_response(404, e.message)
+      rescue ApprovalBroker::NotFoundError
+        error_response(404, "Approval not found")
+      rescue ApprovalBroker::AlreadyResolvedError
+        error_response(409, "Approval already resolved")
+      rescue Session::TurnInProgressError
+        error_response(409, "Turn already in progress")
+      rescue Session::DisposedError
+        error_response(410, "Session disposed")
       end
 
-      def buffer_etag(snapshot)
-        stats = snapshot[:stats] || {}
-        payload = [
-          snapshot[:diff].to_s,
-          Array(snapshot[:dirty_files]).join("\n"),
-          stats.values.join(":")
-        ].join("\n")
-        %("#{Digest::SHA256.hexdigest(payload)}")
+      def error_response(status, message)
+        response.status = status
+        { error: message }
       end
     end
   end

@@ -92,14 +92,6 @@ class TestTurnCancellation < Minitest::Test
     @rack_app
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
-    refute_nil match
-    match[1]
-  end
-
   def test_cancel_requires_csrf
     post "/sessions/sess_cancel/cancel",
          "{}",
@@ -172,8 +164,7 @@ class TestTurnCancellation < Minitest::Test
     assert_equal "sess_blocking", body["session_id"]
     assert_equal true, body["cancelled"]
 
-    deadline = Time.now + 3
-    sleep 0.01 while session.turn_active? && Time.now < deadline
+    wait_until(timeout: 3.0) { !session.turn_active? }
     refute_predicate session, :turn_active?
 
     events = []

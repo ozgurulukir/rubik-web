@@ -21,10 +21,16 @@ module Rubik
       end
 
       def wire!
-        return if @wired
-
         bus = @session.event_bus
         return unless bus
+
+        should_wire = @mutex.synchronize do
+          next false if @wired
+
+          @wired = true
+          true
+        end
+        return unless should_wire
 
         ctx = @session.context
         Rubik::SubagentContract::Notices::EVENTS.each_key do |event_name|
@@ -36,7 +42,6 @@ module Rubik
         bus.subscribe(Rubik::Events::UNIT_STATE_CHANGED, context: ctx) do |payload|
           handle_unit_event(payload)
         end
-        @wired = true
       end
 
       def handle_event(event_name, payload)
@@ -115,9 +120,25 @@ module Rubik
       end
 
       def pending_wake_roster
+        @mutex.synchronize { format_wake_roster(@pending_wake_notices) }
+      end
+
+      def drain_pending_wake_notices!
         @mutex.synchronize do
-          @pending_wake_notices.map { |notice| "#{notice[:id]}:#{notice[:kind]}" }.uniq.join(", ")
+          drained = @pending_wake_notices.dup
+          @pending_wake_notices.clear
+          drained
         end
+      end
+
+      def requeue_pending_wake_notices(notices)
+        return if notices.nil? || notices.empty?
+
+        @mutex.synchronize { @pending_wake_notices.unshift(*notices) }
+      end
+
+      def format_wake_roster(notices)
+        notices.map { |notice| "#{notice[:id]}:#{notice[:kind]}" }.uniq.join(", ")
       end
 
       def pending_wake_notices?

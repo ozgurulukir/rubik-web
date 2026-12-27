@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
 require "time"
 require "rubik"
 
@@ -8,9 +7,6 @@ module Rubik
   module Web
     class HistoryService
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
-      SENSITIVE_KEY_PATTERN = /api[_-]?key|token|secret|password|authorization|credential/i
-      USER_EVENT_TYPES = ["user_turn", "prompt", "input"].freeze
-      ASSISTANT_EVENT_TYPES = ["assistant_response", "assistant"].freeze
 
       class InvalidSessionIdError < Rubik::Web::Error; end
       class SessionNotFoundError < Rubik::Web::Error; end
@@ -68,7 +64,7 @@ module Rubik
 
         raise SessionNotFoundError, "Session '#{id}' not found." unless file
 
-        { session_id: id, source: "persisted", messages: parse_transcript_file(file) }
+        { session_id: id, source: "persisted", messages: TranscriptReader.read(file) }
       end
 
       # Deletes the persisted transcript file (if any) and disposes the
@@ -77,13 +73,11 @@ module Rubik
       def delete_session(session_id)
         id = validate_id!(session_id)
         active = @session_manager[id]
-        raise Session::TurnInProgressError, "Cannot delete a session while its turn is active." if active&.status&.dig(:turn_active)
-
         file = find_persisted_file(id)
         raise SessionNotFoundError, "Session '#{id}' not found." unless file || active
 
-        @session_manager.delete(id) if active
-        File.delete(file) if file && File.file?(file)
+        @session_manager.delete(id, reject_active_turn: true) if active
+        delete_persisted_file(file) if file
         { deleted: true, session_id: id }
       end
 
@@ -132,80 +126,22 @@ module Rubik
         meta ? meta[:path] : nil
       end
 
-      def parse_transcript_file(file)
-        messages = []
-        File.foreach(file, encoding: "UTF-8", invalid: :replace, undef: :replace) do |line|
-          next if line.strip.empty?
-
-          event = parse_json_line(line)
-          next unless event.is_a?(Hash)
-
-          entry = normalize_event(event)
-          messages << entry if entry
-        end
-        messages
-      end
-
-      def parse_json_line(line)
-        JSON.parse(line)
-      rescue JSON::ParserError
+      def delete_persisted_file(file)
+        File.delete(file)
+      rescue Errno::ENOENT
         nil
       end
 
-      def normalize_event(event)
-        type = event["type"].to_s
-        payload = sanitize_value(event["payload"])
-        ts = event["ts"]&.to_s
-
-        if USER_EVENT_TYPES.include?(type)
-          content = extract_text(payload)
-          return nil if content.empty?
-
-          { role: "user", content: content, ts: ts }.compact
-        elsif ASSISTANT_EVENT_TYPES.include?(type)
-          content = extract_text(payload)
-          return nil if content.empty?
-
-          { role: "assistant", content: content, ts: ts }.compact
-        elsif type == "tool_call" && payload.is_a?(Hash)
-          { role: "tool_call", tool: payload["tool"].to_s, ts: ts }.compact
-        elsif type == "tool_result" && payload.is_a?(Hash)
-          { role: "tool_result", tool: payload["tool"].to_s, status: payload["status"].to_s, ts: ts }.compact
-        end
-      end
-
-      def extract_text(payload)
-        raw = case payload
-              when Hash then payload["content"] || payload["text"] || payload["command"] || ""
-              when String then payload
-              else ""
-              end
-        redact_text(raw.to_s)
-      end
-
-      def sanitize_value(value)
-        case value
-        when Hash
-          value.each_with_object({}) do |(k, v), acc|
-            next if SENSITIVE_KEY_PATTERN.match?(k.to_s)
-
-            acc[k.to_s] = sanitize_value(v)
-          end
-        when Array
-          value.map { |item| sanitize_value(item) }
-        when String
-          redact_text(value)
-        else
-          value
-        end
-      end
-
       def last_user_prompt(session)
-        history = session.respond_to?(:conversation_history) ? session.conversation_history : []
-        last_user = history.reverse.find { |msg| msg[:role].to_s == "user" && !msg[:content].to_s.strip.empty? }
+        return "" unless session.respond_to?(:conversation_history)
+
+        history = session.conversation_history
+        return "" unless history.respond_to?(:reverse_each)
+
+        last_user = history.reverse_each.find { |msg| msg[:role].to_s == "user" && !msg[:content].to_s.strip.empty? }
+        return "" unless last_user
+
         redact_text(last_user[:content].to_s)
-      rescue StandardError
-        ""
       end
 
       def parse_timestamp(value)
@@ -217,7 +153,7 @@ module Rubik
       end
 
       def redact_text(text)
-        defined?(Rubik::Redactor) && Rubik::Redactor.respond_to?(:redact) ? Rubik::Redactor.redact(text.to_s) : text.to_s
+        TranscriptReader.redact_text(text)
       end
     end
   end

@@ -34,14 +34,6 @@ class TestApprovals < Minitest::Test
     @rack_app
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
-    refute_nil match
-    match[1]
-  end
-
   def post_approval(session_id, approval_id, payload, token:)
     headers = {
       "HTTP_HOST" => "127.0.0.1",
@@ -53,13 +45,8 @@ class TestApprovals < Minitest::Test
   end
 
   def wait_for_pending_approval(session, timeout: 2.0)
-    deadline = Time.now + timeout
-    loop do
-      list = session.approval_broker.pending
-      return list.first unless list.empty?
-      raise "Timed out waiting for pending approval" if Time.now >= deadline
-
-      sleep 0.01
+    wait_until(timeout: timeout, message: "Timed out waiting for pending approval") do
+      session.approval_broker.pending.first
     end
   end
 
@@ -100,6 +87,8 @@ class TestApprovals < Minitest::Test
     assert_includes events.map { |ev| ev[:event] }, "approval_requested"
     assert_includes events.map { |ev| ev[:event] }, "approval_resolved"
   ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
     @session.broadcaster.unsubscribe(queue) if queue
   end
 
@@ -129,6 +118,10 @@ class TestApprovals < Minitest::Test
     ask_result = ask_worker.value
     assert_equal "answer", ask_result[:decision]
     assert_equal "Postgres", ask_result[:answer]
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(deny_worker)
+    join_or_kill(ask_worker)
   end
 
   def test_approval_timeout_raises_timeout_error
@@ -151,6 +144,9 @@ class TestApprovals < Minitest::Test
 
     post_approval("sess_approval", pending[:id], { decision: "deny" }, token: token)
     assert_equal 409, last_response.status
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_invalid_decision_returns_400
@@ -166,7 +162,7 @@ class TestApprovals < Minitest::Test
     assert_equal 400, last_response.status
   ensure
     @session.approval_broker.cancel_all!
-    worker&.join(1)
+    join_or_kill(worker)
   end
 
   def test_unknown_approval_id_returns_404
@@ -199,6 +195,9 @@ class TestApprovals < Minitest::Test
 
     assert worker.join(2), "Worker thread did not exit promptly after session.dispose!"
     assert_instance_of Rubik::Web::ApprovalBroker::CancelledError, error
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_blank_answer_for_answer_decision_returns_400
@@ -215,7 +214,7 @@ class TestApprovals < Minitest::Test
     assert_includes JSON.parse(last_response.body)["error"], "answer"
   ensure
     @session.approval_broker.cancel_all!
-    worker&.join(1)
+    join_or_kill(worker)
   end
 
   def test_broker_dispose_cancels_pending_and_rejects_new_requests
@@ -227,7 +226,7 @@ class TestApprovals < Minitest::Test
       error = e
     end
 
-    sleep 0.01 until broker.pending.size == 1
+    wait_until(timeout: 2.0, message: "Timed out waiting for broker pending approval") { broker.pending.size == 1 }
     assert_equal 1, broker.dispose!
     assert broker.disposed?
     assert worker.join(2), "Worker thread did not exit after broker.dispose!"
@@ -236,6 +235,9 @@ class TestApprovals < Minitest::Test
     assert_raises(Rubik::Web::ApprovalBroker::CancelledError) do
       broker.request(kind: "shell_command", title: "After dispose", timeout: 5)
     end
+  ensure
+    broker&.dispose!
+    join_or_kill(worker)
   end
 
   def test_non_positive_timeout_raises_argument_error

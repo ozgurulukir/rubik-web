@@ -5,7 +5,7 @@ require "fileutils"
 require "json"
 require "tmpdir"
 
-class TestHistoryAndModels < Minitest::Test
+class TestHistory < Minitest::Test
   include Rack::Test::Methods
 
   def setup
@@ -14,18 +14,6 @@ class TestHistoryAndModels < Minitest::Test
     FileUtils.mkdir_p(@sessions_dir)
 
     @config = Rubik::Config.new(root_dir: @tmpdir)
-    @config.set("models.default", {
-                  "provider" => "openai",
-                  "name" => "gpt-4o",
-                  "api_key" => "sk-super-secret-default-key",
-                  "token" => "tok-secret-123"
-                })
-    @config.set("models.fast", {
-                  "provider" => "anthropic",
-                  "name" => "claude-haiku",
-                  "secret" => "sec-fast-secret"
-                })
-
     @session_manager = Rubik::Web::SessionManager.new(
       default_root_dir: @tmpdir,
       config: @config,
@@ -168,11 +156,7 @@ class TestHistoryAndModels < Minitest::Test
     csrf = fetch_csrf_token
     post "/sessions/past_sess_42/resume",
          JSON.generate(target_session_id: @session.id),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json",
-           "HTTP_X_CSRF_TOKEN" => csrf
-         }
+         json_headers(csrf)
 
     assert_equal 200, last_response.status
     body = JSON.parse(last_response.body)
@@ -246,108 +230,16 @@ class TestHistoryAndModels < Minitest::Test
     assert_equal 403, last_response.status
   end
 
+  private
+
   def json_headers(csrf)
     { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json", "HTTP_X_CSRF_TOKEN" => csrf }
   end
-
-  def test_lists_models_with_allowlist_and_never_leaks_secrets
-    get "/sessions/#{@session.id}/models", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-
-    raw = last_response.body
-    refute_includes raw, "sk-super-secret-default-key"
-    refute_includes raw, "tok-secret-123"
-    refute_includes raw, "sec-fast-secret"
-    refute_includes raw, "api_key"
-
-    body = JSON.parse(raw)
-    assert_equal "default", body["active_role"]
-    assert_equal "gpt-4o", body["active_model"]
-
-    default_entry = body["models"].find { |m| m["role"] == "default" }
-    assert_equal ["name", "provider", "role"], default_entry.keys.sort
-    assert_equal "openai", default_entry["provider"]
-    assert_equal "gpt-4o", default_entry["name"]
-  end
-
-  def test_switches_model_and_role
-    csrf = fetch_csrf_token
-    post "/sessions/#{@session.id}/model",
-         JSON.generate(role: "fast", model: "claude-haiku"),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json",
-           "HTTP_X_CSRF_TOKEN" => csrf
-         }
-
-    assert_equal 200, last_response.status
-    body = JSON.parse(last_response.body)
-    assert_equal "fast", body["active_role"]
-    assert_equal "claude-haiku", body["active_model"]
-    assert_equal "fast", @session.active_role
-    assert_equal "claude-haiku", @session.active_model
-  end
-
-  def test_model_switch_validation_not_found_and_csrf
-    csrf = fetch_csrf_token
-
-    post "/sessions/#{@session.id}/model",
-         JSON.generate({}),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json",
-           "HTTP_X_CSRF_TOKEN" => csrf
-         }
-    assert_equal 400, last_response.status
-
-    post "/sessions/unknown_sess/model",
-         JSON.generate(model: "gpt-4o"),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json",
-           "HTTP_X_CSRF_TOKEN" => csrf
-         }
-    assert_equal 404, last_response.status
-
-    post "/sessions/#{@session.id}/model",
-         JSON.generate(model: "gpt-4o"),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json"
-         }
-    assert_equal 403, last_response.status
-  end
-
-  def test_model_switch_rejects_unknown_role_with_actionable_error
-    csrf = fetch_csrf_token
-    post "/sessions/#{@session.id}/model",
-         JSON.generate(role: "nonexistent"),
-         {
-           "HTTP_HOST" => "127.0.0.1",
-           "CONTENT_TYPE" => "application/json",
-           "HTTP_X_CSRF_TOKEN" => csrf
-         }
-    assert_equal 400, last_response.status
-    error_msg = JSON.parse(last_response.body)["error"]
-    assert_includes error_msg, "nonexistent"
-    assert_includes error_msg, "default"
-    assert_includes error_msg, "fast"
-  end
-
-  private
 
   def write_persisted_session(session_id, events)
     path = File.join(@sessions_dir, "#{session_id}.jsonl")
     File.open(path, "w") do |f|
       events.each { |ev| f.puts(JSON.generate(ev)) }
     end
-  end
-
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)"/)
-    raise "CSRF token meta tag not found" unless match
-
-    match[1]
   end
 end

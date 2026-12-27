@@ -10,7 +10,14 @@ import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
 import { openPaneTab } from "./pane.js";
 
+const SSE_RECONNECT_INITIAL_MS = 1000;
+const SSE_RECONNECT_MAX_MS = 30000;
+
 export function disconnectEvents() {
+  if (state.sseReconnectTimer !== null) {
+    window.clearTimeout(state.sseReconnectTimer);
+    state.sseReconnectTimer = null;
+  }
   if (state.eventSource) {
     state.eventSource.close();
     state.eventSource = null;
@@ -23,6 +30,7 @@ export function connectEvents() {
   state.eventSource = source;
 
   source.onopen = () => {
+    state.sseReconnectDelay = SSE_RECONNECT_INITIAL_MS;
     els.sseStatus.textContent = "Connected";
     els.sseStatus.className = "connection-badge status-connected";
     if (state.sseDisconnected) {
@@ -33,11 +41,23 @@ export function connectEvents() {
 
   source.onerror = () => {
     const closed = source.readyState === EventSource.CLOSED;
-    els.sseStatus.textContent = closed ? "Disconnected" : "Reconnecting";
+    els.sseStatus.textContent = "Reconnecting";
     els.sseStatus.className = `connection-badge ${closed ? "status-error" : "status-connecting"}`;
     if (!state.sseDisconnected) {
       state.sseDisconnected = true;
-      showToast(closed ? "Connection lost" : "Connection lost — reconnecting…", "error");
+      showToast("Connection lost — reconnecting…", "error");
+    }
+    if (closed) {
+      source.close();
+      if (state.eventSource === source) state.eventSource = null;
+      if (state.sseReconnectTimer === null) {
+        const delay = state.sseReconnectDelay || SSE_RECONNECT_INITIAL_MS;
+        state.sseReconnectDelay = Math.min(delay * 2, SSE_RECONNECT_MAX_MS);
+        state.sseReconnectTimer = window.setTimeout(() => {
+          state.sseReconnectTimer = null;
+          connectEvents();
+        }, delay);
+      }
     }
   };
 

@@ -35,14 +35,20 @@ export function renderPalette() {
   if (state.paletteItems.length === 0) {
     const li = document.createElement("li");
     li.className = "palette-empty";
+    li.setAttribute("role", "presentation");
     li.textContent = "No actions match your search";
     els.paletteList.appendChild(li);
+    els.paletteInput.removeAttribute("aria-activedescendant");
     return;
   }
   state.paletteItems.forEach((item, idx) => {
     const li = document.createElement("li");
+    li.setAttribute("role", "presentation");
     const btn = document.createElement("button");
     btn.type = "button";
+    btn.id = `palette-option-${idx}`;
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(idx === state.paletteIndex));
     btn.className = `palette-item${idx === state.paletteIndex ? " is-active" : ""}`;
     btn.innerHTML = `<span></span><span class="palette-item-hint"></span>`;
     btn.children[0].textContent = item.label;
@@ -55,13 +61,25 @@ export function renderPalette() {
     li.appendChild(btn);
     els.paletteList.appendChild(li);
   });
+  els.paletteInput.setAttribute("aria-activedescendant", `palette-option-${state.paletteIndex}`);
 }
 
 export function renderPaletteActive() {
   if (!els.paletteList) return;
+  let activeId = null;
   els.paletteList.querySelectorAll(".palette-item").forEach((el, idx) => {
-    el.classList.toggle("is-active", idx === state.paletteIndex);
+    const isActive = idx === state.paletteIndex;
+    el.classList.toggle("is-active", isActive);
+    el.setAttribute("aria-selected", String(isActive));
+    if (isActive && el.id) activeId = el.id;
   });
+  if (els.paletteInput) {
+    if (activeId) {
+      els.paletteInput.setAttribute("aria-activedescendant", activeId);
+    } else {
+      els.paletteInput.removeAttribute("aria-activedescendant");
+    }
+  }
 }
 
 export function runPaletteItem(idx) {
@@ -74,6 +92,7 @@ export function openPalette() {
   if (!els.palette || !els.paletteInput) return;
   if (!isPaletteOpen()) state.paletteReturnFocus = document.activeElement;
   els.palette.classList.remove("hidden");
+  els.paletteInput.setAttribute("aria-expanded", "true");
   els.paletteInput.value = "";
   state.paletteIndex = 0;
   renderPalette();
@@ -82,6 +101,10 @@ export function openPalette() {
 
 export function closePalette() {
   if (els.palette) els.palette.classList.add("hidden");
+  if (els.paletteInput) {
+    els.paletteInput.setAttribute("aria-expanded", "false");
+    els.paletteInput.removeAttribute("aria-activedescendant");
+  }
   const returnFocus = state.paletteReturnFocus;
   state.paletteReturnFocus = null;
   if (returnFocus && document.contains(returnFocus) && typeof returnFocus.focus === "function") {

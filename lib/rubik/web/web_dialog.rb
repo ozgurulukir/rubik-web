@@ -29,7 +29,7 @@ module Rubik
       end
 
       def interactive?
-        return false if @disposed&.call
+        return false if @disposed&.call || @broker.disposed?
 
         true
       end

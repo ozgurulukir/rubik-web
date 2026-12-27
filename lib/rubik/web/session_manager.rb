@@ -73,11 +73,17 @@ module Rubik
         fresh = target.nil? || target.disposed?
         target = create(id: key, root_dir: current.root_dir) if fresh
         @mutex.synchronize do
-          raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
+          if current.status[:turn_active]
+            @sessions.delete(key) if fresh && @sessions[key].equal?(target)
+            raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}."
+          end
 
           @default_id = key
         end
         [target, fresh]
+      rescue Session::TurnInProgressError
+        target&.dispose! if fresh
+        raise
       end
 
       # Creates a brand-new session and makes it the active default session.
@@ -110,9 +116,12 @@ module Rubik
         @mutex.synchronize { @sessions.size }
       end
 
-      def delete(id)
+      def delete(id, reject_active_turn: false)
         key = id.to_s
         session = @mutex.synchronize do
+          existing = @sessions[key]
+          raise Session::TurnInProgressError, "Cannot delete a session while its turn is active." if reject_active_turn && existing&.status&.dig(:turn_active)
+
           removed = @sessions.delete(key)
           @default_id = nil if @default_id == key
           removed

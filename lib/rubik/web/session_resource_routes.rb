@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+require "digest"
+
+module Rubik
+  module Web
+    # Approval and virtual-buffer sub-routes for /sessions/:id/{approvals,buffer}.
+    module SessionResourceRoutes
+      private
+
+      def route_session_approvals(req, session)
+        req.is do
+          req.get { { session_id: session.id, approvals: session.approval_broker.pending } }
+        end
+
+        req.on String do |approval_id|
+          req.post do
+            with_session_errors do
+              result = session.approval_broker.resolve(
+                approval_id,
+                decision: req.params["decision"],
+                answer: req.params["answer"]
+              )
+              { session_id: session.id, approval: result }
+            end
+          end
+        end
+      end
+
+      def route_session_buffer(req, session)
+        buffer_service = BufferService.new(session)
+
+        req.is do
+          req.get { render_buffer_snapshot(req, buffer_service) }
+        end
+
+        req.on "apply" do
+          req.post do
+            with_session_errors(argument_error_status: 422) do
+              result = buffer_service.apply(paths: req.params["paths"], force: req.params["force"] == true)
+              response.status = result[:conflicts].empty? ? 200 : 409
+              result
+            end
+          end
+        end
+
+        req.on "discard" do
+          req.post do
+            with_session_errors(argument_error_status: 422) do
+              buffer_service.discard(paths: req.params["paths"])
+            end
+          end
+        end
+      end
+
+      def render_buffer_snapshot(req, buffer_service)
+        snapshot = buffer_service.snapshot
+        etag = buffer_etag(snapshot)
+        response["ETag"] = etag
+        if req.env["HTTP_IF_NONE_MATCH"] == etag
+          response.status = 304
+          ""
+        else
+          snapshot
+        end
+      end
+
+      def buffer_etag(snapshot)
+        stats = snapshot[:stats] || {}
+        payload = [
+          snapshot[:diff].to_s,
+          Array(snapshot[:dirty_files]).join("\n"),
+          stats.values.join(":")
+        ].join("\n")
+        %("#{Digest::SHA256.hexdigest(payload)}")
+      end
+    end
+  end
+end

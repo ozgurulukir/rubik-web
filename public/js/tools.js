@@ -92,4 +92,7 @@ export function finalizeRunningTools(finalStatus) {
     setToolStatus(entry.el, finalStatus === "done" ? "done" : "muted");
   });
   state.runningTools = [];
+  for (const [key, entry] of state.toolCards) {
+    if (entry.done) state.toolCards.delete(key);
+  }
 }

@@ -54,14 +54,6 @@ class TestUiApproval < Minitest::Test
     @rack_app
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
-    refute_nil match
-    match[1]
-  end
-
   def post_decision(approval_id, decision, token:)
     headers = {
       "HTTP_HOST" => "127.0.0.1",
@@ -72,13 +64,8 @@ class TestUiApproval < Minitest::Test
   end
 
   def wait_for_pending(timeout: 2.0)
-    deadline = Time.now + timeout
-    loop do
-      list = @session.approval_broker.pending
-      return list.first unless list.empty?
-      raise "Timed out waiting for pending approval" if Time.now >= deadline
-
-      sleep 0.01
+    wait_until(timeout: timeout, message: "Timed out waiting for pending approval") do
+      @session.approval_broker.pending.first
     end
   end
 
@@ -111,6 +98,8 @@ class TestUiApproval < Minitest::Test
     assert_includes events.map { |ev| ev[:event] }, "approval_requested"
     assert_includes events.map { |ev| ev[:event] }, "approval_resolved"
   ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
     @session.broadcaster.unsubscribe(queue) if queue
   end
 
@@ -124,6 +113,9 @@ class TestUiApproval < Minitest::Test
     assert_equal 200, last_response.status
 
     assert_equal false, worker.value
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_ui_approval_broker_cancel_returns_nil_for_caller_default
@@ -133,6 +125,9 @@ class TestUiApproval < Minitest::Test
     @session.approval_broker.cancel_all!
 
     assert_nil worker.value
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_ui_approval_session_cancel_returns_nil_for_caller_default
@@ -143,6 +138,9 @@ class TestUiApproval < Minitest::Test
     assert_equal false, @session.cancel_turn
 
     assert_nil worker.value
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_confirmations_ask_yes_no_delegates_to_ui_approval_coeffect
@@ -159,5 +157,8 @@ class TestUiApproval < Minitest::Test
     assert_equal 200, last_response.status
 
     assert_equal "y", worker.value
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 end

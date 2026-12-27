@@ -218,6 +218,7 @@ export function renderHistoryList() {
       </span>
     `;
     const linkBtn = li.querySelector(".history-link");
+    if (isViewing) linkBtn.setAttribute("aria-current", "page");
     linkBtn.disabled = state.busy === true;
     linkBtn.addEventListener("click", () => viewTranscript(entry.id));
     const resumeBtn = li.querySelector(".history-resume");

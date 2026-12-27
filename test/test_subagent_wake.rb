@@ -31,15 +31,6 @@ class TestSubagentWake < Minitest::Test
     @session
   end
 
-  def wait_until(timeout: 5.0)
-    deadline = Time.now + timeout
-    until yield
-      raise "timed out waiting for condition" if Time.now > deadline
-
-      sleep 0.02
-    end
-  end
-
   def wait_for_turn_settle
     wait_until { !@provider.calls.empty? }
     wait_until { !@session.turn_active? }
@@ -61,7 +52,6 @@ class TestSubagentWake < Minitest::Test
 
     emit_question
     wait_for_turn_settle
-    sleep 0.25
 
     assert_equal 1, @provider.calls.size
     messages_text = @provider.calls[0][:messages].inspect
@@ -79,7 +69,8 @@ class TestSubagentWake < Minitest::Test
     build_session([], reactive_wakeup: false)
 
     emit_question
-    sleep 0.3
+    wait_until { history_text.include?("q-9") }
+    sleep 0.05
 
     assert_empty @provider.calls
     assert_includes history_text, "<subagent_notifications>"
@@ -93,7 +84,8 @@ class TestSubagentWake < Minitest::Test
       :subagent_context_compacted,
       { id: "sub-2", role: "dev", state: "running", reason: "history too long" }
     )
-    sleep 0.3
+    wait_until { history_text.include?("sub-2") }
+    sleep 0.05
 
     assert_empty @provider.calls
     assert_includes history_text, "sub-2"
@@ -133,7 +125,8 @@ class TestSubagentWake < Minitest::Test
 
     emit_question(id: "sub-1", question_id: "q-1", reason: "First?")
     wait_for_turn_settle
-    sleep 0.3
+    wait_until { history_text.include?("q-2") }
+    sleep 0.05
 
     assert_equal 1, @provider.calls.size
     assert_includes history_text, "q-2"

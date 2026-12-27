@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "English"
 require_relative "lib/rubik/web/version"
 
 Gem::Specification.new do |spec|
@@ -15,16 +16,24 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.4.0"
 
-  spec.files = Dir[
-    "lib/**/*.rb",
-    "public/**/*",
-    "views/**/*",
-    "bin/rubik-web",
-    "README.md",
-    "LICENSE*",
-    "CHANGELOG.md",
-    "docs/**/*.md"
-  ].select { |f| File.file?(f) }
+  git_files = Dir.chdir(__dir__) { `git ls-files -z 2>/dev/null`.split("\x0") }
+  spec.files = if $CHILD_STATUS&.success? && !git_files.empty?
+                 git_files.select do |f|
+                   File.file?(File.join(__dir__, f)) &&
+                     f.match?(%r{\A(lib/|public/|views/|bin/rubik-web\z|docs/|README\.md\z|LICENSE|CHANGELOG\.md\z)})
+                 end
+               else
+                 Dir[
+                   "lib/**/*.rb",
+                   "public/**/*",
+                   "views/**/*",
+                   "bin/rubik-web",
+                   "README.md",
+                   "LICENSE*",
+                   "CHANGELOG.md",
+                   "docs/**/*.md"
+                 ].select { |f| File.file?(f) }
+               end
   spec.bindir        = "bin"
   spec.executables   = ["rubik-web"]
   spec.require_paths = ["lib"]
@@ -35,5 +44,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "rubik", ">= 0.24.0"
 
   spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
   spec.metadata["rubygems_mfa_required"] = "true"
 end

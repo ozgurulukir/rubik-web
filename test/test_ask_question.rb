@@ -39,14 +39,6 @@ class TestAskQuestion < Minitest::Test
     @rack_app
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
-    refute_nil match
-    match[1]
-  end
-
   def post_answer(approval_id, payload, token:)
     headers = {
       "HTTP_HOST" => "127.0.0.1",
@@ -57,13 +49,8 @@ class TestAskQuestion < Minitest::Test
   end
 
   def wait_for_pending(timeout: 2.0)
-    deadline = Time.now + timeout
-    loop do
-      list = @session.approval_broker.pending
-      return list.first unless list.empty?
-      raise "Timed out waiting for pending question" if Time.now >= deadline
-
-      sleep 0.01
+    wait_until(timeout: timeout, message: "Timed out waiting for pending question") do
+      @session.approval_broker.pending.first
     end
   end
 
@@ -105,6 +92,8 @@ class TestAskQuestion < Minitest::Test
     assert_includes events.map { |ev| ev[:event] }, "approval_requested"
     assert_includes events.map { |ev| ev[:event] }, "approval_resolved"
   ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
     @session.broadcaster.unsubscribe(queue) if queue
   end
 
@@ -137,6 +126,9 @@ class TestAskQuestion < Minitest::Test
     refute result.error?
     assert_includes result.to_s, '"Unit"'
     assert_includes result.to_s, '"E2E"'
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_ask_question_deny_surfaces_as_cancelled_not_error
@@ -157,6 +149,9 @@ class TestAskQuestion < Minitest::Test
     result = worker.value
     refute result.error?
     assert_includes result.to_s, "User cancelled question prompt"
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_web_dialog_timeout_and_cancel_return_cancelled
@@ -193,6 +188,9 @@ class TestAskQuestion < Minitest::Test
     refute result.error?
     assert_includes result.to_s, "User response: A2"
     assert_includes result.to_s, "User response: B1"
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_web_dialog_broker_cancel_returns_cancelled
@@ -203,6 +201,9 @@ class TestAskQuestion < Minitest::Test
     @session.approval_broker.cancel_all!
 
     assert_equal :cancelled, worker.value
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 
   def test_web_dialog_rejects_non_positive_timeout
@@ -235,5 +236,8 @@ class TestAskQuestion < Minitest::Test
     result = worker.value
     refute result.error?
     assert_includes result.to_s, "User response: MariaDB"
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
   end
 end

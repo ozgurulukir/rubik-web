@@ -39,8 +39,8 @@ class TestSubagents < Minitest::Test
 
   def drain_queue(queue, expected_count, timeout: 2.0)
     events = []
-    deadline = Time.now + timeout
-    while events.size < expected_count && Time.now < deadline
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+    while events.size < expected_count && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
       ev = queue.pop(timeout: 0.05)
       events << ev if ev
     end
@@ -249,17 +249,18 @@ class TestSubagents < Minitest::Test
     session.config.set("subagents.reactive_wakeup", false)
 
     shared_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, { subagent_id: "before-dispose" })
-    deadline = Time.now + 2.0
-    sleep 0.01 while session.subagent_tracker.snapshot.empty? && Time.now < deadline
+    wait_until(timeout: 2.0) { !session.subagent_tracker.snapshot.empty? }
     assert_equal 1, session.subagent_tracker.snapshot.size
 
     session.dispose!
 
+    sentinel = Queue.new
+    shared_bus.subscribe(Rubik::Events::UNIT_STATE_CHANGED) { |ev| sentinel.push(ev) }
     shared_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, { subagent_id: "after-dispose" })
     shared_bus.emit(Rubik::Events::SUBAGENT_ERROR_PAUSED, { subagent_id: "after-dispose-2" })
     shared_bus.emit(Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT, { subagent_id: "after-dispose-3" })
     shared_bus.emit(Rubik::Events::UNIT_STATE_CHANGED, { unit_id: "after-dispose-4" })
-    sleep 0.05
+    refute_nil sentinel.pop(timeout: 2.0)
 
     assert_equal 1, session.subagent_tracker.snapshot.size
     assert_equal(["before-dispose"], session.subagent_tracker.snapshot.map { |e| e[:id] })

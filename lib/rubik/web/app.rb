@@ -19,11 +19,15 @@ module Rubik
       opts[:view_renderer] = ViewRenderer.new
       opts[:sessions_dir] = nil
 
-      def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL, sessions_dir: nil)
+      def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL,
+                     sessions_dir: nil, permitted_hosts: PERMITTED_LOOPBACK_HOSTS)
+        hosts = Array(permitted_hosts).map(&:to_s).reject(&:empty?).uniq.freeze
         Class.new(self) do
           opts[:session_manager] = session_manager
           opts[:sse_keepalive_interval] = sse_keepalive_interval
           opts[:sessions_dir] = sessions_dir
+          @middleware = @middleware.reject { |entry| entry.first.first == Rack::Protection::HostAuthorization }
+          use Rack::Protection::HostAuthorization, permitted_hosts: hosts
         end
       end
 
@@ -68,7 +72,9 @@ module Rubik
       # entry with stale submodules. Loopback-only makes 304s cheap.
       plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=0, must-revalidate" }
       plugin :halt
-      plugin :error_handler do |_error|
+      plugin :error_handler do |error|
+        backtrace = Array(error.backtrace).first(5).join("\n  ")
+        warn "[rubik-web] Unhandled #{error.class}: #{error.message}\n  #{backtrace}"
         response.status = 500
         response["content-type"] = "text/plain; charset=utf-8"
         "Internal Server Error"
@@ -87,19 +93,11 @@ module Rubik
               csrf_token: csrf_token
             )
           end
-
-          r.post do
-            { status: "ok" }
-          end
         end
 
         r.on "health" do
           r.get do
             { status: "ok", version: VERSION }
-          end
-
-          r.post do
-            { status: "ok" }
           end
         end
 

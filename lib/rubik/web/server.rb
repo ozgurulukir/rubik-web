@@ -73,7 +73,10 @@ module Rubik
           @app = app
         else
           @session_manager = session_manager || SessionManager.new(default_root_dir: @root)
-          @app = App.build(session_manager: @session_manager).freeze.app
+          @app = App.build(
+            session_manager: @session_manager,
+            permitted_hosts: permitted_hosts
+          ).freeze.app
         end
         @rack_app = @auth_token.empty? ? @app : BearerAuth.new(@app, token: @auth_token)
       end
@@ -102,13 +105,23 @@ module Rubik
       def start
         puma = Puma::Server.new(@rack_app)
         puma.add_tcp_listener(@host, @port)
-        previous_traps = install_signal_traps(puma)
-        server_thread = puma.run(true)
+        read_io, write_io = IO.pipe
+        signal_thread = Thread.new do
+          puma.stop if read_io.read(1)
+        rescue IOError
+          nil
+        end
+        previous_traps = install_signal_traps(write_io)
         @puma_server = puma
+        server_thread = puma.run(true)
         open_browser if @open_browser
         server_thread.join
       ensure
         restore_signal_traps(previous_traps) if previous_traps
+        write_io&.close unless write_io&.closed?
+        signal_thread&.join(1)
+        read_io&.close unless read_io&.closed?
+        @puma_server = nil
         run_shutdown_callback
       end
 
@@ -120,18 +133,26 @@ module Rubik
       private
 
       def parse_port(value)
-        port_num = value.is_a?(Integer) ? value : Integer(value, 10)
+        port_num = begin
+          value.is_a?(Integer) ? value : Integer(value, 10)
+        rescue TypeError, ArgumentError
+          raise ArgumentError,
+                "Cannot parse port '#{value}' because it is not an integer. " \
+                "To fix, pass a port number between #{PORT_RANGE.min} and #{PORT_RANGE.max}."
+        end
         return port_num if PORT_RANGE.cover?(port_num)
 
         raise ArgumentError,
               "Cannot bind to port #{port_num} because it is outside #{PORT_RANGE.min}..#{PORT_RANGE.max}. " \
               "To fix, pass a valid TCP port number."
-      rescue TypeError, ArgumentError => e
-        raise if e.message.start_with?("Cannot bind to port")
+      end
 
-        raise ArgumentError,
-              "Cannot parse port '#{value}' because it is not an integer. " \
-              "To fix, pass a port number between #{PORT_RANGE.min} and #{PORT_RANGE.max}."
+      def permitted_hosts
+        return App::PERMITTED_LOOPBACK_HOSTS unless @allow_remote
+
+        extra = [@host]
+        extra << "[#{@host}]" if @host.include?(":") && !@host.start_with?("[")
+        (App::PERMITTED_LOOPBACK_HOSTS + extra).uniq
       end
 
       def validate_options!
@@ -166,9 +187,14 @@ module Rubik
               "To fix, pass allow_remote: true with a non-empty auth_token, or bind to 127.0.0.1."
       end
 
-      def install_signal_traps(puma)
+      def install_signal_traps(write_io)
         ["INT", "TERM"].to_h do |sig|
-          [sig, Signal.trap(sig) { puma.stop }]
+          handler = Signal.trap(sig) do
+            write_io.write_nonblock(".")
+          rescue IOError, Errno::EAGAIN, Errno::EPIPE
+            nil
+          end
+          [sig, handler]
         end
       end
 

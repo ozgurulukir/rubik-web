@@ -4,7 +4,7 @@ module Rubik
   module Web
     # Event normalization and EventBus bridging helpers for Session.
     module SessionEvents
-      SENSITIVE_KEY_PATTERN = /api_key|secret|token|password|authorization/i
+      SENSITIVE_KEY_PATTERN = PayloadSanitizer::SENSITIVE_KEY_PATTERN
 
       # The last four names mirror Rubik::SubagentContract::Notices::*_EVENT
       # (no Rubik::Events leaf constants exist for them yet).
@@ -29,7 +29,7 @@ module Rubik
             next if disposed?
 
             normalized = normalize_bus_event(event_name, payload)
-            @subagent_tracker.record(event_name, normalized[:data]) if SUBAGENT_BUS_EVENTS.include?(event_name)
+            @subagent_tracker.record(event_name, normalized[:data], sanitized: true) if SUBAGENT_BUS_EVENTS.include?(event_name)
             @broadcaster.publish(normalized)
           end
         end
@@ -51,20 +51,7 @@ module Rubik
       end
 
       def sanitize_payload(obj)
-        case obj
-        when Hash
-          obj.each_with_object({}) do |(key, value), acc|
-            next if SENSITIVE_KEY_PATTERN.match?(key.to_s)
-
-            acc[key] = sanitize_payload(value)
-          end
-        when Array
-          obj.map { |item| sanitize_payload(item) }
-        when String, Numeric, TrueClass, FalseClass, NilClass
-          obj
-        else
-          obj.to_s
-        end
+        PayloadSanitizer.sanitize(obj)
       end
 
       def sanitize_error_message(error)

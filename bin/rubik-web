@@ -9,7 +9,7 @@ options = {
   port: 4567,
   root: Dir.pwd,
   allow_remote: false,
-  auth_token: nil,
+  auth_token: ENV["RUBIK_WEB_TOKEN"],
   open: false
 }
 
@@ -20,8 +20,8 @@ begin
     opts.on("--host HOST", "Bind address (default: 127.0.0.1)") { |v| options[:host] = v }
     opts.on("--port PORT", Integer, "Port number (default: 4567)") { |v| options[:port] = v }
     opts.on("--root DIR", "Workspace root directory (default: current directory)") { |v| options[:root] = File.expand_path(v) }
-    opts.on("--allow-remote", "Allow binding to non-loopback interfaces (requires --token)") { options[:allow_remote] = true }
-    opts.on("--token TOKEN", "Authentication token required when --allow-remote is set") { |v| options[:auth_token] = v }
+    opts.on("--allow-remote", "Allow binding to non-loopback interfaces (requires RUBIK_WEB_TOKEN or --token)") { options[:allow_remote] = true }
+    opts.on("--token TOKEN", "Authentication token for --allow-remote (overrides RUBIK_WEB_TOKEN env var)") { |v| options[:auth_token] = v }
     opts.on("--open", "Open the web UI in the default browser") { options[:open] = true }
     opts.on("-v", "--version", "Show version") do
       puts "rubik-web #{Rubik::Web::VERSION}"

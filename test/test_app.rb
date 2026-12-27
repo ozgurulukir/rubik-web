@@ -1,12 +1,29 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "tmpdir"
 require_relative "test_helper"
 
 class TestApp < Minitest::Test
   include Rack::Test::Methods
 
+  def setup
+    @tmpdir = Dir.mktmpdir("rubik-web-app-test")
+    @snapshot_dir = File.join(@tmpdir, ".snapshots")
+    @session_manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @tmpdir,
+      snapshot_dir: @snapshot_dir
+    )
+    @rack_app = Rubik::Web::App.build(session_manager: @session_manager).freeze.app
+  end
+
+  def teardown
+    @session_manager&.dispose_all!
+    FileUtils.rm_rf(@tmpdir) if @tmpdir
+  end
+
   def app
-    Rubik::Web::App.app
+    @rack_app
   end
 
   def test_get_root_with_localhost_returns_200
@@ -42,27 +59,26 @@ class TestApp < Minitest::Test
   end
 
   def test_post_without_csrf_token_returns_403
-    post "/health", {}, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", {}, { "HTTP_HOST" => "localhost:4567" }
 
     assert_equal 403, last_response.status
   end
 
   def test_post_with_invalid_csrf_token_returns_403
-    post "/health", { "_csrf" => "invalid-token" }, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", { "_csrf" => "invalid-token" }, { "HTTP_HOST" => "localhost:4567" }
 
     assert_equal 403, last_response.status
   end
 
   def test_post_with_valid_csrf_token_returns_200
-    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
-    assert_equal 200, last_response.status
+    token = fetch_csrf_token(host: "localhost:4567")
 
-    token = last_response.body[/<meta name="csrf-token" content="([^"]+)"/, 1]
-    refute_nil token
-
-    post "/health", { "_csrf" => token }, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", { "_csrf" => token }, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status
-    assert_includes last_response.body, '"status":"ok"'
+    assert_includes last_response.body, '"cancelled":false'
   end
 
   def test_get_health_returns_json_status
@@ -116,7 +132,7 @@ class TestApp < Minitest::Test
   end
 
   def test_get_session_status_returns_json_snapshot
-    session = Rubik::Web::App.session_manager.default_session
+    session = @session_manager.default_session
     get "/sessions/#{session.id}/status", {}, { "HTTP_HOST" => "localhost:4567" }
 
     assert_equal 200, last_response.status

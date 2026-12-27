@@ -7,6 +7,7 @@ module Rubik
   module Web
     class Session
       include SessionEvents
+      include SessionTurnExecution
       include SessionTurns
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
@@ -59,11 +60,16 @@ module Rubik
         @conversation_history = []
         @created_at = Time.now
 
-        boot_runtime!(event_bus)
-        boot_recorder!(sessions_dir)
-        boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
-        @subagent_notice_router = SubagentNoticeRouter.new(self)
-        @subagent_notice_router.wire!
+        begin
+          boot_runtime!(event_bus)
+          boot_recorder!(sessions_dir)
+          boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
+          @subagent_notice_router = SubagentNoticeRouter.new(self)
+          @subagent_notice_router.wire!
+        rescue StandardError
+          dispose!
+          raise
+        end
       end
 
       def request_approval(kind:, title:, details: {}, options: nil, timeout: ApprovalBroker::DEFAULT_TIMEOUT)
@@ -144,9 +150,9 @@ module Rubik
         end
         return nil if already_disposed
 
-        @approval_broker.cancel_all!
-        @broadcaster.close
-        cancel_turn
+        @approval_broker&.cancel_all!
+        @broadcaster&.close
+        cancel_turn if @approval_broker
         worker ||= @state_mutex.synchronize { @worker_thread }
         if worker && worker != Thread.current
           worker.join(1.0)
@@ -154,8 +160,8 @@ module Rubik
             Rubik::Log.warn(:web, "[Session] turn worker for session #{@id} did not stop within the dispose grace period")
           end
         end
-        @context.dispose
-        @runtime_manager.dispose!
+        @context&.dispose
+        @runtime_manager&.dispose!
         nil
       end
 
@@ -191,13 +197,21 @@ module Rubik
       end
 
       def boot_workspace!(config:, snapshot_dir:, llm_router:)
+        boot_buffers!(config: config, snapshot_dir: snapshot_dir)
+        boot_coeffects!(llm_router: llm_router)
+        boot_tools!
+      end
+
+      def boot_buffers!(config:, snapshot_dir:)
         @config = config || Rubik::Config.new(root_dir: @root_dir)
         @config.event_bus = @event_bus
 
         @buffer_manager = Rubik::Buffer::Manager.new(root_dir: @root_dir, event_bus: @event_bus, config: @config)
         @snapshot_store = Rubik::Buffer::SnapshotStore.new(storage_dir: snapshot_dir || default_snapshot_dir)
         @buffer_manager.snapshot_store = @snapshot_store
+      end
 
+      def boot_coeffects!(llm_router:)
         @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
         @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
         @subagent_supervisor = build_subagent_supervisor
@@ -212,23 +226,14 @@ module Rubik
         )
         @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
 
-        # Human-dialog coeffect for the ask_question tool: questions block
-        # the turn worker on the ApprovalBroker and render as inline
-        # browser cards. Without this provide the tool fails closed with
-        # "no UI dialog is available in this runtime context".
         @ui_dialog = WebDialog.new(broker: @approval_broker, disposed: -> { disposed? })
         @runtime_manager.context.provide(Rubik::Coeffects::UI_DIALOG, @ui_dialog)
 
-        # UI-agnostic yes/no approval coeffect (upstream #1253): consumers
-        # resolving UI_APPROVAL from the session context (e.g. REPL
-        # Confirmations#ask_yes_no) delegate to the ApprovalBroker here.
-        # The prompt blocks the caller on the broker and renders as a
-        # Permission card; approve -> true, deny -> false, timeout or
-        # cancel -> nil so the caller falls back to its fail-closed
-        # default answer.
         @ui_approval = build_ui_approval_callback
         @runtime_manager.context.provide(Rubik::Coeffects::UI_APPROVAL, @ui_approval)
+      end
 
+      def boot_tools!
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
           config: @config, root_dir: @root_dir, context_index: @context_index,

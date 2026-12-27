@@ -40,6 +40,28 @@ class TestServer < Minitest::Test
     assert_equal "http://0.0.0.0:8080", server.url
   end
 
+  def test_remote_server_permits_configured_host_and_rejects_spoofed_hosts
+    server = Rubik::Web::Server.new(
+      host: "192.168.1.50",
+      port: 8080,
+      allow_remote: true,
+      auth_token: "super-secret-token"
+    )
+    session = Rack::Test::Session.new(Rack::MockSession.new(server.rack_app))
+    auth = { "HTTP_AUTHORIZATION" => "Bearer super-secret-token" }
+
+    session.get "/health", {}, auth.merge("HTTP_HOST" => "192.168.1.50:8080")
+    assert_equal 200, session.last_response.status
+
+    session.get "/health", {}, auth.merge("HTTP_HOST" => "localhost:8080")
+    assert_equal 200, session.last_response.status
+
+    session.get "/health", {}, auth.merge("HTTP_HOST" => "evil.example.com:8080")
+    assert_equal 403, session.last_response.status
+  ensure
+    server&.stop
+  end
+
   def test_stop_invokes_shutdown_callback_once
     calls = 0
     server = Rubik::Web::Server.new(on_shutdown: -> { calls += 1 })

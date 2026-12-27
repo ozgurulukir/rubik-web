@@ -90,14 +90,6 @@ class TestSseRoutes < Minitest::Test
     @rack_app
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/<meta name="csrf-token" content="([^"]+)">/)
-    refute_nil match
-    match[1]
-  end
-
   def test_session_rejects_invalid_id
     assert_raises(ArgumentError) do
       @session_manager.create(id: "../bad")
@@ -138,6 +130,20 @@ class TestSseRoutes < Minitest::Test
          }
 
     assert_equal 422, last_response.status
+  end
+
+  def test_post_turns_returns_400_for_malformed_json
+    token = fetch_csrf_token
+
+    post "/sessions/sess_1/turns",
+         "{not valid json",
+         {
+           "HTTP_HOST" => "127.0.0.1",
+           "CONTENT_TYPE" => "application/json",
+           "HTTP_X_CSRF_TOKEN" => token
+         }
+
+    assert_equal 400, last_response.status
   end
 
   def test_post_turns_returns_202_and_409_when_turn_active
@@ -206,9 +212,9 @@ class TestSseRoutes < Minitest::Test
       end
     end
 
-    # Wait briefly for stream to subscribe
-    deadline = Time.now + 2
-    sleep 0.01 until @session.broadcaster.subscriber_count == 1 || Time.now > deadline
+    wait_until(timeout: 2.0, message: "Timed out waiting for SSE subscriber") do
+      @session.broadcaster.subscriber_count == 1
+    end
     assert_equal 1, @session.broadcaster.subscriber_count
 
     worker = @session.start_turn("Say hello")
@@ -221,6 +227,10 @@ class TestSseRoutes < Minitest::Test
     assert_includes joined, "Hello from SSE"
     assert_includes joined, "event: turn_completed"
     assert_equal 0, @session.broadcaster.subscriber_count
+  ensure
+    @session.broadcaster.close
+    join_or_kill(worker)
+    join_or_kill(stream_thread)
   end
 
   def test_get_events_emits_keepalive_and_cleans_up_on_disconnect
@@ -244,5 +254,8 @@ class TestSseRoutes < Minitest::Test
     assert_includes joined, ": connected\n\n"
     assert_includes joined, ": keepalive\n\n"
     assert_equal 0, @session.broadcaster.subscriber_count
+  ensure
+    @session.broadcaster.close
+    join_or_kill(stream_thread)
   end
 end

@@ -49,73 +49,75 @@ module Rubik
 
       def apply(paths: nil, force: false)
         ensure_mutable!
+        should_publish = false
 
-        @session.with_buffer_lock do
+        result = @session.with_buffer_lock do
           ensure_mutable!
           target_paths = normalize_paths(paths, for_write: true)
-          return { applied: [], conflicts: [], dirty_files: sorted_dirty_files } if target_paths && target_paths.empty?
-
-          policy = force ? "overwrite" : nil
-
-          applied = buffer_manager.apply!(target_paths, policy: policy)
-          conflicts = format_conflicts(buffer_manager.last_conflicts)
-          dirty = sorted_dirty_files
-
-          result = {
-            applied: applied,
-            conflicts: conflicts,
-            dirty_files: dirty
-          }
-          publish_buffer_updated("apply", result)
-          result
-        rescue Rubik::Buffer::ApplyFailedError => e
-          conflicts = format_conflicts(e.conflicts)
-          dirty = sorted_dirty_files
-          result = {
-            applied: e.applied,
-            conflicts: conflicts,
-            skipped: e.skipped,
-            failed: e.failed,
-            error: e.message,
-            dirty_files: dirty
-          }
-          publish_buffer_updated("apply", result)
-          result
+          if target_paths && target_paths.empty?
+            { applied: [], conflicts: [], dirty_files: sorted_dirty_files }
+          else
+            should_publish = true
+            apply_locked(target_paths, force: force)
+          end
         rescue Rubik::Buffer::InvalidPathError => e
           raise ArgumentError, e.message
         end
+
+        publish_buffer_updated("apply", result) if should_publish
+        result
       end
 
       def discard(paths: nil)
         ensure_mutable!
+        should_publish = false
 
-        @session.with_buffer_lock do
+        result = @session.with_buffer_lock do
           ensure_mutable!
           target_paths = if paths.nil?
                            buffer_manager.dirty_files.keys.sort
                          else
                            normalize_paths(paths, for_write: false)
                          end
-          return { discarded: [], dirty_files: sorted_dirty_files } if target_paths.empty?
+          if target_paths.empty?
+            { discarded: [], dirty_files: sorted_dirty_files }
+          else
+            should_publish = true
+            discarded = target_paths.filter_map do |rel_path|
+              next unless buffer_manager.dirty_files.key?(rel_path)
 
-          discarded = target_paths.filter_map do |rel_path|
-            next unless buffer_manager.dirty_files.key?(rel_path)
-
-            buffer_manager.discard(rel_path)
+              buffer_manager.discard(rel_path)
+            end
+            { discarded: discarded, dirty_files: sorted_dirty_files }
           end
-
-          result = {
-            discarded: discarded,
-            dirty_files: sorted_dirty_files
-          }
-          publish_buffer_updated("discard", result)
-          result
         rescue Rubik::Buffer::InvalidPathError => e
           raise ArgumentError, e.message
         end
+
+        publish_buffer_updated("discard", result) if should_publish
+        result
       end
 
       private
+
+      def apply_locked(target_paths, force:)
+        policy = force ? "overwrite" : nil
+        applied = buffer_manager.apply!(target_paths, policy: policy)
+        {
+          applied: applied,
+          conflicts: format_conflicts(buffer_manager.last_conflicts),
+          dirty_files: sorted_dirty_files
+        }
+      rescue Rubik::Buffer::ApplyFailedError => e
+        {
+          applied: e.applied,
+          conflicts: format_conflicts(e.conflicts),
+          skipped: e.skipped,
+          failed: e.failed,
+          error: e.message,
+          dirty_files: sorted_dirty_files
+        }
+      end
 
       def buffer_manager
         @session.buffer_manager
