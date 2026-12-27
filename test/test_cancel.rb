@@ -5,6 +5,64 @@ require_relative "support/scripted_provider"
 require "json"
 require "tmpdir"
 
+# Chunk-streaming provider for cooperative cancellation coverage: the
+# first stream_chat call yields many slow chunks (the loop observes the
+# cancellation token between chunks), later calls answer instantly so a
+# follow-up turn can prove the session recovered.
+class SlowStreamProvider < Rubik::LLM::BaseProvider
+  def initialize(started:, chunks: 500, delay: 0.01)
+    super()
+    @started = started
+    @chunks = chunks
+    @delay = delay
+    @calls = 0
+    @mutex = Mutex.new
+  end
+
+  def stream_chat(messages, opts = {}, &block)
+    return enum_for(:stream_chat, messages, opts) unless block
+
+    call_number = @mutex.synchronize { @calls += 1 }
+    if call_number > 1
+      block.call(Rubik::LLM::Chunk.new(text_delta: "Recovered cleanly", done: false))
+      block.call(Rubik::LLM::Chunk.new(done: true))
+      return Rubik::LLM::Response.new(text: "Recovered cleanly", streamed: true)
+    end
+
+    signalled = false
+    @chunks.times do |i|
+      unless signalled
+        signalled = true
+        @started.push(true)
+      end
+      sleep @delay
+      block.call(Rubik::LLM::Chunk.new(text_delta: "word#{i} ", done: false))
+    end
+    Rubik::LLM::Response.new(text: "finished", streamed: true)
+  end
+end
+
+# Recording stand-in for the session subagent supervisor: cancel_turn only
+# touches #cancel_owned on it, and session disposal calls #shutdown_all via
+# the on_dispose hook registered at boot.
+class RecordingSubagentSupervisor
+  attr_reader :cancel_owned_calls
+
+  def initialize
+    @cancel_owned_calls = []
+    @mutex = Mutex.new
+  end
+
+  def cancel_owned(token, timeout:)
+    @mutex.synchronize { @cancel_owned_calls << { token: token, timeout: timeout } }
+    nil
+  end
+
+  def shutdown_all
+    nil
+  end
+end
+
 class TestTurnCancellation < Minitest::Test
   include Rack::Test::Methods
 
@@ -83,16 +141,8 @@ class TestTurnCancellation < Minitest::Test
 
   def test_cancel_active_turn_emits_turn_cancelled_and_allows_next_turn
     started = Queue.new
-    gate = Queue.new
-    blocking_provider = ScriptedProvider.new([
-                                               lambda do |_messages, _opts|
-                                                 started.push(true)
-                                                 gate.pop
-                                                 "should not finish"
-                                               end,
-                                               "Recovered cleanly"
-                                             ])
-    session = @session_manager.create(id: "sess_blocking", provider: blocking_provider)
+    slow_provider = SlowStreamProvider.new(started: started)
+    session = @session_manager.create(id: "sess_blocking", provider: slow_provider)
     token = fetch_csrf_token
 
     queue = session.broadcaster.subscribe
@@ -106,7 +156,7 @@ class TestTurnCancellation < Minitest::Test
          }
     assert_equal 202, last_response.status
 
-    started.pop
+    assert_equal true, started.pop(timeout: 2)
     assert_predicate session, :turn_active?
 
     post "/sessions/sess_blocking/cancel",
@@ -132,8 +182,12 @@ class TestTurnCancellation < Minitest::Test
 
     assert_includes event_names, "turn_started"
     assert_includes event_names, "turn_cancelled"
+    assert_equal 1, event_names.count("turn_cancelled")
     refute_includes event_names, "turn_completed"
     refute_includes event_names, "turn_error"
+
+    cancelled_event = events.find { |ev| ev[:event] == "turn_cancelled" }
+    assert_equal "Turn cancelled by user", cancelled_event[:data][:reason]
 
     # Subsequent turn should execute cleanly
     worker = session.start_turn("second task")
@@ -147,13 +201,35 @@ class TestTurnCancellation < Minitest::Test
     session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
   end
 
+  def test_cancel_turn_stops_owned_subagents_through_supervisor
+    started = Queue.new
+    slow_provider = SlowStreamProvider.new(started: started)
+    session = @session_manager.create(id: "sess_cancel_owned", provider: slow_provider)
+    supervisor = RecordingSubagentSupervisor.new
+    session.instance_variable_set(:@subagent_supervisor, supervisor)
+
+    worker = session.start_turn("long running task")
+    assert_equal true, started.pop(timeout: 2)
+
+    assert_equal true, session.cancel_turn
+
+    worker.join(5)
+    refute_predicate worker, :alive?
+    assert_equal 1, supervisor.cancel_owned_calls.size
+
+    call = supervisor.cancel_owned_calls.first
+    assert_predicate call[:token], :cancelled?
+    assert_operator call[:timeout], :>=, 0.05
+    assert_operator call[:timeout], :<=, 30.0
+  end
+
   def test_index_renders_stop_button
     get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
     assert_equal 200, last_response.status
     assert_includes last_response.body, 'id="btn-stop"'
   end
 
-  def test_run_turn_resets_cancel_requested_on_completion
+  def test_run_turn_resets_cancel_requested_on_cancellation
     entered = Queue.new
     release = Queue.new
     provider = ScriptedProvider.new([
@@ -165,8 +241,14 @@ class TestTurnCancellation < Minitest::Test
                                     ])
     session = @session_manager.create(id: "sess_sync_cancel", provider: provider)
 
-    worker = Thread.new { session.run_turn("sync task") }
-    entered.pop
+    outcome = Queue.new
+    worker = Thread.new do
+      session.run_turn("sync task")
+      outcome.push(:completed)
+    rescue StandardError => e
+      outcome.push(e.class)
+    end
+    assert_equal true, entered.pop(timeout: 2)
     assert_equal true, session.cancel_turn
     assert_predicate session, :cancel_requested?
 
@@ -174,5 +256,6 @@ class TestTurnCancellation < Minitest::Test
     worker.join(3)
     refute_predicate session, :turn_active?
     refute_predicate session, :cancel_requested?
+    assert_equal Rubik::Web::Session::TurnCancelledError, outcome.pop(true)
   end
 end

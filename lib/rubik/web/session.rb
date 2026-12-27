@@ -37,7 +37,7 @@ module Rubik
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
                   :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
                   :subagent_supervisor, :subagent_notice_router, :recorder, :created_at,
-                  :ui_dialog
+                  :ui_dialog, :ui_approval
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
@@ -53,6 +53,7 @@ module Rubik
         @cancel_requested = false
         @worker_thread = nil
         @active_loop = nil
+        @active_cancel_token = nil
         @autonomous_turn = false
         @disposed = false
         @conversation_history = []
@@ -147,7 +148,12 @@ module Rubik
         @broadcaster.close
         cancel_turn
         worker ||= @state_mutex.synchronize { @worker_thread }
-        worker.join(1.0) if worker && worker != Thread.current
+        if worker && worker != Thread.current
+          worker.join(1.0)
+          if worker.alive? && defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+            Rubik::Log.warn(:web, "[Session] turn worker for session #{@id} did not stop within the dispose grace period")
+          end
+        end
         @context.dispose
         @runtime_manager.dispose!
         nil
@@ -213,6 +219,16 @@ module Rubik
         @ui_dialog = WebDialog.new(broker: @approval_broker, disposed: -> { disposed? })
         @runtime_manager.context.provide(Rubik::Coeffects::UI_DIALOG, @ui_dialog)
 
+        # UI-agnostic yes/no approval coeffect (upstream #1253): consumers
+        # resolving UI_APPROVAL from the session context (e.g. REPL
+        # Confirmations#ask_yes_no) delegate to the ApprovalBroker here.
+        # The prompt blocks the caller on the broker and renders as a
+        # Permission card; approve -> true, deny -> false, timeout or
+        # cancel -> nil so the caller falls back to its fail-closed
+        # default answer.
+        @ui_approval = build_ui_approval_callback
+        @runtime_manager.context.provide(Rubik::Coeffects::UI_APPROVAL, @ui_approval)
+
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
           config: @config, root_dir: @root_dir, context_index: @context_index,
@@ -220,6 +236,24 @@ module Rubik
         )
         @shell.tool_registry = @tool_registry
         @subagent_supervisor.tool_registry = @tool_registry
+      end
+
+      def build_ui_approval_callback
+        broker = @approval_broker
+        disposed_probe = -> { disposed? }
+        lambda do |prompt, default: "n"|
+          return nil if disposed_probe.call
+
+          result = broker.request(
+            kind: "approval",
+            title: prompt.to_s,
+            details: { "default" => default.to_s },
+            timeout: WebDialog::DEFAULT_TIMEOUT
+          )
+          result[:decision] == "approve"
+        rescue ApprovalBroker::TimeoutError, ApprovalBroker::CancelledError
+          nil
+        end
       end
 
       def build_subagent_supervisor

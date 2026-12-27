@@ -9,12 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Web sessions now provide the UI-agnostic yes/no approval callback, so confirmations asked through
+  the runtime context can resolve through the same inline Permission cards as other broker requests
+  (approve, deny, or the caller's fail-closed default on timeout/cancel) instead of depending on a TTY.
 - A Subagents panel in the review drawer: a header button with a live count opens the panel on the Subagents tab, where each delegated helper appears as a selectable tab showing its task, live status, result, and a chronological context-flow timeline (state changes, questions, messages, pauses, compaction, completion). The panel opens automatically when a subagent starts during a turn, and `GET /sessions/:id/subagents` now also returns sanitized live instance state alongside the event snapshot.
 - Buffer snapshot responses now carry a strong `ETag`; clients can revalidate with `If-None-Match` and receive `304 Not Modified` with an empty body when staged changes have not changed, avoiding a full diff transfer and re-render.
 - A `Content-Security-Policy` header (`default-src 'self'`, no inline scripts) is sent on every response, and static assets are served with `Cache-Control: public, max-age=0, must-revalidate` so split ES-module sub-imports and `@import`ed stylesheets never serve stale code against fresh HTML.
 
 ### Changed
 
+- Turn cancellation is now cooperative: stopping a turn cancels the turn's cancellation token,
+  which the runtime loop observes between steps, streaming chunks, and tool dispatches, instead
+  of asynchronously raising into the worker thread. A provider blocked without yielding chunks
+  will finish its current call before the stop takes effect.
 - Frontend code split from single-file `public/app.js`/`public/app.css` into native ES modules (`public/js/`, loaded via `<script type="module">`) and `@import`ed stylesheets (`public/css/`) — still zero-build (no bundler or Node at runtime); vendored UMD libraries stay classic scripts.
 - Workspace redesigned into a calmer, mainstream chat shell: warm graphite/alabaster surfaces, softer larger radii, a `15px` base font, and a larger empty-state hero with suggestion cards.
 - Composer send state is guarded (disabled while a reply is running or the prompt is empty), Plan mode explains itself inline, starting a new conversation asks before discarding staged changes, and the Changes drawer opens automatically when the first staged edit arrives.
