@@ -107,6 +107,8 @@ class TestApp < Minitest::Test
     assert_includes csp, "default-src 'self'"
     assert_includes csp, "script-src 'self'"
     assert_includes csp, "style-src 'self'"
+    assert_includes csp, "img-src 'self' data:"
+    refute_includes csp, "https:"
     assert_includes csp, "connect-src 'self'"
     assert_includes csp, "object-src 'none'"
     assert_includes csp, "base-uri 'self'"

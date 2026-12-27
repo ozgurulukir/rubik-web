@@ -53,7 +53,7 @@ module Rubik
              "x-frame-options" => "DENY",
              "referrer-policy" => "no-referrer",
              "content-security-policy" => "default-src 'self'; script-src 'self'; style-src 'self'; " \
-                                          "img-src 'self' data: https:; font-src 'self'; connect-src 'self'; " \
+                                          "img-src 'self' data:; font-src 'self'; connect-src 'self'; " \
                                           "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
       plugin :sessions,
              secret: SecureRandom.hex(64),

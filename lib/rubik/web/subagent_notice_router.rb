@@ -174,7 +174,13 @@ module Rubik
       def warn_failure(action, error)
         return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
 
-        Rubik::Log.warn(:web, "[SubagentNoticeRouter] #{action} failed: #{error.class}: #{error.message}")
+        Rubik::Log.warn(:web, "[SubagentNoticeRouter] #{action} failed: #{error.class}: #{sanitize_error_message(error)}")
+      end
+
+      def sanitize_error_message(error)
+        message = error.message.to_s.lines.first.to_s.strip
+        message = error.class.name.to_s if message.empty?
+        PayloadSanitizer.redact_text(message).to_s[0, 300]
       end
     end
   end
