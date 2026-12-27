@@ -1,8 +1,19 @@
 (() => {
   "use strict";
 
+  const THEME_ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const THEME_ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+
   const appEl = document.getElementById("app");
   if (!appEl) return;
+
+  const menuBtn = document.getElementById("btn-menu");
+  if (menuBtn) {
+    menuBtn.addEventListener("click", () => {
+      const open = appEl.classList.toggle("sidebar-open");
+      menuBtn.setAttribute("aria-expanded", String(open));
+    });
+  }
 
   const sessionId = appEl.dataset.sessionId;
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
@@ -121,6 +132,8 @@
   }
 
   function setTurnBusy(busy) {
+    state.busy = busy;
+    document.querySelectorAll(".history-resume").forEach((btn) => { btn.disabled = busy; });
     els.btnSend.disabled = busy;
     if (els.btnStop) {
       els.btnStop.disabled = !busy;
@@ -640,7 +653,7 @@
     const normalized = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", normalized);
     if (els.btnThemeToggle) {
-      els.btnThemeToggle.textContent = normalized === "light" ? "Dark" : "Light";
+      els.btnThemeToggle.innerHTML = normalized === "light" ? THEME_ICON_MOON : THEME_ICON_SUN;
       els.btnThemeToggle.setAttribute("aria-pressed", String(normalized === "light"));
     }
   }
@@ -790,6 +803,7 @@
       const data = await res.json();
       renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
       appendNotice(`Viewing transcript for session ${targetSessionId}`, "warning");
+      scrollTimeline();
     } catch (_err) {
       appendNotice(`Network error loading transcript for ${targetSessionId}`, "error");
     }
@@ -797,14 +811,21 @@
 
   async function resumeSession(sourceSessionId) {
     const res = await apiPost(`/sessions/${encodeURIComponent(sourceSessionId)}/resume`, {
-      target_session_id: sessionId
+      activate: true
     });
     if (!res.ok) {
       appendNotice(res.data.error || `Failed to resume session ${sourceSessionId}`, "error");
       return;
     }
+    if (res.data.activated) {
+      window.location.reload();
+      return;
+    }
+    state.resumedFrom = sourceSessionId;
     renderTranscriptMessages(Array.isArray(res.data.messages) ? res.data.messages : []);
+    refreshHistory();
     appendNotice(`Resumed session ${sourceSessionId} (${res.data.message_count} messages)`, "warning");
+    scrollTimeline();
   }
 
   async function refreshHistory() {
@@ -833,11 +854,12 @@
             <span class="history-id">${escapeHtml(entry.id)}</span>
             <span class="history-preview">${escapeHtml(label)}</span>
           </button>
-          ${entry.active ? '<span class="badge badge-accent">active</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume">Resume</button>'}
+          ${entry.active ? '<span class="badge badge-accent">active</span>' : entry.id === state.resumedFrom ? '<span class="badge badge-accent" title="Loaded into the active session">resumed</span>' : '<button type="button" class="btn btn-ghost btn-sm history-resume" title="Load this conversation into the active session">Resume</button>'}
         `;
         li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
         const resumeBtn = li.querySelector(".history-resume");
         if (resumeBtn) {
+          resumeBtn.disabled = state.busy === true;
           resumeBtn.addEventListener("click", () => resumeSession(entry.id));
         }
         els.historyList.appendChild(li);
