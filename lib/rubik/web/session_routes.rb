@@ -11,6 +11,10 @@ module Rubik
           req.get do
             { sessions: self.class.history_service.list_sessions }
           end
+
+          req.post do
+            handle_create_session
+          end
         end
 
         req.on String do |session_id|
@@ -24,6 +28,15 @@ module Rubik
 
           route_active_session(req, session)
         end
+      end
+
+      def handle_create_session
+        session = self.class.session_manager.create_and_activate
+        response.status = 201
+        { session_id: session.id, activated: true, status: session.status }
+      rescue Session::TurnInProgressError
+        response.status = 409
+        { error: "Turn already in progress" }
       end
 
       def route_session_history(req, session_id)

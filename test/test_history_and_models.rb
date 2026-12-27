@@ -146,6 +146,35 @@ class TestHistoryAndModels < Minitest::Test
     @session.instance_variable_set(:@turn_active, false)
   end
 
+  def test_create_new_session_activates_fresh_session
+    csrf = fetch_csrf_token
+    post "/sessions", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 201, last_response.status
+    body = JSON.parse(last_response.body)
+    assert body["activated"]
+    refute_equal "active_sess_1", body["session_id"]
+    assert_equal body["session_id"], @session_manager.default_session.id
+    assert_equal 0, @session_manager.default_session.conversation_history.size
+    assert_includes @session_manager.ids, "active_sess_1"
+  end
+
+  def test_create_new_session_rejects_while_turn_active
+    @session.instance_variable_set(:@turn_active, true)
+    csrf = fetch_csrf_token
+    post "/sessions", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 409, last_response.status
+    assert_equal "active_sess_1", @session_manager.default_session.id
+  ensure
+    @session.instance_variable_set(:@turn_active, false)
+  end
+
+  def test_create_new_session_requires_csrf
+    post "/sessions", JSON.generate({}), { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json" }
+    assert_equal 403, last_response.status
+  end
+
   def json_headers(csrf)
     { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json", "HTTP_X_CSRF_TOKEN" => csrf }
   end

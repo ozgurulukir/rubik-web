@@ -11,11 +11,12 @@ module Rubik
       # Explicit template context so only safe, allowlisted values are exposed
       # to ERB templates (never API keys, tokens, or SecretStore objects).
       class TemplateContext
-        attr_reader :session_id, :workspace_root, :active_model, :csrf_token, :version
+        attr_reader :session_id, :workspace_root, :workspace_name, :active_model, :csrf_token, :version
 
         def initialize(session_id:, workspace_root:, active_model:, csrf_token:, version:)
           @session_id = session_id.to_s
           @workspace_root = workspace_root.to_s
+          @workspace_name = File.basename(@workspace_root)
           @active_model = active_model.to_s
           @csrf_token = csrf_token.to_s
           @version = version.to_s

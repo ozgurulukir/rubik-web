@@ -80,6 +80,28 @@ module Rubik
         [target, fresh]
       end
 
+      # Creates a brand-new session and makes it the active default session.
+      # Refuses to switch while a turn is active in the current session.
+      def create_and_activate(root_dir: @default_root_dir, **)
+        current = default_session
+        raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
+
+        session = create(root_dir: root_dir, **)
+        @mutex.synchronize do
+          active = @default_id && @sessions[@default_id]
+          if active&.status&.dig(:turn_active)
+            @sessions.delete(session.id)
+            raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{active.id}."
+          end
+
+          @default_id = session.id
+        end
+        session
+      rescue Session::TurnInProgressError
+        session&.dispose!
+        raise
+      end
+
       def ids
         @mutex.synchronize { @sessions.keys }
       end
