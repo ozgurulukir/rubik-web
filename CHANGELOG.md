@@ -7,17 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
+- `POST /sessions` endpoint to create a session programmatically, with the workspace name exposed in the view context.
+- Session persistence via `Rubik::Session::Recorder`: conversations survive restarts and resume with full history hydration.
 - `DELETE /sessions/:id` endpoint: deletes the persisted transcript file and disposes the in-memory session (CSRF required, `409` while its turn is active). The sidebar exposes it as a two-click delete on each conversation row.
 - Buffer snapshot now includes server-computed `stats` (`files`, `additions`, `deletions`) so the Changes drawer can summarize a diff without re-parsing it.
 - Active sessions expose `created_at`, and the session list falls back to it (plus the last user prompt from live history) so in-memory conversations group and label correctly in the sidebar.
 - Command palette (`Ctrl/Cmd+K` or the "Quick actions" sidebar row) for new conversation, panel/theme/sidebar toggles, and history search.
 - Conversation search filter and Today / Yesterday / Previous 7 days / Older grouping with relative timestamps in the sidebar.
 - Humanized tool activity rows ("Reading `app.rb`", spinner → check), a thinking indicator while a turn runs, per-message Copy actions, and a time-aware greeting on the empty state.
-- `Enter` now sends the prompt (`Shift+Enter` for a new line); `/` focuses the composer; sidebar collapsed state persists across reloads.
+- `Enter` sends the prompt (`Shift+Enter` for a new line); `/` focuses the composer; sidebar collapsed state persists across reloads.
+- `--open` launcher flag and CLI option validation in `bin/rubik-web`.
+- Security headers on responses and a session status endpoint.
+- Virtual buffer diff panel collapsed by default, with a toggle to expand it.
+- Interface design system documented in `.interface-design/system.md`, alongside `POST /sessions` API documentation.
 
 ### Changed
+- Workspace UI redesigned around a unified composer and diff drawer with conversation hydration; chat-first layout with a mobile drawer and clearer resume UX.
+- Refined dark/light theme, floating composer, and empty-state suggestions; layout polish with favicon and reduced-motion support.
 - Workspace chrome de-emphasized: session ID and version removed from the sidebar, "Staged buffer" renamed to plain-language "Changes", and empty Changes/Subagents groups hidden until they have content.
+- Session routes and turn lifecycle extracted into dedicated modules (`session_routes.rb`, `session_turns.rb`) with hardened concurrency.
+- Minimum `rubik` dependency raised to `>= 0.23.0`.
+- Repository hygiene: `LICENSE`, `SECURITY.md`, Dependabot, a RubyGems trusted-publishing release workflow, and a CodeQL workflow for Ruby and JavaScript/TypeScript.
+- README reorganized with a docs index, API reference, and UI screenshot.
+
+### Fixed
+- Double syntax highlight in conversation history after resume.
+- Markdown sanitization, SSE lifecycle, and diff navigation hardened in the frontend.
+- Buffer, approval, history, and model domain services hardened.
+- Subagent supervisor wiring and `ShellFacade#commands`.
+- Puma startup race in the server launcher.
 
 ## [0.1.0] - 2026-12-26
 
