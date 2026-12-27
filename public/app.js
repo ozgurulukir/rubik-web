@@ -105,6 +105,11 @@
       .replace(/'/g, "&#39;");
   }
 
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
   function sanitizeUrl(href) {
     if (!href) return "";
     const trimmed = String(href).trim();
@@ -309,7 +314,7 @@
       const dismiss = document.createElement("button");
       dismiss.type = "button";
       dismiss.className = "btn-icon btn-icon-xs notice-dismiss";
-      dismiss.setAttribute("aria-label", "Dismiss");
+      dismiss.setAttribute("aria-label", "Dismiss notification");
       dismiss.innerHTML = X_ICON;
       dismiss.addEventListener("click", () => div.remove());
       div.appendChild(dismiss);
@@ -494,7 +499,7 @@
       </details>
       <div class="approval-options hidden"></div>
       <div class="approval-answer-row hidden">
-        <input type="text" class="approval-input" placeholder="Type your answer..." />
+        <input type="text" class="approval-input" placeholder="Type your answer..." aria-label="Type your answer" />
         <button type="button" class="btn btn-primary btn-sm approval-submit">Submit</button>
       </div>
       <div class="approval-actions"></div>
@@ -640,7 +645,7 @@
       const text = (header.textContent || "").trim();
       if (text === relPath || text.endsWith(`/${relPath}`) || text.includes(relPath)) {
         const wrapper = header.closest(".d2h-file-wrapper") || header;
-        wrapper.scrollIntoView({ behavior: "smooth", block: "start" });
+        wrapper.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
         return;
       }
     }
@@ -718,6 +723,7 @@
         btn.type = "button";
         btn.className = "file-item-btn";
         btn.title = relPath;
+        btn.setAttribute("aria-label", relPath);
         btn.innerHTML = `<span class="file-name"></span><span class="badge badge-dirty">M</span>`;
         btn.querySelector(".file-name").textContent = relPath;
         btn.addEventListener("click", () => {
@@ -745,6 +751,8 @@
             <button type="button" class="btn btn-ghost btn-xs diff-file-apply">Apply</button>
           </div>
         `;
+        row.querySelector(".diff-file-apply").setAttribute("aria-label", `Apply changes in ${relPath}`);
+        row.querySelector(".diff-file-discard").setAttribute("aria-label", `Discard changes in ${relPath}`);
         row.querySelector(".diff-file-jump").addEventListener("click", () => scrollToDiffFile(relPath));
         row.querySelector(".diff-file-apply").addEventListener("click", () => applyBuffer(false, [relPath]));
         row.querySelector(".diff-file-discard").addEventListener("click", () => discardBuffer([relPath]));
@@ -1297,6 +1305,7 @@
       `;
       li.querySelector(".history-link").addEventListener("click", () => viewTranscript(entry.id));
       const resumeBtn = li.querySelector(".history-resume");
+      if (resumeBtn) resumeBtn.setAttribute("aria-label", `Resume conversation: ${label}`);
       if (resumeBtn) {
         resumeBtn.disabled = state.busy === true;
         resumeBtn.addEventListener("click", (ev) => {
@@ -1305,6 +1314,7 @@
         });
       }
       const deleteBtn = li.querySelector(".history-delete");
+      if (deleteBtn) deleteBtn.setAttribute("aria-label", `Delete conversation: ${label}`);
       if (deleteBtn) {
         deleteBtn.addEventListener("click", (ev) => {
           ev.stopPropagation();
@@ -1400,6 +1410,7 @@
     if (window.innerWidth <= 1024) {
       const open = appEl.classList.toggle("sidebar-open");
       if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(open));
+      if (open && els.btnNewSession) els.btnNewSession.focus();
     } else {
       const collapsed = appEl.classList.toggle("sidebar-collapsed");
       if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(!collapsed));
@@ -1429,7 +1440,7 @@
       { label: "Toggle theme", hint: "Light / dark", run: () => toggleTheme() },
       { label: "Toggle sidebar", hint: "Show / hide", run: () => toggleSidebar() },
       { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },
-      { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) appEl.classList.add("sidebar-open"); if (els.historySearch) els.historySearch.focus(); } },
+      { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) { appEl.classList.add("sidebar-open"); if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "true"); } if (els.historySearch) els.historySearch.focus(); } },
       { label: "Refresh conversations", hint: "Reload list", run: () => refreshHistory() },
       { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() }
     ];
@@ -1624,6 +1635,14 @@
 
     if (appEl.classList.contains("sidebar-open")) {
       closeMobileSidebar();
+      if (els.btnMenu) els.btnMenu.focus();
+      ev.preventDefault();
+      return;
+    }
+
+    if (window.innerWidth <= 1024 && !appEl.classList.contains("diff-collapsed")) {
+      setDiffPaneOpen(false);
+      if (els.btnToggleDiff) els.btnToggleDiff.focus();
       ev.preventDefault();
       return;
     }
@@ -1646,6 +1665,23 @@
   if (els.palette) {
     els.palette.addEventListener("click", (ev) => {
       if (ev.target === els.palette) closePalette();
+    });
+    els.palette.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Tab") return;
+      const focusable = Array.from(els.palette.querySelectorAll("button:not([disabled]), input:not([disabled])"));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!els.palette.contains(document.activeElement)) {
+        ev.preventDefault();
+        first.focus();
+      } else if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
     });
   }
   if (els.paletteInput) {

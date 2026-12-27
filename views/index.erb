@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="<%= h(csrf_token) %>">
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
   <title>Rubik — <%= h(workspace_name) %></title>
@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+  <a href="#timeline" class="skip-link">Skip to conversation</a>
   <div id="app" class="workspace-shell diff-collapsed" data-session-id="<%= h(session_id) %>">
     <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
@@ -121,7 +122,7 @@
       </header>
 
       <div class="timeline-stage">
-        <section id="timeline" class="timeline" role="log" aria-live="polite" aria-relevant="additions text">
+        <section id="timeline" class="timeline" role="log" aria-live="polite" aria-relevant="additions text" tabindex="-1">
           <div class="timeline-empty">
             <div class="empty-hero">
               <h2 class="empty-title" id="empty-greeting">What are we building today?</h2>
