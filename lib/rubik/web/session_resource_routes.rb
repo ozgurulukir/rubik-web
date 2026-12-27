@@ -57,12 +57,27 @@ module Rubik
         snapshot = buffer_service.snapshot
         etag = buffer_etag(snapshot)
         response["ETag"] = etag
-        if req.env["HTTP_IF_NONE_MATCH"] == etag
+        if if_none_match_matches?(req.env["HTTP_IF_NONE_MATCH"], etag)
           response.status = 304
           ""
         else
           snapshot
         end
+      end
+
+      # RFC 9110 weak comparison for GET/HEAD: opaque-tags must match,
+      # regardless of W/ prefixes; accepts lists and "*".
+      def if_none_match_matches?(header, etag)
+        return false if header.nil?
+
+        opaque = opaque_etag(etag)
+        header.to_s.scan(%r{\*|W/"[^"]*"|"[^"]*"}).any? do |candidate|
+          candidate == "*" || opaque_etag(candidate) == opaque
+        end
+      end
+
+      def opaque_etag(tag)
+        tag.to_s.sub(%r{\AW/}, "").delete_prefix('"').delete_suffix('"')
       end
 
       def buffer_etag(snapshot)

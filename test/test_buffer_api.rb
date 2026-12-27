@@ -82,6 +82,23 @@ class TestBufferAPI < Minitest::Test
     assert_equal etag, last_response.headers["ETag"]
   end
 
+  def test_buffer_snapshot_accepts_weak_etag_etag_lists_and_wildcard
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    etag = last_response.headers["ETag"]
+    refute_nil etag
+
+    ["W/#{etag}", %("other", #{etag}), %("other", W/#{etag}), "*"].each do |header|
+      get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => header }
+      assert_equal 304, last_response.status, "Expected 304 for If-None-Match: #{header}"
+      assert_empty last_response.body
+    end
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => %("unrelated", W/"deadbeef") }
+    assert_equal 200, last_response.status
+  end
+
   def test_buffer_snapshot_returns_200_with_new_etag_after_buffer_changes
     @session.buffer_manager.write("hello.txt", "updated\n")
 
