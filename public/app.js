@@ -1052,13 +1052,19 @@
       }
     };
 
-    source.addEventListener("turn_started", () => {
+    source.addEventListener("turn_started", (ev) => {
+      const started = parseData(ev);
       flushStreamingRender();
       state.diffAutoOpenPending = true;
+      state.subagentAutoOpenPending = true;
       setTurnBusy(true);
       state.currentAssistantEl = null;
       state.currentAssistantText = "";
-      showThinking(state.planOnly ? "Planning your request" : "Rubik is thinking");
+      showThinking(
+        started.autonomous
+          ? "Handling background activity"
+          : state.planOnly ? "Planning your request" : "Rubik is thinking"
+      );
     });
 
     source.addEventListener("chunk", (ev) => {

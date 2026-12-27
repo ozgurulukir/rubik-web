@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Subagent notices now reach the maestro in web sessions: questions, completions, messages, and pauses are enqueued into the active turn (or injected into conversation history when idle), and wake-worthy notices arriving while no turn is running start an autonomous turn — honoring the `subagents.reactive_wakeup` kill-switch — instead of stranding a blocked subagent until its question timed out.
 - Previewing a past conversation from the sidebar is now blocked while a reply is in flight (with a plain-language notice and disabled history links), so the live timeline can no longer be overwritten mid-stream.
 
 ## [0.2.0] - 2026-12-27

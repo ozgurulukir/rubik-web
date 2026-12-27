@@ -36,7 +36,7 @@ module Rubik
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
                   :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
-                  :subagent_supervisor, :recorder, :created_at
+                  :subagent_supervisor, :subagent_notice_router, :recorder, :created_at
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
@@ -51,6 +51,8 @@ module Rubik
         @turn_active = false
         @cancel_requested = false
         @worker_thread = nil
+        @active_loop = nil
+        @autonomous_turn = false
         @disposed = false
         @conversation_history = []
         @created_at = Time.now
@@ -58,6 +60,8 @@ module Rubik
         boot_runtime!(event_bus)
         boot_recorder!(sessions_dir)
         boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
+        @subagent_notice_router = SubagentNoticeRouter.new(self)
+        @subagent_notice_router.wire!
       end
 
       def request_approval(kind:, title:, details: {}, options: nil, timeout: ApprovalBroker::DEFAULT_TIMEOUT)

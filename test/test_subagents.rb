@@ -19,6 +19,9 @@ class TestSubagents < Minitest::Test
       snapshot_dir: @snapshot_dir
     )
     @session = @session_manager.create(id: "sess_subagents")
+    # Wake behavior is covered by test_subagent_wake.rb; keep these
+    # forwarding/tracker tests free of autonomous turns.
+    @session.config.set("subagents.reactive_wakeup", false)
     @rack_app = Rubik::Web::App.build(
       session_manager: @session_manager,
       sse_keepalive_interval: 0.1
@@ -243,6 +246,7 @@ class TestSubagents < Minitest::Test
       snapshot_dir: @snapshot_dir,
       event_bus: shared_bus
     )
+    session.config.set("subagents.reactive_wakeup", false)
 
     shared_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, { subagent_id: "before-dispose" })
     deadline = Time.now + 2.0
