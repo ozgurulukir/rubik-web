@@ -84,16 +84,7 @@ export async function resumeSession(sourceSessionId) {
     showToast(res.data.error || `Failed to resume session`, "error");
     return;
   }
-  if (res.data.activated) {
-    window.location.reload();
-    return;
-  }
-  state.resumedFrom = sourceSessionId;
-  state.viewingSessionId = sourceSessionId;
-  state.hasCustomTitle = false;
-  renderTranscriptMessages(Array.isArray(res.data.messages) ? res.data.messages : []);
-  refreshHistory();
-  showToast(`Resumed conversation (${res.data.message_count} messages)`, "success");
+  window.location.reload();
 }
 
 export function resetNewSessionConfirm() {

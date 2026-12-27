@@ -14,6 +14,7 @@ const SSE_RECONNECT_INITIAL_MS = 1000;
 const SSE_RECONNECT_MAX_MS = 30000;
 
 export function disconnectEvents() {
+  state.reconnectSyncSeq += 1;
   if (state.sseReconnectTimer !== null) {
     window.clearTimeout(state.sseReconnectTimer);
     state.sseReconnectTimer = null;
@@ -21,6 +22,25 @@ export function disconnectEvents() {
   if (state.eventSource) {
     state.eventSource.close();
     state.eventSource = null;
+  }
+}
+
+// SSE only sends a ": connected" comment on open, so a dropped connection
+// can hide a turn_completed/turn_cancelled event and leave state.busy stuck.
+async function syncAfterReconnect() {
+  const seq = ++state.reconnectSyncSeq;
+  const turnSeqAtStart = state.turnEventSeq;
+  try {
+    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/status`);
+    if (seq !== state.reconnectSyncSeq) return;
+    if (!res.ok) return;
+    const statusData = await res.json();
+    if (seq !== state.reconnectSyncSeq || state.turnEventSeq !== turnSeqAtStart) return;
+    setTurnBusy(Boolean(statusData.turn_active));
+    refreshBuffer();
+    refreshSubagents();
+  } catch (_err) {
+    // Ignore transient errors; the next reconnect or poll will resync.
   }
 }
 
@@ -37,6 +57,7 @@ export function connectEvents() {
       state.sseDisconnected = false;
       showToast("Reconnected", "success");
     }
+    syncAfterReconnect();
   };
 
   source.onerror = () => {
@@ -69,8 +90,17 @@ export function connectEvents() {
     }
   };
 
+  // The SSE stream always belongs to the active session; while previewing a
+  // historical transcript, none of its events may mutate the preview UI.
+  const isActiveSessionEvent = (data) => {
+    const eventSessionId = data && data.session_id ? String(data.session_id) : sessionId;
+    return !state.viewingSessionId || state.viewingSessionId === eventSessionId;
+  };
+
   source.addEventListener("turn_started", (ev) => {
     const started = parseData(ev);
+    if (!isActiveSessionEvent(started)) return;
+    state.turnEventSeq += 1;
     flushStreamingRender();
     state.diffAutoOpenPending = true;
     state.subagentAutoOpenPending = true;
@@ -86,6 +116,7 @@ export function connectEvents() {
 
   source.addEventListener("chunk", (ev) => {
     const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
     const text = data.text || data.content || data.delta || "";
     if (!text) return;
     ensureAssistantMessage();
@@ -93,7 +124,8 @@ export function connectEvents() {
     scheduleStreamingRender();
   });
 
-  source.addEventListener("chunk_end", () => {
+  source.addEventListener("chunk_end", (ev) => {
+    if (!isActiveSessionEvent(parseData(ev))) return;
     flushStreamingRender();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
@@ -103,20 +135,27 @@ export function connectEvents() {
   });
 
   source.addEventListener("tool_call", (ev) => {
-    upsertToolCard(parseData(ev), false);
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    upsertToolCard(data, false);
   });
 
   source.addEventListener("tool_result", (ev) => {
-    upsertToolCard(parseData(ev), true);
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    upsertToolCard(data, true);
   });
 
   source.addEventListener("llm_retry", (ev) => {
     const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
     const attempt = data.attempt ? ` (attempt ${data.attempt})` : "";
     appendNotice(`LLM retry${attempt}: ${data.reason || data.error || "retrying request"}`, "warning");
   });
 
-  source.addEventListener("turn_completed", () => {
+  source.addEventListener("turn_completed", (ev) => {
+    if (!isActiveSessionEvent(parseData(ev))) return;
+    state.turnEventSeq += 1;
     flushStreamingRender();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
@@ -129,7 +168,9 @@ export function connectEvents() {
     refreshHistory();
   });
 
-  source.addEventListener("turn_cancelled", () => {
+  source.addEventListener("turn_cancelled", (ev) => {
+    if (!isActiveSessionEvent(parseData(ev))) return;
+    state.turnEventSeq += 1;
     flushStreamingRender();
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
@@ -141,6 +182,8 @@ export function connectEvents() {
 
   source.addEventListener("turn_error", (ev) => {
     const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    state.turnEventSeq += 1;
     flushStreamingRender();
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
@@ -149,20 +192,26 @@ export function connectEvents() {
     appendNotice(data.message || data.error || "Turn failed.", "error");
   });
 
-  source.addEventListener("buffer_updated", () => {
+  source.addEventListener("buffer_updated", (ev) => {
+    if (!isActiveSessionEvent(parseData(ev))) return;
     refreshBuffer();
   });
 
   source.addEventListener("approval_requested", (ev) => {
-    renderApprovalCard(parseData(ev));
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    renderApprovalCard(data);
   });
 
   source.addEventListener("approval_resolved", (ev) => {
-    resolveApprovalCard(parseData(ev));
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    resolveApprovalCard(data);
   });
 
   const handleSubagentEvent = (eventName) => (ev) => {
     const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
     const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.sender_id || data.name || null;
     const entry = {
       id: id ? String(id) : null,

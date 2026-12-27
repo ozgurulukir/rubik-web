@@ -87,7 +87,6 @@ export const state = {
   planOnly: false,
   stickToBottom: true,
   hasCustomTitle: false,
-  resumedFrom: null,
   allSessions: [],
   historyQuery: "",
   viewingSessionId: null,
@@ -104,7 +103,13 @@ export const state = {
   historySearchTimer: null,
   transcriptLoadingEl: null,
   transcriptRequestId: 0,
-  bufferEtag: null
+  bufferEtag: null,
+  bufferRequestSeq: 0,
+  bufferAbort: null,
+  subagentsRequestSeq: 0,
+  subagentsAbort: null,
+  reconnectSyncSeq: 0,
+  turnEventSeq: 0
 };
 
 export const emptyHeroTemplate = document.querySelector(".empty-hero");

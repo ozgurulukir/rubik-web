@@ -18,8 +18,7 @@
   background: var(--canvas);
 }
 
-.stream-header-left,
-.diff-header-left {
+.stream-header-left {
   display: flex;
   align-items: center;
   gap: 10px;

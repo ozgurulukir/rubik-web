@@ -134,6 +134,7 @@ export function appendUserMessage(prompt, forceScroll = true) {
   els.timeline.appendChild(card);
   addMessageActions(card, prompt);
   scrollTimeline(forceScroll);
+  return card;
 }
 
 export function ensureAssistantMessage() {

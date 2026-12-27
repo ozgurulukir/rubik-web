@@ -98,15 +98,16 @@ export function bindPane() {
   if (els.tabSubagents) {
     els.tabSubagents.addEventListener("click", () => setPaneTab("subagents"));
   }
-  [els.tabChanges, els.tabSubagents].forEach((tabEl) => {
-    if (!tabEl) return;
+  const paneTabs = [els.tabChanges, els.tabSubagents].filter(Boolean);
+  paneTabs.forEach((tabEl) => {
     tabEl.addEventListener("keydown", (ev) => {
       if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
       ev.preventDefault();
-      const next = state.paneTab === "changes" ? "subagents" : "changes";
-      setPaneTab(next);
-      const nextEl = next === "subagents" ? els.tabSubagents : els.tabChanges;
-      if (nextEl) nextEl.focus();
+      const step = ev.key === "ArrowRight" ? 1 : -1;
+      const nextEl = paneTabs[(paneTabs.indexOf(tabEl) + step + paneTabs.length) % paneTabs.length];
+      if (!nextEl) return;
+      setPaneTab(nextEl === els.tabSubagents ? "subagents" : "changes");
+      nextEl.focus();
     });
   });
   if (els.subagentsTabs) {
