@@ -3,6 +3,7 @@
 import { els, state, emptyHeroTemplate } from "./context.js";
 import { cancelScheduledStreamingRender, hideTranscriptLoading, setConversationTitle, appendUserMessage, addMessageActions, scrollTimeline } from "./timeline.js";
 import { renderMarkdown } from "./markdown.js";
+import { upsertToolCard } from "./tools.js";
 
 export function buildEmptyTranscriptHero(keepTitle = false) {
   const wrap = document.createElement("div");
@@ -46,7 +47,10 @@ export function renderTranscriptMessages(messages) {
   state.approvalCards.clear();
   els.timeline.innerHTML = "";
 
-  const displayable = messages.filter((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim());
+  const displayable = messages.filter((m) => (
+    ((m.role === "user" || m.role === "assistant") && (m.content || "").trim()) ||
+    ((m.role === "tool_call" || m.role === "tool_result") && m.tool)
+  ));
   if (displayable.length === 0) {
     els.timeline.appendChild(buildEmptyTranscriptHero());
     els.conversationTitle.textContent = "New conversation";
@@ -72,6 +76,10 @@ export function renderTranscriptMessages(messages) {
       card.querySelector(".message-body").innerHTML = renderMarkdown(msg.content || "");
       els.timeline.appendChild(card);
       addMessageActions(card, msg.content || "");
+    } else if (msg.role === "tool_call") {
+      upsertToolCard({ tool: msg.tool, call_id: msg.call_id, args: msg.args }, false);
+    } else if (msg.role === "tool_result") {
+      upsertToolCard({ tool: msg.tool, call_id: msg.call_id, status: msg.status, output: msg.output }, true);
     }
   });
   scrollTimeline(true);

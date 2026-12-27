@@ -15,7 +15,11 @@ module Rubik
           # mid-turn still shows the prompt in the transcript.
           record_user_prompt!(prompt) unless autonomous
           token = register_turn_cancel_token
-          loop_runner = build_loop_runner(active_provider, active_model, on_step)
+          wrapped_on_step = lambda do |ev|
+            record_step_event!(ev)
+            on_step&.call(ev)
+          end
+          loop_runner = build_loop_runner(active_provider, active_model, wrapped_on_step)
 
           result = run_loop_with_cleanup(
             loop_runner, prompt,
@@ -124,6 +128,27 @@ module Rubik
       def record_user_prompt!(prompt)
         @recorder.record_user_turn(prompt.to_s)
         @state_mutex.synchronize { @conversation_history << { role: "user", content: prompt.to_s } }
+      end
+
+      def record_step_event!(event)
+        return unless event.is_a?(Hash) && @recorder
+
+        type = (event[:type] || event["type"]).to_s
+        tool = (event[:tool] || event["tool"]).to_s
+        return if tool.empty?
+
+        call_id = event[:call_id] || event["call_id"]
+        case type
+        when "tool_call"
+          @recorder.record_tool_call(tool, event[:args] || event["args"] || {}, call_id: call_id)
+        when "tool_result"
+          @recorder.record_tool_result(
+            tool,
+            event[:output] || event["output"] || "",
+            status: event[:status] || event["status"] || :ok,
+            call_id: call_id
+          )
+        end
       end
 
       def record_assistant_reply!(result)

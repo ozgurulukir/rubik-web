@@ -54,9 +54,22 @@ module Rubik
 
           { role: "assistant", content: content, ts: ts }.compact
         elsif type == "tool_call" && payload.is_a?(Hash)
-          { role: "tool_call", tool: payload["tool"].to_s, ts: ts }.compact
+          {
+            role: "tool_call",
+            tool: payload["tool"].to_s,
+            call_id: payload["call_id"],
+            args: payload["args"],
+            ts: ts
+          }.compact
         elsif type == "tool_result" && payload.is_a?(Hash)
-          { role: "tool_result", tool: payload["tool"].to_s, status: payload["status"].to_s, ts: ts }.compact
+          {
+            role: "tool_result",
+            tool: payload["tool"].to_s,
+            call_id: payload["call_id"],
+            status: payload["status"].to_s,
+            output: payload["output"],
+            ts: ts
+          }.compact
         end
       end
 

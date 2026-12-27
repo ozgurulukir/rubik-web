@@ -55,7 +55,12 @@ module Rubik
         active_session = @session_manager[id]
         file = find_persisted_file(id)
 
-        if active_session && (!file || !active_session.conversation_history.empty?)
+        if file
+          persisted = TranscriptReader.read(file)
+          return { session_id: id, source: active_session ? "active" : "persisted", messages: persisted } unless persisted.empty?
+        end
+
+        if active_session
           messages = active_session.conversation_history.map do |msg|
             { role: msg[:role].to_s, content: redact_text(msg[:content].to_s) }
           end
@@ -64,7 +69,7 @@ module Rubik
 
         raise SessionNotFoundError, "Session '#{id}' not found." unless file
 
-        { session_id: id, source: "persisted", messages: TranscriptReader.read(file) }
+        { session_id: id, source: "persisted", messages: [] }
       end
 
       # Deletes the persisted transcript file (if any) and disposes the

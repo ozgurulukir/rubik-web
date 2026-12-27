@@ -97,6 +97,8 @@ export function connectEvents() {
     return !state.viewingSessionId || state.viewingSessionId === eventSessionId;
   };
 
+  let lastChunkEndText = "";
+
   source.addEventListener("turn_started", (ev) => {
     const started = parseData(ev);
     if (!isActiveSessionEvent(started)) return;
@@ -107,6 +109,7 @@ export function connectEvents() {
     setTurnBusy(true);
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
+    lastChunkEndText = "";
     showThinking(
       started.autonomous
         ? "Handling background activity"
@@ -129,6 +132,7 @@ export function connectEvents() {
     flushStreamingRender();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
+      lastChunkEndText = state.currentAssistantText;
     }
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
@@ -154,14 +158,21 @@ export function connectEvents() {
   });
 
   source.addEventListener("turn_completed", (ev) => {
-    if (!isActiveSessionEvent(parseData(ev))) return;
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
     state.turnEventSeq += 1;
+    const fallbackOutput = typeof data.output === "string" ? data.output.trim() : "";
+    if (!state.currentAssistantEl && fallbackOutput && fallbackOutput !== lastChunkEndText.trim()) {
+      ensureAssistantMessage();
+      state.currentAssistantText = data.output;
+    }
     flushStreamingRender();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
     }
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
+    lastChunkEndText = "";
     finalizeRunningTools("done");
     setTurnBusy(false);
     refreshBuffer();
