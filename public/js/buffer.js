@@ -183,8 +183,14 @@ export function hideConflicts() {
   els.conflictList.innerHTML = "";
 }
 
+// Paths of the last apply attempt, so "Force apply" retries only the
+// files that conflicted instead of overwriting the whole buffer.
+let lastApplyPaths = null;
+
 export async function applyBuffer(force, paths = null) {
   hideConflicts();
+  if (!force) lastApplyPaths = Array.isArray(paths) ? paths : null;
+  else paths = lastApplyPaths;
   const payload = { force: Boolean(force) };
   if (Array.isArray(paths)) payload.paths = paths;
   const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/apply`, payload);
