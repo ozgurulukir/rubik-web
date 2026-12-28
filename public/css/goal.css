@@ -1,0 +1,76 @@
+/* ==========================================================================
+   Async Goal Mode Banner
+   ========================================================================== */
+.goal-banner {
+  max-width: 768px;
+  margin: 0 auto 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--amber-line);
+  background: var(--amber-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  animation: msg-enter 150ms var(--ease-out);
+}
+
+.goal-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.goal-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex-shrink: 0;
+  animation: goal-pulse 1.6s var(--ease-out) infinite;
+}
+
+.goal-banner-text {
+  min-width: 0;
+}
+
+.goal-banner-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.goal-banner-detail {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 440px;
+}
+
+.goal-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.goal-banner-progress {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes goal-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-banner { animation: none; }
+  .goal-banner-dot { animation: none; }
+}

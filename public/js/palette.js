@@ -8,6 +8,7 @@ import { toggleSidebar } from "./sidebar.js";
 import { refreshBuffer } from "./buffer.js";
 import { undoBuffer } from "./buffer_recovery.js";
 import { runQualityAction } from "./quality_actions.js";
+import { setGoalMode, cancelGoalRun } from "./goal.js";
 
 export function paletteActions() {
   return [
@@ -25,7 +26,9 @@ export function paletteActions() {
     { label: "Undo buffer snapshot", hint: "Revert last edit", run: () => undoBuffer() },
     { label: "Run tests", hint: "Allowlisted suite", run: () => runQualityAction("test") },
     { label: "Lint staged files", hint: "Syntax check", run: () => runQualityAction("lint") },
-    { label: "Format staged Ruby files", hint: "In-memory autocorrect", run: () => runQualityAction("format") }
+    { label: "Format staged Ruby files", hint: "In-memory autocorrect", run: () => runQualityAction("format") },
+    { label: "Start goal run", hint: "Autonomous multi-step mode", run: () => { setGoalMode(true); els.promptInput.focus(); } },
+    { label: "Cancel active goal", hint: "Stop autonomous run", run: () => cancelGoalRun() }
   ];
 }
 

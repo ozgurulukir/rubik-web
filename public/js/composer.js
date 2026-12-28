@@ -1,10 +1,11 @@
 // Composer: submit, plan mode, model picker, stop, auto-grow.
 
-import { els, state, sessionId, DEFAULT_COMPOSER_HINT } from "./context.js";
+import { els, state, sessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { appendUserMessage, setTurnBusy, showThinking, appendNotice, updateSendState } from "./timeline.js";
 import { renderHistoryList } from "./sessions.js";
+import { syncComposerMode } from "./goal.js";
 
 let modelEntries = [];
 let activeModelIndex = 0;
@@ -117,12 +118,8 @@ export function bindComposer() {
   if (els.btnPlanMode) {
     els.btnPlanMode.addEventListener("click", () => {
       state.planOnly = !state.planOnly;
-      els.btnPlanMode.setAttribute("aria-pressed", String(state.planOnly));
-      if (els.composerHint) {
-        els.composerHint.textContent = state.planOnly
-          ? "Plan only — Rubik will read and propose, no files changed"
-          : DEFAULT_COMPOSER_HINT;
-      }
+      if (state.planOnly) state.goalMode = false;
+      syncComposerMode();
       showToast(state.planOnly ? "Plan mode enabled (read-only)" : "Agent mode enabled", "info");
     });
   }
@@ -141,12 +138,13 @@ export function bindComposer() {
     els.promptInput.value = "";
     els.promptInput.style.height = "auto";
     setTurnBusy(true);
-    showThinking(state.planOnly ? "Planning your request" : "Rubik is thinking");
+    showThinking(
+      state.goalMode ? "Starting autonomous goal" : state.planOnly ? "Planning your request" : "Rubik is thinking"
+    );
 
-    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, {
-      prompt,
-      plan_only: state.planOnly
-    });
+    const endpoint = state.goalMode ? "goals" : "turns";
+    const payload = state.goalMode ? { goal: prompt } : { prompt, plan_only: state.planOnly };
+    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/${endpoint}`, payload);
     if (!res.ok) {
       userCard.remove();
       if (!hadCustomTitle) {

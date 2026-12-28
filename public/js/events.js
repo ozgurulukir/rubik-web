@@ -12,6 +12,11 @@ import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
 import { openPaneTab } from "./pane.js";
 import { refreshStatusPanels } from "./diagnostics.js";
+import {
+  handleGoalStarted, handleGoalProgress, handleGoalLedgerUpdated,
+  handleGoalCompleted, handleGoalCancelled, handleGoalFailed,
+  handleGoalBusEvent, refreshGoalStatus
+} from "./goal.js";
 
 const SSE_RECONNECT_INITIAL_MS = 1000;
 const SSE_RECONNECT_MAX_MS = 30000;
@@ -44,6 +49,7 @@ async function syncAfterReconnect() {
     refreshSnapshots();
     refreshSubagents();
     refreshStatusPanels();
+    refreshGoalStatus();
   } catch (_err) {
     // Ignore transient errors; the next reconnect or poll will resync.
   }
@@ -116,9 +122,11 @@ export function connectEvents() {
     state.currentAssistantText = "";
     lastChunkEndText = "";
     showThinking(
-      started.autonomous
-        ? "Handling background activity"
-        : state.planOnly ? "Planning your request" : "Rubik is thinking"
+      started.goal_mode
+        ? "Running autonomous goal"
+        : started.autonomous
+          ? "Handling background activity"
+          : state.planOnly ? "Planning your request" : "Rubik is thinking"
     );
   });
 
@@ -281,4 +289,43 @@ export function connectEvents() {
   source.addEventListener("subagent_context_compacted", handleSubagentEvent("subagent_context_compacted"));
   source.addEventListener("subagent_auto_apply_failed", handleSubagentEvent("subagent_auto_apply_failed"));
   source.addEventListener("subagent_question", handleSubagentEvent("subagent_question"));
+
+  const handleGoalBus = (eventName) => (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalBusEvent(data, eventName);
+  };
+
+  source.addEventListener("goal_started", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalStarted(data);
+  });
+  source.addEventListener("goal_progress", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalProgress(data);
+  });
+  source.addEventListener("goal_ledger_updated", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalLedgerUpdated(data);
+  });
+  source.addEventListener("goal_completed", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalCompleted(data);
+  });
+  source.addEventListener("goal_cancelled", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalCancelled(data);
+  });
+  source.addEventListener("goal_failed", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleGoalFailed(data);
+  });
+  source.addEventListener("goal_finished", handleGoalBus("goal_finished"));
+  source.addEventListener("goal_suspended", handleGoalBus("goal_suspended"));
 }
