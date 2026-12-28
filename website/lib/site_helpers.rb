@@ -110,4 +110,4 @@ module SiteHelpers
   end
 end
 
-include SiteHelpers
+use_helper SiteHelpers
