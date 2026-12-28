@@ -27,7 +27,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Agent Runtime** | `rubik` (`>= 0.24.0`) | Embedded directly in-process via public Ruby API |
+| **Agent Runtime** | `rubik` (`>= 0.25.0`) | Embedded directly in-process via public Ruby API |
 | **Web Framework** | **Roda 3** (`~> 3.111`) | Minimal footprint, routing tree, built-in `:streaming`, `:json`, `:render`, `:public`, `:route_csrf` plugins |
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
@@ -113,7 +113,8 @@ flowchart LR
   - `Rubik::Context::Index`
   - `Rubik::Tools::Registry.build_default(...)`
   - `Rubik::LLM::Router`
-  - Minimal `Shell` facade passed explicitly to `Rubik::Orchestrator::Loop` (never touching `Rubik.current_shell`)
+  - Minimal `Shell` facade passed explicitly to `Rubik::Orchestrator::Loop` (never touching `Rubik.current_shell`),
+    carrying the headless `CommandRegistry` / `CommandRunner` for bang commands
   - `Mutex` guarding turn execution and buffer mutations
 - Disposal (`session.dispose!`) unsubscribes `EventBus` listeners, cancels any active turn, and calls
   `runtime_manager.dispose!`.
@@ -172,16 +173,25 @@ carry the entry files' `?v=` cache-busting token, static assets are served with
 
 ---
 
-## 6. Upstream `rubik` API Enhancements (Tracked)
+## 6. Upstream `rubik` API Enhancements
 
-`rubik-web` runs on `rubik >= 0.24.0` without monkey-patching internals. Missing embedder contracts are tracked via the
+`rubik-web` runs on `rubik >= 0.25.0` without monkey-patching internals. Missing embedder contracts are tracked via the
 Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
 
 1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up
-   `ozgurulukir/rubik-web#1`.
+   `ozgurulukir/rubik-web#1` (resolved).
 2. UI-agnostic interactive approval / `ask_user` callback for non-TTY hosts — upstream `ozgurulukir/rubik#1253`,
-   follow-up `ozgurulukir/rubik-web#2`.
+   follow-up `ozgurulukir/rubik-web#2` (resolved).
 3. Documented/frozen `on_step` event vocabulary and optional `Rubik::Host` convenience factory for future embedder
    ergonomics.
-4. UI-agnostic embedder Shell contract for post-apply context sync (`sync_context_and_ast`) — upstream
-   `ozgurulukir/rubik#1276`, follow-up `ozgurulukir/rubik-web#11`.
+4. UI-agnostic embedder Shell contract for post-apply context sync (`sync_context_and_ast`, `Rubik::ShellSync`) —
+   upstream `ozgurulukir/rubik#1276`, follow-up `ozgurulukir/rubik-web#11` (resolved in `rubik 0.25.0`).
+5. `UI_APPROVAL` routing for built-in tool security approvals (`ApprovalBroker.ui_approval_callback`,
+   `ApprovalFlow`) — upstream `ozgurulukir/rubik#1255`, follow-up `ozgurulukir/rubik-web#4`
+   (resolved in `rubik 0.25.0`).
+6. UI-agnostic bang-command registry / runner (`Rubik::REPL::CommandRegistry`, `CommandRunner`) — upstream
+   `ozgurulukir/rubik#1257` (shipped in `rubik 0.25.0`), follow-up `ozgurulukir/rubik-web#10`
+   (resolved in `rubik 0.25.0`). `HeadlessCommands` registers headless-safe commands against rubik-web's own services,
+   marks TTY-only names `interactive: true` so `CommandRunner` returns `:unsupported`, and `SessionBangCommands`
+   intercepts `!` input (including multi-line bang blocks) before `Loop#run`, publishing the captured output through
+   the normal `turn_completed` SSE path; `BufferService#apply_under_lock` reuses the `buffer_updated` broadcast.

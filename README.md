@@ -11,7 +11,7 @@
 `rubik-web` is a standalone, zero-build, pure-Ruby Web UI gem for the [Rubik](https://github.com/ozgurulukir/rubik) AI
 coding agent runtime.
 
-Built on **Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**, it embeds `rubik` (`>= 0.24.0`) directly in-process
+Built on **Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**, it embeds `rubik` (`>= 0.25.0`) directly in-process
 via its public Ruby API — with no Node.js, no npm, no asset bundler, and no runtime CDN dependencies.
 
 ![rubik-web chat workspace UI](docs/assets/rubik-web-ui.png)
@@ -80,6 +80,10 @@ Open `http://127.0.0.1:4567` in your browser.
   `If-None-Match` → `304`), so unchanged diffs are not re-transferred.
 - **Turn Control & Inline Approvals:** Cancel in-flight turns (`Stop` button or `Esc`), and resolve pending interactive
   approvals or `ask_user` prompts inline without blocking on TTY stdin.
+- **Headless Bang Commands:** Send `!`-prefixed commands in the chat input (`!help`, `!status`, `!model`, `!diff`,
+  `!buffers`, `!apply`, `!clear`, `!history`, `!subagents`, `!context`) via `rubik`'s UI-agnostic `CommandRunner`.
+  Output renders as a normal assistant turn over SSE; multi-line bang blocks dispatch line by line, TTY-only commands
+  report a clear unsupported message, and `!apply` publishes `buffer_updated` through `BufferService`.
 - **Session History & Model Switching:** Browse persisted sessions, inspect transcripts, resume previous sessions, and
   switch configured models or roles from the sidebar.
 - **Live Subagent Panel:** The review drawer gains a Subagents tab (header button with a live running count) where each

@@ -292,11 +292,16 @@ class TestSession < Minitest::Test
       snapshot_dir: @snapshot_dir
     )
 
-    session.buffer_manager.write("hello.txt", "world\n")
+    session.buffer_manager.write("hello.rb", "def greet\n  :hi\nend\n")
     applied = Rubik::Orchestrator::AutoApply.apply_and_sync(session.buffer_manager, session.shell)
 
-    assert_equal ["hello.txt"], applied
-    assert_equal "world\n", File.read(File.join(@workspace_dir, "hello.txt"))
+    assert_equal ["hello.rb"], applied
+    assert_equal "def greet\n  :hi\nend\n", File.read(File.join(@workspace_dir, "hello.rb"))
+    assert session.context_index.files.key?("hello.rb")
+    assert session.ast_graph.indexed?(File.join(@workspace_dir, "hello.rb"))
+    assert_includes session.ast_graph.symbols.keys, "greet"
+    assert File.exist?(session.cache_store.cache_path)
+    assert_includes session.cache_store.load.keys, File.join(@workspace_dir, "hello.rb")
   ensure
     session&.dispose!
   end
@@ -328,5 +333,99 @@ class TestSession < Minitest::Test
       [:save, "existing.rb", "puts 1\n"],
       [:close, "deleted.rb"]
     ], events
+  end
+
+  def test_shell_facade_sync_context_and_ast_skips_disabled_lsp_manager
+    FileUtils.mkdir_p(File.join(@workspace_dir, ".rubik"))
+    File.write(File.join(@workspace_dir, "existing.rb"), "def greet; end\n")
+    called = []
+    lsp = Object.new
+    lsp.define_singleton_method(:enabled?) { false }
+    lsp.define_singleton_method(:sync_buffer_file) { |*args| called << args }
+    lsp.define_singleton_method(:did_save_file) { |*args| called << args }
+    lsp.define_singleton_method(:did_close_file) { |*args| called << args }
+
+    buffer_manager = Rubik::Buffer::Manager.new(root_dir: @workspace_dir)
+    context_index = Rubik::Context::Index.new(root_dir: @workspace_dir)
+    ast_graph = Rubik::AST::Graph.new
+    cache_store = Rubik::AST::CacheStore.new(root_dir: @workspace_dir, home_dir: @workspace_dir)
+    shell = Rubik::Web::Session::ShellFacade.new(
+      buffer_manager: buffer_manager,
+      context_index: context_index,
+      ast_graph: ast_graph,
+      cache_store: cache_store,
+      lsp_manager: lsp
+    )
+
+    shell.sync_context_and_ast(["existing.rb"])
+    assert_empty called
+    assert ast_graph.indexed?(File.join(@workspace_dir, "existing.rb"))
+    assert context_index.files.key?("existing.rb")
+    assert_includes cache_store.load.keys, File.join(@workspace_dir, "existing.rb")
+  end
+
+  def test_shell_facade_sync_context_and_ast_indexes_existing_and_removes_deleted_files
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: ScriptedProvider.new(["ok"]),
+      snapshot_dir: @snapshot_dir
+    )
+    full_path = File.join(@workspace_dir, "sample.rb")
+    File.write(full_path, "class Sample; end\n")
+
+    assert_nil session.shell.sync_context_and_ast(nil)
+    assert_nil session.shell.sync_context_and_ast([])
+    refute session.ast_graph.indexed?(full_path)
+
+    session.shell.sync_context_and_ast(["sample.rb"])
+    assert session.ast_graph.indexed?(full_path)
+    assert_includes session.ast_graph.symbols.keys, "Sample"
+    assert_includes session.cache_store.load.keys, full_path
+
+    File.delete(full_path)
+    session.shell.sync_context_and_ast(["sample.rb"])
+    refute session.ast_graph.indexed?(full_path)
+    refute session.context_index.files.key?("sample.rb")
+    assert_empty session.cache_store.load
+  ensure
+    session&.dispose!
+  end
+
+  def test_explicit_buffer_apply_syncs_context_and_ast
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: ScriptedProvider.new(["ok"]),
+      snapshot_dir: @snapshot_dir
+    )
+    session.buffer_manager.write("applied.rb", "def applied_method; end\n")
+
+    result = Rubik::Web::BufferService.new(session).apply
+
+    assert_equal ["applied.rb"], result[:applied]
+    assert_equal "def applied_method; end\n", File.read(File.join(@workspace_dir, "applied.rb"))
+    assert session.context_index.files.key?("applied.rb")
+    assert session.ast_graph.indexed?(File.join(@workspace_dir, "applied.rb"))
+    assert_includes session.ast_graph.symbols.keys, "applied_method"
+    assert_includes session.cache_store.load.keys, File.join(@workspace_dir, "applied.rb")
+  ensure
+    session&.dispose!
+  end
+
+  def test_session_boots_when_ast_cache_is_corrupt
+    cache_dir = File.join(@workspace_dir, ".rubik", "cache")
+    FileUtils.mkdir_p(cache_dir)
+    File.write(File.join(cache_dir, "ast_index.json"), "{corrupt json")
+
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: ScriptedProvider.new(["ok"]),
+      snapshot_dir: @snapshot_dir
+    )
+
+    refute session.disposed?
+    assert_equal 0, session.ast_graph.symbol_count
+    assert_empty session.cache_store.load
+  ensure
+    session&.dispose!
   end
 end

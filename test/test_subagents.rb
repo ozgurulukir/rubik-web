@@ -274,7 +274,9 @@ class TestSubagents < Minitest::Test
     assert_same @session.subagent_supervisor,
                 @session.runtime_manager.context.resolve(Rubik::Coeffects::SUBAGENT_SUPERVISOR)
     assert_same @session.tool_registry, @session.subagent_supervisor.tool_registry
-    assert_equal({}, @session.shell.commands)
+    assert_instance_of Rubik::REPL::CommandRegistry, @session.shell.command_registry
+    assert_same @session.headless_commands.runner, @session.shell.command_runner
+    assert_equal @session.headless_commands.registry.names.sort, @session.shell.commands.keys.sort
   end
 
   def test_inspect_runtime_tool_succeeds_with_shell_facade

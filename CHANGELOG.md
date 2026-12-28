@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Headless bang commands (`!help`, `!status`, `!model`, `!diff`, `!buffers`, `!apply`, `!clear`, `!history`,
+  `!subagents`, `!context`) dispatched through rubik's UI-agnostic `CommandRunner` before the agent loop runs, with
+  multi-line bang blocks, clear unsupported messages for TTY-only commands, and `!apply` publishing `buffer_updated`
+  through `BufferService`.
+- Built-in tool security approvals now resolve through the runtime's `UI_APPROVAL` coeffect when a config-backed Guard
+  asks for unclassified command execution, rendering inline Permission cards over SSE instead of depending on a TTY.
+
+### Changed
+
+- Minimum `rubik` dependency raised to `>= 0.25.0` for the headless command registry/runner, `UI_APPROVAL` security
+  approval routing, and the `Rubik::ShellSync` post-apply context/AST sync contract.
+- Explicit buffer apply and auto-apply sync the context index, AST graph, and AST cache through `ShellFacade`; a
+  corrupt AST cache is treated as a miss so session boot still succeeds.
+
+### Fixed
+
+- Approval prompts and SSE payloads (including `turn_started` prompts) redact secret-shaped tokens before they reach
+  the browser or logs.
+- `!clear` leaves conversation history genuinely empty for the next LLM turn while keeping its confirmation in the
+  transcript; multi-line bang turns observe cooperative cancellation between commands, and partial `!apply` failures
+  report applied, skipped, and failed files explicitly.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

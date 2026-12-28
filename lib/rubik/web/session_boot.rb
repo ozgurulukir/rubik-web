@@ -15,7 +15,9 @@ module Rubik
         @context.on_dispose { @broadcaster.close }
 
         @approval_broker = ApprovalBroker.new(
-          on_event: ->(event, data) { @broadcaster.publish(event: event, data: data.merge(session_id: @id)) }
+          on_event: lambda do |event, data|
+            @broadcaster.publish(event: event, data: PayloadSanitizer.sanitize(data.merge(session_id: @id)))
+          end
         )
         @context.on_dispose { @approval_broker.dispose! }
 
@@ -46,23 +48,39 @@ module Rubik
         @config = config || Rubik::Config.new(root_dir: @root_dir)
         @config.event_bus = @event_bus
 
-        @buffer_manager = Rubik::Buffer::Manager.new(root_dir: @root_dir, event_bus: @event_bus, config: @config)
+        # One config-backed policy guard shared by the buffer manager, tools,
+        # and sandbox so security.approval_mode reaches the shell approval path.
+        @guard = Rubik::Security::Guard.for_config(@config, root_dir: @root_dir)
+        @buffer_manager = Rubik::Buffer::Manager.new(root_dir: @root_dir, event_bus: @event_bus, config: @config, guard: @guard)
         @snapshot_store = Rubik::Buffer::SnapshotStore.new(storage_dir: snapshot_dir || default_snapshot_dir)
         @buffer_manager.snapshot_store = @snapshot_store
       end
 
       def boot_coeffects!(llm_router:)
         @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
+        @cache_store = Rubik::AST::CacheStore.new(root_dir: @root_dir)
+        @ast_graph = Rubik::AST::Graph.new
+        begin
+          @ast_graph.load_from_cache(@cache_store)
+        rescue StandardError => e
+          # A malformed cache is a miss, never a reason to fail session boot.
+          Rubik::Log.warn(:web, "[SessionBoot] ignoring corrupt AST cache for session #{@id}: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+        end
+
         @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
         @subagent_supervisor = build_subagent_supervisor
         @runtime_manager.context.provide(Rubik::Coeffects::SUBAGENT_SUPERVISOR, @subagent_supervisor)
         @context.on_dispose { @subagent_supervisor&.shutdown_all }
 
+        @headless_commands = HeadlessCommands.new(self)
         @shell = Session::ShellFacade.new(
           session_id: @id, recorder: @recorder, buffer_manager: @buffer_manager,
           config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
-          context_index: @context_index, lsp_manager: nil, tool_registry: nil,
-          subagent_supervisor: @subagent_supervisor, commands: {}
+          context_index: @context_index, ast_graph: @ast_graph, cache_store: @cache_store,
+          lsp_manager: nil, tool_registry: nil, subagent_supervisor: @subagent_supervisor,
+          commands: @headless_commands.registry.to_h,
+          command_registry: @headless_commands.registry,
+          command_runner: @headless_commands.runner
         )
         @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
 
@@ -71,6 +89,12 @@ module Rubik
 
         @ui_approval = build_ui_approval_callback
         @runtime_manager.context.provide(Rubik::Coeffects::UI_APPROVAL, @ui_approval)
+
+        # The guard holds a live shell back-reference for UI_APPROVAL resolution;
+        # clear it on disposal so no session-scoped facade leaks past teardown.
+        @guard.shell = @shell
+        @runtime_manager.context.provide(Rubik::Coeffects::GUARD, @guard)
+        @context.on_dispose { @guard.shell = nil if @guard.shell.equal?(@shell) }
       end
 
       def boot_tools!
@@ -91,7 +115,7 @@ module Rubik
 
           result = broker.request(
             kind: "approval",
-            title: prompt.to_s,
+            title: PayloadSanitizer.redact_text(prompt.to_s),
             details: { "default" => default.to_s },
             timeout: WebDialog::DEFAULT_TIMEOUT
           )
