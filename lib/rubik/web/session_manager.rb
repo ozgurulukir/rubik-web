@@ -7,10 +7,14 @@ module Rubik
     class SessionManager
       attr_reader :default_root_dir, :sessions_dir
 
-      def initialize(default_root_dir: Dir.pwd, sessions_dir: nil, **default_session_opts)
+      def initialize(default_root_dir: Dir.pwd, sessions_dir: nil, allow_unsafe_tools: false, **default_session_opts)
         @default_root_dir = File.expand_path(default_root_dir)
         @sessions_dir = sessions_dir
-        @default_session_opts = default_session_opts.merge(sessions_dir: sessions_dir)
+        @allow_unsafe_tools = allow_unsafe_tools == true
+        @default_session_opts = default_session_opts.merge(
+          sessions_dir: sessions_dir,
+          allow_unsafe_tools: @allow_unsafe_tools
+        )
         @mutex = Mutex.new
         @sessions = {}
         @default_id = nil
