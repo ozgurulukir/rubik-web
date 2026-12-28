@@ -105,6 +105,11 @@
           </div>
         </div>
         <div class="header-controls">
+          <button type="button" id="btn-toggle-status" class="btn-changes-toggle" aria-controls="tasks-panel" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+            <span>Status</span>
+            <span id="status-toggle-count" class="changes-badge hidden">0</span>
+          </button>
           <button type="button" id="btn-toggle-subagents" class="btn-changes-toggle" aria-controls="subagents-panel" aria-expanded="false">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span>Subagents</span>
@@ -206,6 +211,13 @@
             <span>Subagents</span>
             <span id="subagents-tab-count" class="count-chip hidden">0</span>
           </button>
+          <button type="button" id="tab-tasks" class="pane-tab" role="tab" aria-selected="false" aria-controls="tasks-panel" tabindex="-1">
+            <span>Tasks</span>
+            <span id="tasks-tab-count" class="count-chip hidden">0</span>
+          </button>
+          <button type="button" id="tab-diagnostics" class="pane-tab" role="tab" aria-selected="false" aria-controls="diagnostics-panel" tabindex="-1">
+            <span>Diagnostics</span>
+          </button>
         </div>
         <div class="header-controls">
           <div id="diff-view-controls" class="segmented-control" role="group" aria-label="Diff view mode">
@@ -264,6 +276,26 @@
             <div class="diff-empty-title">No subagents yet</div>
             <div class="diff-empty-sub">When Rubik delegates a task, you'll follow its progress here — live, from the moment it starts.</div>
           </div>
+        </div>
+      </div>
+
+      <div id="tasks-panel" role="tabpanel" aria-labelledby="tab-tasks" class="hidden">
+        <div class="status-toolbar">
+          <span id="tasks-summary" class="status-live-summary">No background tasks</span>
+          <button type="button" id="btn-refresh-tasks" class="btn btn-ghost btn-sm" aria-label="Refresh tasks">Refresh</button>
+        </div>
+        <div id="tasks-list" class="status-list">
+          <div class="status-empty">No background tasks in this session.</div>
+        </div>
+      </div>
+
+      <div id="diagnostics-panel" role="tabpanel" aria-labelledby="tab-diagnostics" class="hidden">
+        <div class="status-toolbar">
+          <span id="dmesg-summary" class="status-live-summary">No diagnostics yet</span>
+          <button type="button" id="btn-refresh-dmesg" class="btn btn-ghost btn-sm" aria-label="Refresh diagnostics">Refresh</button>
+        </div>
+        <div id="dmesg-list" class="status-log-list">
+          <div class="status-empty">No kernel diagnostics recorded yet.</div>
         </div>
       </div>
     </aside>

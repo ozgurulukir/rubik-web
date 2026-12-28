@@ -57,11 +57,16 @@ class TestFrontend < Minitest::Test
     assert_includes body, 'id="toast-container"'
     assert_includes body, 'id="command-palette"'
     assert_includes body, 'id="history-search"'
+    assert_includes body, 'id="btn-toggle-status"'
     assert_includes body, 'id="btn-toggle-subagents"'
     assert_includes body, 'id="tab-changes"'
     assert_includes body, 'id="tab-subagents"'
+    assert_includes body, 'id="tab-tasks"'
+    assert_includes body, 'id="tab-diagnostics"'
     assert_includes body, 'id="changes-panel"'
     assert_includes body, 'id="subagents-panel"'
+    assert_includes body, 'id="tasks-panel"'
+    assert_includes body, 'id="diagnostics-panel"'
     assert_includes body, 'id="subagent-tabs"'
     assert_includes body, 'id="subagent-detail"'
     assert_includes body, 'role="tablist"'
@@ -104,7 +109,9 @@ class TestFrontend < Minitest::Test
     refute_empty js_files, "Expected split ES modules under public/js/"
     refute_empty css_files, "Expected split stylesheets under public/css/"
     assert_includes js_files.map { |path| File.basename(path) }, "main.js"
+    assert_includes js_files.map { |path| File.basename(path) }, "diagnostics.js"
     assert_includes css_files.map { |path| File.basename(path) }, "tokens.css"
+    assert_includes css_files.map { |path| File.basename(path) }, "status.css"
 
     (js_files + css_files).each do |path|
       asset_path = path.sub(public_root, "")

@@ -12,6 +12,7 @@ import { bindPane, setDiffPaneOpen } from "./pane.js";
 import { bindPalette, isPaletteOpen, openPalette, closePalette } from "./palette.js";
 import { hydrateActiveSession, refreshHistory, bindSessions } from "./sessions.js";
 import { refreshSubagents } from "./subagents.js";
+import { refreshStatusPanels } from "./diagnostics.js";
 import { connectEvents, disconnectEvents } from "./events.js";
 
 function bindGlobalKeys() {
@@ -54,7 +55,9 @@ function bindGlobalKeys() {
 
     if (window.innerWidth <= 1024 && !appEl.classList.contains("diff-collapsed")) {
       setDiffPaneOpen(false);
-      const toggleEl = state.paneTab === "subagents" ? els.btnToggleSubagents : els.btnToggleDiff;
+      let toggleEl = els.btnToggleDiff;
+      if (state.paneTab === "subagents") toggleEl = els.btnToggleSubagents;
+      else if (state.paneTab === "tasks" || state.paneTab === "diagnostics") toggleEl = els.btnToggleStatus;
       if (toggleEl) toggleEl.focus();
       ev.preventDefault();
       return;
@@ -96,6 +99,7 @@ if (appEl) {
   refreshModels();
   refreshHistory();
   refreshSubagents();
+  refreshStatusPanels();
   updateSendState();
   if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();
 }
