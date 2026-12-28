@@ -79,7 +79,16 @@ export const els = {
   btnOpenPalette: document.getElementById("btn-open-palette"),
   palette: document.getElementById("command-palette"),
   paletteInput: document.getElementById("palette-input"),
-  paletteList: document.getElementById("palette-list")
+  paletteList: document.getElementById("palette-list"),
+  btnBufferUndo: document.getElementById("btn-buffer-undo"),
+  btnBufferRollback: document.getElementById("btn-buffer-rollback"),
+  bufferSnapshotSelect: document.getElementById("buffer-snapshot-select"),
+  bufferAutoApply: document.getElementById("buffer-auto-apply"),
+  btnQualityTest: document.getElementById("btn-quality-test"),
+  btnQualityLint: document.getElementById("btn-quality-lint"),
+  btnQualityFormat: document.getElementById("btn-quality-format"),
+  qualityStatus: document.getElementById("quality-status"),
+  qualityOutput: document.getElementById("quality-output")
 };
 
 export const state = {
@@ -131,7 +140,10 @@ export const state = {
   dmesgAbort: null,
   statusPollTimer: null,
   reconnectSyncSeq: 0,
-  turnEventSeq: 0
+  turnEventSeq: 0,
+  snapshots: [],
+  qualityOutput: "",
+  qualityRunning: false
 };
 
 export const emptyHeroTemplate = document.querySelector(".empty-hero");

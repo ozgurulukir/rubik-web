@@ -140,6 +140,17 @@ module Rubik
         req.on "buffer" do
           route_session_buffer(req, session)
         end
+
+        req.on "quality_actions" do
+          req.post do
+            with_session_errors(argument_error_status: 422) do
+              QualityActionService.new(session).run(
+                req.params["action"],
+                paths: req.params["paths"]
+              )
+            end
+          end
+        end
       end
 
       def handle_model_switch(req, session)
@@ -196,8 +207,6 @@ module Rubik
 
       def with_session_errors(argument_error_status: 400)
         yield
-      rescue HistoryService::InvalidSessionIdError => e
-        error_response(400, e.message)
       rescue ArgumentError => e
         error_response(argument_error_status, e.message)
       rescue HistoryService::SessionNotFoundError => e
@@ -210,11 +219,13 @@ module Rubik
         error_response(409, "Turn already in progress")
       rescue Session::DisposedError
         error_response(410, "Session disposed")
+      rescue HistoryService::InvalidSessionIdError, Rubik::Error => e
+        error_response(400, e.message)
       end
 
       def error_response(status, message)
         response.status = status
-        { error: message }
+        { error: PayloadSanitizer.redact_text(message.to_s)[0, 300].to_s }
       end
     end
   end

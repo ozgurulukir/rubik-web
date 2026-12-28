@@ -239,6 +239,36 @@
         </div>
       </div>
 
+      <div class="buffer-controls" aria-label="Buffer recovery and quality actions">
+        <div class="buffer-control-row">
+          <div class="buffer-control-group" role="group" aria-label="Snapshot recovery">
+            <button type="button" id="btn-buffer-undo" class="btn btn-ghost btn-xs" aria-label="Undo last snapshot" disabled>Undo</button>
+            <select id="buffer-snapshot-select" class="buffer-select" aria-label="Rollback snapshot" disabled>
+              <option value="">No snapshots</option>
+            </select>
+            <button type="button" id="btn-buffer-rollback" class="btn btn-ghost btn-xs" aria-label="Rollback to selected snapshot" disabled>Rollback</button>
+          </div>
+          <div class="buffer-control-group" role="group" aria-label="Auto-apply policy">
+            <label for="buffer-auto-apply" class="buffer-control-label">Auto-apply</label>
+            <select id="buffer-auto-apply" class="buffer-select" aria-label="Buffer auto-apply policy">
+              <option value="manual" selected>Manual</option>
+              <option value="on_test">On test</option>
+              <option value="on_finish">On finish</option>
+              <option value="always">Always</option>
+            </select>
+          </div>
+        </div>
+        <div class="buffer-control-row">
+          <div class="buffer-control-group" role="group" aria-label="Quality actions">
+            <button type="button" id="btn-quality-test" class="btn btn-ghost btn-xs" aria-label="Run test suite">Test</button>
+            <button type="button" id="btn-quality-lint" class="btn btn-ghost btn-xs" aria-label="Check syntax of staged files">Lint</button>
+            <button type="button" id="btn-quality-format" class="btn btn-ghost btn-xs" aria-label="Format staged Ruby files">Format</button>
+          </div>
+          <span id="quality-status" class="buffer-control-hint" aria-live="polite"></span>
+        </div>
+        <pre id="quality-output" class="quality-output hidden" aria-label="Quality action output"></pre>
+      </div>
+
       <div id="diff-files-strip" class="diff-files-strip hidden" aria-label="Staged files"></div>
 
       <div id="conflict-banner" class="conflict-banner hidden" role="alert">
