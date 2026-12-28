@@ -10,7 +10,8 @@ options = {
   root: Dir.pwd,
   allow_remote: false,
   auth_token: ENV.fetch("RUBIK_WEB_TOKEN", nil),
-  open: false
+  open: false,
+  allow_unsafe_tools: false
 }
 
 begin
@@ -23,6 +24,7 @@ begin
     opts.on("--allow-remote", "Allow binding to non-loopback interfaces (requires RUBIK_WEB_TOKEN or --token)") { options[:allow_remote] = true }
     opts.on("--token TOKEN", "Authentication token for --allow-remote (overrides RUBIK_WEB_TOKEN env var)") { |v| options[:auth_token] = v }
     opts.on("--open", "Open the web UI in the default browser") { options[:open] = true }
+    opts.on("--allow-unsafe-tools", "Opt in to runtime synthesis / REPL tools (see docs/TOOL_POLICY.md)") { options[:allow_unsafe_tools] = true }
     opts.on("-v", "--version", "Show version") do
       puts "rubik-web #{Rubik::Web::VERSION}"
       exit 0
@@ -35,7 +37,8 @@ begin
     root: options[:root],
     allow_remote: options[:allow_remote],
     auth_token: options[:auth_token],
-    open_browser: options[:open]
+    open_browser: options[:open],
+    allow_unsafe_tools: options[:allow_unsafe_tools]
   )
 rescue OptionParser::ParseError, ArgumentError => e
   warn "Error: #{e.message}"

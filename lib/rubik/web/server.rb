@@ -15,7 +15,7 @@ module Rubik
       PORT_RANGE = (0..65_535)
       BrowserAuth = Rubik::Web::BrowserAuth
 
-      attr_reader :host, :port, :root, :allow_remote, :rack_app, :session_manager
+      attr_reader :host, :port, :root, :allow_remote, :allow_unsafe_tools, :rack_app, :session_manager
 
       def self.browser_command(target_url, host_os: RbConfig::CONFIG["host_os"].to_s)
         case host_os
@@ -30,11 +30,12 @@ module Rubik
 
       def initialize(app: nil, session_manager: nil, host: "127.0.0.1", port: 4567, root: Dir.pwd,
                      allow_remote: false, auth_token: nil, on_shutdown: nil,
-                     open_browser: false, browser_opener: nil)
+                     open_browser: false, browser_opener: nil, allow_unsafe_tools: false)
         @host = host.to_s.strip
         @port = parse_port(port)
         @root = File.expand_path(root.to_s)
         @allow_remote = allow_remote == true
+        @allow_unsafe_tools = allow_unsafe_tools == true
         @auth_token = auth_token.to_s.strip
         @on_shutdown = on_shutdown
         @open_browser = open_browser == true
@@ -49,7 +50,10 @@ module Rubik
           @session_manager = session_manager
           @app = app
         else
-          @session_manager = session_manager || SessionManager.new(default_root_dir: @root)
+          @session_manager = session_manager || SessionManager.new(
+            default_root_dir: @root,
+            allow_unsafe_tools: @allow_unsafe_tools
+          )
           @app = App.build(
             session_manager: @session_manager,
             permitted_hosts: @permitted_hosts

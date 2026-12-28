@@ -111,7 +111,8 @@ flowchart LR
   - `Rubik::Config`
   - `Rubik::Buffer::Manager` with `Rubik::Buffer::SnapshotStore` attached
   - `Rubik::Context::Index`
-  - `Rubik::Tools::Registry.build_default(...)`
+  - `Rubik::Tools::Registry.build_default(...)` followed by `Rubik::Web::ToolPolicy.apply!` (default-safe tool exposure;
+    see [TOOL_POLICY.md](TOOL_POLICY.md))
   - `Rubik::LLM::Router`
   - Minimal `Shell` facade passed explicitly to `Rubik::Orchestrator::Loop` (never touching `Rubik.current_shell`),
     carrying the headless `CommandRegistry` / `CommandRunner` for bang commands
@@ -195,3 +196,6 @@ Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
    marks TTY-only names `interactive: true` so `CommandRunner` returns `:unsupported`, and `SessionBangCommands`
    intercepts `!` input (including multi-line bang blocks) before `Loop#run`, publishing the captured output through
    the normal `turn_completed` SSE path; `BufferService#apply_under_lock` reuses the `buffer_updated` broadcast.
+7. Inherited `REQUIRES` resolution for `BaseTool` subclasses so LSP tools hide when `LSP_MANAGER` is absent —
+   upstream `ozgurulukir/rubik#1293` (OPEN), follow-up `ozgurulukir/rubik-web#22` (tracked; regression test and
+   skipped assertion in `test/test_tool_policy.rb`).

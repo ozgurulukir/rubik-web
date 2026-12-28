@@ -62,7 +62,9 @@ module Rubik
                   :created_at, :ui_dialog, :ui_approval, :headless_commands
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
-                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
+                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil,
+                     allow_unsafe_tools: false)
+        @allow_unsafe_tools = allow_unsafe_tools == true
         @id = (id || SecureRandom.hex(8)).to_s
         validate_id!(@id)
         @root_dir = File.expand_path(root_dir)

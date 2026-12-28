@@ -103,6 +103,7 @@ module Rubik
           config: @config, root_dir: @root_dir, context_index: @context_index,
           subagent_supervisor: @subagent_supervisor
         )
+        ToolPolicy.apply!(@tool_registry, allow_unsafe_tools: @allow_unsafe_tools)
         @shell.tool_registry = @tool_registry
         @subagent_supervisor.tool_registry = @tool_registry
       end

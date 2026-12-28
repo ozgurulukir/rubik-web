@@ -96,6 +96,15 @@ refused. TTY-only names (`!quit`, `!exit`, `!paste`, `!replay`, `!verbose`, `!ve
 and unknown commands return a clear message rather than raising. Command output is sanitized and delivered as a normal
 `turn_completed` event with `output:`, recorded in the transcript like any assistant reply.
 
+## Tool Exposure Policy
+
+Web sessions enforce a default-safe tool-exposure policy at the embed boundary: the six runtime/synthesis tools
+(`synthesize_tool`, `synthesize_command`, `unsynthesize`, `provide_service`, `repair_runtime_service`,
+`exec_repl_command`) are omitted from the LLM tool schemas and fail closed with an actionable policy error if looked
+up directly. The policy is controlled solely by local server configuration (`--allow-unsafe-tools` /
+`Rubik::Web::Server.new(allow_unsafe_tools: true)`), never by browser requests. See
+[TOOL_POLICY.md](TOOL_POLICY.md) for the full CLI-vs-Web exclusion list and rationale.
+
 ## SSE Event Types
 
 Events streamed on `GET /sessions/:id/events` include:
