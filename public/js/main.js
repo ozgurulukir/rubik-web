@@ -8,6 +8,8 @@ import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sid
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
 import { bindComposer, refreshModels } from "./composer.js";
 import { refreshBuffer, bindBuffer, hideConflicts } from "./buffer.js";
+import { bindBufferRecovery } from "./buffer_recovery.js";
+import { bindQualityActions } from "./quality_actions.js";
 import { bindPane, setDiffPaneOpen } from "./pane.js";
 import { bindPalette, isPaletteOpen, openPalette, closePalette } from "./palette.js";
 import { hydrateActiveSession, refreshHistory, bindSessions } from "./sessions.js";
@@ -85,6 +87,8 @@ if (appEl) {
   bindSessions();
   bindPane();
   bindBuffer();
+  bindBufferRecovery();
+  bindQualityActions();
   bindPalette();
   bindGlobalKeys();
 

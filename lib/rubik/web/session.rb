@@ -15,6 +15,7 @@ module Rubik
       include SessionTurns
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
+      AUTO_APPLY_MODES = ["manual", "on_test", "on_finish", "always"].freeze
       # Upper bound for a worker to observe cooperative cancellation during
       # disposal; a provider that ignores cancellation must not hang teardown.
       DISPOSE_WORKER_TIMEOUT = 10.0
@@ -76,7 +77,8 @@ module Rubik
                   :approval_broker, :subagent_tracker, :subagent_supervisor,
                   :subagent_notice_router, :recorder, :storage_store, :vakanuvis_harness,
                   :pruner_harness, :created_at, :ui_dialog, :ui_approval, :headless_commands,
-                  :dmesg, :task_manager, :skill_manager, :lsp_manager, :mcp_manager, :warmup
+                  :dmesg, :task_manager, :skill_manager, :lsp_manager, :mcp_manager, :warmup,
+                  :adapter_registry
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil,
@@ -97,6 +99,7 @@ module Rubik
         @active_loop = nil
         @active_cancel_token = nil
         @autonomous_turn = false
+        @auto_apply_mode = "manual"
         @disposed = false
         @conversation_history = []
         @created_at = Time.now
@@ -160,6 +163,29 @@ module Rubik
           @role = role.to_s unless role.nil?
           { model: @model, role: @role }
         end
+      end
+
+      # Explicit per-session opt-in policy. Kept in memory only: never writes
+      # ~/.rubik config and never defaults to auto-apply.
+      def auto_apply_mode
+        @state_mutex.synchronize { @auto_apply_mode }
+      end
+
+      def set_auto_apply_mode!(mode)
+        normalized = mode.to_s.downcase
+        raise ArgumentError, "Invalid auto-apply mode '#{mode}'. Allowed: #{AUTO_APPLY_MODES.join(', ')}." unless AUTO_APPLY_MODES.include?(normalized)
+
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot change auto-apply policy because session #{@id} is disposed." if @disposed
+          raise TurnInProgressError, "Cannot change auto-apply policy while a turn is active for session #{@id}." if @turn_active
+
+          @auto_apply_mode = normalized
+        end
+        normalized
+      end
+
+      def auto_apply_allowed?(trigger, tool: nil)
+        Rubik::Orchestrator::AutoApply.apply?(@config, trigger: trigger, tool: tool, mode: auto_apply_mode)
       end
 
       def load_history!(messages)

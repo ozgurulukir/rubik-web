@@ -56,6 +56,37 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | `GET` | `/sessions/:id/buffer` | Return dirty file list, unified diff (`buffer_manager.diff_all`), and line stats (`stats: { files, additions, deletions }`). Sends a strong `ETag` (SHA-256 over the diff, dirty files, and stats); a matching `If-None-Match` request returns `304 Not Modified` with an empty body |
 | `POST` | `/sessions/:id/buffer/apply` | Flush staged edits to disk (`paths`, optional `force: true` for baseline conflict override) |
 | `POST` | `/sessions/:id/buffer/discard` | Discard staged edits (`paths` or all dirty files) |
+| `GET` | `/sessions/:id/buffer/snapshots` | List available snapshot IDs and metadata (`id`, `timestamp`, `created_at`, `files`, `file_count`) plus current `auto_apply` mode; staged file contents are never serialized |
+| `POST` | `/sessions/:id/buffer/undo` | Restore the previous snapshot via `SnapshotStore#undo` and refresh buffer/diff state (`restored: false` when no snapshots exist) |
+| `POST` | `/sessions/:id/buffer/rollback` | Restore a specific snapshot (`snapshot_id`, 12 lowercase hex chars per `SnapshotStore::SNAPSHOT_ID_PATTERN`); `422` for malformed IDs, `404` for unknown IDs |
+| `GET` | `/sessions/:id/buffer/auto_apply` | Return the session's in-memory `buffer.auto_apply` mode (always `manual` on a new session) and `allowed_modes` |
+| `POST` | `/sessions/:id/buffer/auto_apply` | Explicitly opt in to `"manual"`, `"on_test"`, `"on_finish"`, or `"always"` for this session only; never writes `~/.rubik` config; `422` for invalid modes |
+
+All `POST` endpoints above require CSRF tokens and refuse mutation while a turn is active (`409`).
+
+### Quality Actions
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/sessions/:id/quality_actions` | Run a fixed allowlisted action (`action`: `"test"`, `"lint"`, or `"format"`, optional `paths` confined via `Buffer::Manager#sanitize_path`). Returns `{ action, ok, exit_code, output, ... }` and streams sanitized output over SSE. `422` for unknown actions or paths outside the workspace; `403` without CSRF; `409` during an active turn. |
+
+- **`test`** selects the first fixed argv runner whose marker file exists in the session's `root_dir`
+  (`Gemfile` → `bundle exec rake test`, `Rakefile` → `rake test`, `pyproject.toml` → `python3 -m pytest -q`,
+  `package.json` → `npm test -- --silent`, `go.mod` → `go test ./...`, `Cargo.toml` → `cargo test`,
+  `shard.yml` → `crystal spec`) with `chdir: session.root_dir` and a 60s timeout. No browser-supplied
+  command strings are ever executed. When the session's `auto_apply` mode is `on_test` or `always`,
+  staged edits are applied before the test run so tests exercise the buffer.
+- **`lint`** calls `Rubik::Adapter::Registry#get(lang).check_syntax(file_path)` for each target's language.
+  Staged (unapplied) files are checked through a temporary copy so the workspace is never written;
+  file-path-agnostic adapters (`verifies_file_path? == false`, e.g. `cargo check`) are skipped.
+- **`format`** stages formatted Ruby (`.rb`) content in the virtual buffer using
+  `rubocop --force-default-config --format quiet --autocorrect --stdin <path>` with stdin fed from
+  staged content. `BaseAdapter#format_code` writes to disk (`rubocop -a`) and would violate Virtual
+  Buffer Safety, so it is deliberately not called; non-Ruby files return an actionable failure
+  (`ok: false`, exit `127`) instructing the user to apply before formatting.
+
+Output is stripped of ANSI escape sequences and control characters, redacted with
+`PayloadSanitizer.redact_text`, capped at 16 KiB, and published as `quality_action_output` SSE chunks.
 
 ### Interactive Approvals
 
@@ -112,6 +143,8 @@ Events streamed on `GET /sessions/:id/events` include:
 - Turn lifecycle: `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`,
   `turn_completed`, `turn_cancelled`, `turn_error`
 - Buffer updates: `buffer_updated`
+- Quality actions: `quality_action_started`, `quality_action_output`, `quality_action_completed`
+- Auto-apply failures: `auto_apply_failed`
 - Approvals: `approval_requested`, `approval_resolved`
 - Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
   `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`

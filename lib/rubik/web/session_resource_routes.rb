@@ -51,6 +51,42 @@ module Rubik
             end
           end
         end
+
+        req.on "snapshots" do
+          req.get { with_session_errors(argument_error_status: 422) { buffer_service.snapshots } }
+        end
+
+        req.on "undo" do
+          req.post do
+            with_session_errors(argument_error_status: 422) { buffer_service.undo }
+          end
+        end
+
+        req.on "rollback" do
+          req.post do
+            with_session_errors(argument_error_status: 422) do
+              result = buffer_service.rollback(req.params["snapshot_id"])
+              response.status = 404 unless result[:restored]
+              result
+            end
+          end
+        end
+
+        req.on "auto_apply" do
+          req.get do
+            {
+              session_id: session.id,
+              mode: session.auto_apply_mode,
+              allowed_modes: Session::AUTO_APPLY_MODES
+            }
+          end
+
+          req.post do
+            with_session_errors(argument_error_status: 422) do
+              { session_id: session.id, mode: session.set_auto_apply_mode!(req.params["mode"]) }
+            end
+          end
+        end
       end
 
       def render_buffer_snapshot(req, buffer_service)

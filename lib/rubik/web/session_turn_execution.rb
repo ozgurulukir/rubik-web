@@ -35,8 +35,23 @@ module Rubik
 
           record_assistant_reply!(result)
           emit_turn_finished!(prompt: prompt, result: result)
+          apply_auto_apply_on_finish! unless plan_only
           result
         end
+      end
+
+      # Called under @turn_mutex after the turn completes. Auto-apply is
+      # opt-in per session; failures never turn a completed turn into an error.
+      def apply_auto_apply_on_finish!
+        return unless auto_apply_allowed?(:finish)
+
+        BufferService.new(self).auto_apply_under_lock(:finish)
+      rescue StandardError => e
+        log_web_warn("auto-apply on turn finish failed for session #{@id}", e)
+        @broadcaster.publish(
+          event: "auto_apply_failed",
+          data: { session_id: @id, reason: "finish", message: sanitize_error_message(e) }
+        )
       end
 
       # Per-turn cooperative cancellation token: published into the session

@@ -3,6 +3,8 @@
 module Rubik
   module Web
     class BufferService
+      SNAPSHOT_ID_PATTERN = Rubik::Buffer::SnapshotStore::SNAPSHOT_ID_PATTERN
+
       def initialize(session)
         @session = session
       end
@@ -106,7 +108,129 @@ module Rubik
         result
       end
 
+      # Metadata only: never serialize staged file contents into the API.
+      def snapshots
+        @session.with_buffer_lock { snapshots_under_lock }
+      end
+
+      def undo
+        ensure_mutable!
+        @session.with_buffer_lock do
+          ensure_mutable!
+          validate_all_snapshot_paths!
+          restored = @session.snapshot_store.undo(buffer_manager)
+          result = snapshot_under_lock.merge(restored: restored)
+          publish_buffer_updated("undo", result) if restored
+          result
+        end
+      end
+
+      def rollback(snapshot_id)
+        validate_snapshot_id!(snapshot_id)
+        ensure_mutable!
+        @session.with_buffer_lock do
+          ensure_mutable!
+          validate_all_snapshot_paths!
+          restored = @session.snapshot_store.rollback(snapshot_id, buffer_manager)
+          result = snapshot_under_lock.merge(restored: restored)
+          publish_buffer_updated("rollback", result) if restored
+          result
+        end
+      end
+
+      def auto_apply_if_allowed(trigger, tool: nil)
+        return [] unless @session.auto_apply_allowed?(trigger, tool: tool)
+
+        ensure_mutable!
+        @session.with_buffer_lock do
+          ensure_mutable!
+          auto_apply_under_lock(trigger)
+        end
+      end
+
+      # Caller holds @session.with_buffer_lock (e.g. turn finish).
+      def auto_apply_under_lock(trigger)
+        return [] unless @session.auto_apply_allowed?(trigger)
+        raise Session::DisposedError, "Cannot modify buffer because session #{@session.id} is disposed." if @session.disposed?
+
+        applied = Rubik::Orchestrator::AutoApply.apply_and_sync(buffer_manager, @session.shell)
+        publish_buffer_updated("auto_apply", { applied: applied, reason: trigger.to_s }) unless applied.empty?
+        applied
+      end
+
+      # Strict workspace confinement for quality-action file targets and
+      # snapshot keys. Returns the canonical relative path or raises
+      # ArgumentError (mapped to 422 by the route layer).
+      def confine_target(path)
+        str = path.to_s
+        label = safe_label(str)
+        raise ArgumentError, "Path cannot be blank." if str.strip.empty?
+        raise ArgumentError, "Invalid path '#{label}'." if defined?(Rubik::Uris::VIRTUAL_PATH) && Rubik::Uris::VIRTUAL_PATH.match?(str.strip)
+
+        rel = buffer_manager.sanitize_path(str, for_write: false)
+        raise ArgumentError, "Path must stay within workspace root: '#{label}'." if File.absolute_path?(rel)
+        unless Rubik::Platform.resolved_path_under?(File.expand_path(rel, @session.root_dir), @session.root_dir)
+          raise ArgumentError, "Path must stay within workspace root: '#{label}'."
+        end
+
+        rel
+      rescue Rubik::Buffer::InvalidPathError => e
+        raise ArgumentError, e.message
+      end
+
+      def ensure_mutable!
+        raise Session::DisposedError, "Cannot modify buffer because session #{@session.id} is disposed." if @session.disposed?
+        raise Session::TurnInProgressError, "Cannot modify buffer while a turn is active for session #{@session.id}." if @session.turn_active?
+      end
+
+      def sorted_dirty_files
+        buffer_manager.dirty_files.keys.sort
+      end
+
       private
+
+      def snapshots_under_lock
+        entries = Array(@session.snapshot_store.snapshots)
+        {
+          session_id: @session.id,
+          auto_apply: @session.auto_apply_mode,
+          snapshots: entries.filter_map { |snapshot| snapshot_metadata(snapshot) }
+        }
+      end
+
+      def validate_snapshot_id!(snapshot_id)
+        return if snapshot_id.is_a?(String) && SNAPSHOT_ID_PATTERN.match?(snapshot_id)
+
+        raise ArgumentError, "Invalid snapshot id '#{safe_label(snapshot_id)}'. Expected 12 lowercase hex characters."
+      end
+
+      def safe_label(value)
+        PayloadSanitizer.redact_text(value.to_s.gsub(/[[:cntrl:]]/, "?"))[0, 120].to_s
+      end
+
+      def validate_all_snapshot_paths!
+        Array(@session.snapshot_store.snapshots).each do |snapshot|
+          files = snapshot.files
+          raise ArgumentError, "Invalid snapshot files." unless files.is_a?(Hash)
+
+          files.each_key { |key| confine_target(key) }
+        end
+      end
+
+      def snapshot_metadata(snapshot)
+        return nil unless snapshot.respond_to?(:id) && snapshot.id.is_a?(String) && SNAPSHOT_ID_PATTERN.match?(snapshot.id)
+
+        files = snapshot.files
+        return nil unless files.is_a?(Hash)
+
+        {
+          id: snapshot.id,
+          timestamp: snapshot.timestamp,
+          created_at: snapshot.created_at,
+          files: files.keys.map { |key| confine_target(key) }.sort,
+          file_count: files.size
+        }
+      end
 
       def apply_locked(target_paths, force:)
         policy = force ? "overwrite" : nil
@@ -141,15 +265,6 @@ module Rubik
 
       def buffer_manager
         @session.buffer_manager
-      end
-
-      def ensure_mutable!
-        raise Session::DisposedError, "Cannot modify buffer because session #{@session.id} is disposed." if @session.disposed?
-        raise Session::TurnInProgressError, "Cannot modify buffer while a turn is active for session #{@session.id}." if @session.turn_active?
-      end
-
-      def sorted_dirty_files
-        buffer_manager.dirty_files.keys.sort
       end
 
       def normalize_paths(paths, for_write:)

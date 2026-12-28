@@ -5,6 +5,8 @@ import { showToast } from "./toast.js";
 import { flushStreamingRender, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
+import { refreshSnapshots } from "./buffer_recovery.js";
+import { appendQualityOutput, handleQualityCompleted } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
@@ -39,6 +41,7 @@ async function syncAfterReconnect() {
     if (seq !== state.reconnectSyncSeq || state.turnEventSeq !== turnSeqAtStart) return;
     setTurnBusy(Boolean(statusData.turn_active));
     refreshBuffer();
+    refreshSnapshots();
     refreshSubagents();
     refreshStatusPanels();
   } catch (_err) {
@@ -208,6 +211,25 @@ export function connectEvents() {
   source.addEventListener("buffer_updated", (ev) => {
     if (!isActiveSessionEvent(parseData(ev))) return;
     refreshBuffer();
+    refreshSnapshots();
+  });
+
+  source.addEventListener("quality_action_started", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    state.qualityRunning = true;
+  });
+
+  source.addEventListener("quality_action_output", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    appendQualityOutput(data.text);
+  });
+
+  source.addEventListener("quality_action_completed", (ev) => {
+    const data = parseData(ev);
+    if (!isActiveSessionEvent(data)) return;
+    handleQualityCompleted(data);
   });
 
   source.addEventListener("approval_requested", (ev) => {

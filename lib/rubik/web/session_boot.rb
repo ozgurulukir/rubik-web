@@ -52,6 +52,7 @@ module Rubik
 
       def boot_workspace!(snapshot_dir:, llm_router:)
         boot_buffers!(snapshot_dir: snapshot_dir)
+        @adapter_registry = Rubik::Adapter::Registry.new
         boot_coeffects!(llm_router: llm_router)
         boot_tools!
       end

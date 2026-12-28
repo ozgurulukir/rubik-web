@@ -6,6 +6,8 @@ import { openPaneTab, setDiffPaneOpen, toggleSubagentsPane } from "./pane.js";
 import { toggleTheme } from "./theme.js";
 import { toggleSidebar } from "./sidebar.js";
 import { refreshBuffer } from "./buffer.js";
+import { undoBuffer } from "./buffer_recovery.js";
+import { runQualityAction } from "./quality_actions.js";
 
 export function paletteActions() {
   return [
@@ -19,7 +21,11 @@ export function paletteActions() {
     { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },
     { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) { appEl.classList.add("sidebar-open"); if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "true"); } if (els.historySearch) els.historySearch.focus(); } },
     { label: "Refresh conversations", hint: "Reload list", run: () => refreshHistory() },
-    { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() }
+    { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() },
+    { label: "Undo buffer snapshot", hint: "Revert last edit", run: () => undoBuffer() },
+    { label: "Run tests", hint: "Allowlisted suite", run: () => runQualityAction("test") },
+    { label: "Lint staged files", hint: "Syntax check", run: () => runQualityAction("lint") },
+    { label: "Format staged Ruby files", hint: "In-memory autocorrect", run: () => runQualityAction("format") }
   ];
 }
 
