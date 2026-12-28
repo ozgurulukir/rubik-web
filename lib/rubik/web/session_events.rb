@@ -19,7 +19,10 @@ module Rubik
         :subagent_question
       ].freeze
 
-      FORWARDED_BUS_EVENTS = ([Rubik::Events::TURN_FINISHED] + SUBAGENT_BUS_EVENTS).freeze
+      FORWARDED_BUS_EVENTS = (
+        [Rubik::Events::TURN_FINISHED, Rubik::Events::GOAL_FINISHED, Rubik::Events::GOAL_SUSPENDED] +
+        SUBAGENT_BUS_EVENTS
+      ).freeze
 
       private
 

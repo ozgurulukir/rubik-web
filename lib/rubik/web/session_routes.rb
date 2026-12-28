@@ -125,6 +125,17 @@ module Rubik
           req.post { handle_start_turn(req, session) }
         end
 
+        req.on "goals" do
+          req.on "cancel" do
+            req.post { { session_id: session.id, cancelled: session.cancel_turn } }
+          end
+
+          req.is do
+            req.post { handle_start_goal(req, session) }
+            req.get { handle_goal_status(session) }
+          end
+        end
+
         req.on "cancel" do
           req.post { { session_id: session.id, cancelled: session.cancel_turn } }
         end
@@ -175,6 +186,26 @@ module Rubik
           response.status = 202
           { status: "accepted", session_id: session.id }
         end
+      end
+
+      def handle_start_goal(req, session)
+        goal = (req.params["goal"] || req.params["prompt"]).to_s
+        return error_response(422, "Goal cannot be blank") if goal.strip.empty?
+
+        with_session_errors(argument_error_status: 422) do
+          session.start_goal(goal, model: req.params["model"], steps: req.params["steps"])
+          response.status = 202
+          { status: "accepted", session_id: session.id, goal: PayloadSanitizer.redact_text(goal) }
+        end
+      end
+
+      def handle_goal_status(session)
+        PayloadSanitizer.sanitize(
+          session_id: session.id,
+          active: session.goal_active?,
+          goal_state: session.goal_snapshot,
+          ledger_enabled: !session.context.get(Rubik::Coeffects::GOAL_LEDGER).nil?
+        )
       end
 
       def stream_session_events(session)

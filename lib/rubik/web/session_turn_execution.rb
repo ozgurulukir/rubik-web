@@ -70,11 +70,16 @@ module Rubik
         token
       end
 
-      def build_loop_runner(provider, model, on_step)
+      def build_loop_runner(provider, model, on_step, max_steps: 40, warn_at_ratio: 0.75,
+                            context_limit: nil, max_output_tokens: nil)
         loop_runner = Rubik::Orchestrator::Loop.new(
           provider: provider,
           tool_registry: @tool_registry,
           model: model,
+          max_steps: max_steps,
+          warn_at_ratio: warn_at_ratio,
+          context_limit: context_limit,
+          max_output_tokens: max_output_tokens,
           on_step: on_step,
           shell: @shell
         )
@@ -82,11 +87,13 @@ module Rubik
         loop_runner
       end
 
-      def run_loop_with_cleanup(loop_runner, prompt, model:, plan_only:, history:, token:, autonomous:)
+      def run_loop_with_cleanup(loop_runner, prompt, model:, plan_only:, history:, token:, autonomous:,
+                                goal_mode: false)
         result = loop_runner.run(
           prompt,
           model: model,
           plan_only: plan_only,
+          goal_mode: goal_mode,
           conversation_history: history,
           cancellation_token: token
         )

@@ -7,6 +7,7 @@ import { readStoredTheme, applyTheme, bindTheme } from "./theme.js";
 import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sidebar.js";
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
 import { bindComposer, refreshModels } from "./composer.js";
+import { bindGoalMode, refreshGoalStatus } from "./goal.js";
 import { refreshBuffer, bindBuffer, hideConflicts } from "./buffer.js";
 import { bindBufferRecovery } from "./buffer_recovery.js";
 import { bindQualityActions } from "./quality_actions.js";
@@ -84,6 +85,7 @@ if (appEl) {
   bindSidebar();
   bindTimeline();
   bindComposer();
+  bindGoalMode();
   bindSessions();
   bindPane();
   bindBuffer();
@@ -104,6 +106,7 @@ if (appEl) {
   refreshHistory();
   refreshSubagents();
   refreshStatusPanels();
+  refreshGoalStatus();
   updateSendState();
   if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();
 }

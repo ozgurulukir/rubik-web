@@ -102,6 +102,12 @@
   color: var(--ink-secondary);
 }
 
+.notice-success {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
 .notice-warning {
   background: var(--amber-soft);
   border-color: var(--amber-line);

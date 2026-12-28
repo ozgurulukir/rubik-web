@@ -1,0 +1,240 @@
+# frozen_string_literal: true
+
+require_relative "session_goal_events"
+require_relative "session_goal_execution"
+
+module Rubik
+  module Web
+    # Asynchronous goal-mode execution for Session. Runs Loop#run(goal_mode: true)
+    # on a dedicated worker thread with cooperative cancellation, wires rubik's
+    # UI-agnostic GOAL_STATE / GOAL_LEDGER coeffects for the run's duration, and
+    # streams sanitized progress over the session broadcaster.
+    module SessionGoals
+      include SessionGoalEvents
+      include SessionGoalExecution
+
+      DEFAULT_GOAL_MAX_STEPS = 100
+
+      def goal_active?
+        @state_mutex.synchronize { @goal_active == true }
+      end
+
+      def goal_snapshot
+        state = @state_mutex.synchronize { @active_goal_state }
+        return nil unless state
+
+        PayloadSanitizer.sanitize(state.snapshot)
+      end
+
+      # Returns the worker thread immediately so Puma request threads never
+      # block on the LLM. Enforces the same single-active-turn slot as turns.
+      def start_goal(goal_text, model: nil, steps: nil)
+        goal = goal_text.to_s
+        raise ArgumentError, "Goal cannot be blank" if goal.strip.empty?
+
+        goal_steps = normalize_goal_steps(steps)
+        acquire_turn_slot!
+        @state_mutex.synchronize { @goal_active = true }
+        committed = false
+        begin
+          thread = Thread.new do
+            register_worker_thread(Thread.current)
+            run_async_goal(goal, model: model, steps: goal_steps)
+          ensure
+            clear_goal_state!
+            clear_turn_state!
+            start_autonomous_notice_turn if @subagent_notice_router.pending_wake_notices?
+          end
+          committed = true
+          thread
+        ensure
+          unless committed
+            clear_goal_state!
+            release_turn_slot!
+          end
+        end
+      end
+
+      private
+
+      def normalize_goal_steps(steps)
+        return goal_max_steps if steps.nil? || steps.to_s.strip.empty?
+
+        value = Integer(steps.to_s.strip, 10)
+        raise ArgumentError, "Goal steps must be a positive integer" unless value.positive? && value <= 10_000
+
+        value
+      rescue ArgumentError, TypeError
+        raise ArgumentError, "Goal steps must be a positive integer"
+      end
+
+      def goal_max_steps
+        Rubik::Config.get(@config, "agent.goal_max_steps", DEFAULT_GOAL_MAX_STEPS).to_i.clamp(1, 10_000)
+      end
+
+      def clear_goal_state!
+        @state_mutex.synchronize do
+          @goal_active = false
+          @active_goal_state = nil
+          @state_cv.broadcast
+        end
+      end
+
+      def run_async_goal(goal_text, model:, steps:)
+        raise Session::TurnCancelledError if cancel_requested?
+
+        goal_state = Rubik::Orchestrator::GoalState.new(event_bus: @event_bus)
+        goal_state.start!(goal_text, steps)
+        @state_mutex.synchronize { @active_goal_state = goal_state }
+        goal_ledger = nil
+        terminal_emitted = false
+
+        begin
+          goal_ledger = install_goal_coeffects!(goal_text, goal_state)
+          compact_history_window!(apply_plan: true)
+          record_goal_prompt!(goal_text)
+          compact_history_window!(apply_plan: false)
+          publish_goal_started!(goal_text, steps: steps, ledger_enabled: !goal_ledger.nil?)
+          @broadcaster.publish(
+            event: "turn_started",
+            data: { session_id: @id, prompt: PayloadSanitizer.redact_text(goal_text), goal_mode: true }
+          )
+
+          result = execute_goal_loop(goal_text, model: model, steps: steps, goal_state: goal_state)
+          finish_goal_run!(result, goal_state: goal_state, goal_ledger: goal_ledger)
+          terminal_emitted = true
+        rescue Rubik::Orchestrator::CancelledError => e
+          unless terminal_emitted
+            finalize_goal_terminal!(goal_state, goal_ledger, :stopped, e.reason)
+            publish_goal_cancelled!(e.reason)
+          end
+        rescue Session::TurnCancelledError
+          unless terminal_emitted
+            reason = SessionTurns::CANCEL_REASON
+            finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
+            publish_goal_cancelled!(reason)
+          end
+        rescue => e
+          unless terminal_emitted
+            message = sanitize_error_message(e)
+            finalize_goal_terminal!(goal_state, goal_ledger, :failed, message)
+            publish_goal_failed!(message)
+          end
+        ensure
+          revoke_goal_ledger!(goal_ledger)
+        end
+      end
+
+      def install_goal_coeffects!(goal_text, goal_state)
+        provide_goal_coeffect!(Rubik::Coeffects::GOAL_STATE, goal_state)
+        return nil unless Rubik::Orchestrator::GoalLedger::Ledger.enabled?(@config)
+
+        ctx = @runtime_manager.context
+        ledger = Rubik::Orchestrator::GoalLedger::Ledger.create!(
+          goal_text: goal_text,
+          config: @config,
+          store: Rubik::Coeffects.get(ctx, Rubik::Coeffects::STORAGE_STORE),
+          dmesg: Rubik::Coeffects.get(ctx, Rubik::Coeffects::DMESG),
+          event_bus: @event_bus
+        )
+        provide_goal_coeffect!(Rubik::Coeffects::GOAL_LEDGER, ledger)
+        goal_state.ledger_id = ledger.snapshot[:storage_id]
+        ledger
+      end
+
+      def provide_goal_coeffect!(key, service)
+        @runtime_manager.provide(key, service)
+      rescue Rubik::Runtime::ContextDisposedError
+        # Disposal won a race past the worker join timeout; the context is
+        # already draining its services, so there is nothing left to provide.
+        nil
+      end
+
+      def revoke_goal_ledger!(goal_ledger)
+        return unless goal_ledger
+
+        current = Rubik::Coeffects.get(@runtime_manager.context, Rubik::Coeffects::GOAL_LEDGER)
+        @runtime_manager.unprovide(Rubik::Coeffects::GOAL_LEDGER) if current.equal?(goal_ledger)
+      rescue Rubik::Runtime::ContextDisposedError
+        nil
+      end
+
+      def record_goal_prompt!(goal_text)
+        @recorder&.record_user_turn("!goal #{goal_text}")
+        @state_mutex.synchronize { @conversation_history << { role: "user", content: "Goal: #{goal_text}" } }
+      end
+
+      def finish_goal_run!(result, goal_state:, goal_ledger:)
+        if cancel_requested? || (result.is_a?(Hash) && result[:reason] == :cancelled)
+          reason = SessionTurns::CANCEL_REASON
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
+          publish_goal_cancelled!(reason)
+          return
+        end
+
+        if result.is_a?(Hash) && result[:ok]
+          complete_goal_run!(result, goal_state: goal_state, goal_ledger: goal_ledger)
+        else
+          reason = result.is_a?(Hash) ? result[:error].to_s : result.to_s
+          reason = "Goal did not complete" if reason.strip.empty?
+          finalize_goal_terminal!(goal_state, goal_ledger, :failed, reason)
+          publish_goal_failed!(reason)
+          record_terminal_reply!("[Goal failed: #{reason}]")
+        end
+      end
+
+      def complete_goal_run!(result, goal_state:, goal_ledger:)
+        active = active_goal_subagents
+        if active.positive?
+          reason = "Goal loop concluded with #{active} active subagent(s) still running — not marked complete"
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
+          publish_goal_completed!(status: "stopped", reason: reason)
+          record_terminal_reply!("[Goal stopped: #{reason}]")
+          return
+        end
+
+        output = extract_assistant_text(result)
+        finalize_goal_terminal!(goal_state, goal_ledger, :completed, output, tokens: result[:tokens])
+        publish_goal_completed!(status: "completed", output: output)
+        record_terminal_reply!(output)
+        apply_auto_apply_on_finish!
+      end
+
+      # A cancel racing the terminal publication must not turn an already
+      # emitted goal_completed into a contradictory goal_cancelled event.
+      def record_terminal_reply!(text)
+        record_assistant_reply!({ output: text })
+      rescue Rubik::Orchestrator::CancelledError
+        nil
+      end
+
+      def active_goal_subagents
+        supervisor = Rubik::Coeffects.get(@runtime_manager.context, Rubik::Coeffects::SUBAGENT_SUPERVISOR)
+        return supervisor.dispatched_count.to_i if supervisor.respond_to?(:dispatched_count)
+
+        supervisor&.active_count.to_i
+      rescue StandardError
+        # Fail conservative: an unreadable supervisor must not produce a false
+        # "Goal Achieved" while units are still running.
+        1
+      end
+
+      def finalize_goal_terminal!(goal_state, goal_ledger, status, reason, tokens: nil)
+        case status
+        when :completed then goal_state.complete!(reason, tokens: tokens)
+        when :failed then goal_state.fail!(reason, tokens: tokens)
+        else goal_state.stop!(reason)
+        end
+        finalize_goal_ledger!(goal_ledger, goal_state, status)
+        revoke_goal_ledger!(goal_ledger)
+      end
+
+      def finalize_goal_ledger!(goal_ledger, goal_state, status)
+        return unless goal_ledger
+
+        goal_ledger.finalize!(status)
+        goal_state.ledger_id = goal_ledger.snapshot[:storage_id]
+      end
+    end
+  end
+end

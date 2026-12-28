@@ -47,7 +47,21 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | :--- | :--- | :--- |
 | `GET` | `/sessions/:id/events` | Rack 3 SSE stream (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, 15s keepalive comments) |
 | `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). A `prompt` beginning with `!` dispatches a headless bang command instead of invoking the LLM. Returns `409 Conflict` if a turn is already active |
-| `POST` | `/sessions/:id/cancel` | Request cancellation of the currently active turn |
+| `POST` | `/sessions/:id/goals` | Start an asynchronous goal-mode run (`goal` or `prompt`, optional `model`, `steps`). Returns `202 Accepted` immediately; `422` for blank goals or invalid step counts, `409` if a turn is active |
+| `GET` | `/sessions/:id/goals` | Return current goal status (`active`, sanitized `goal_state`, `ledger_enabled`) |
+| `POST` | `/sessions/:id/goals/cancel` | Cancel the active goal run (equivalent to `/cancel`) |
+| `POST` | `/sessions/:id/cancel` | Request cooperative cancellation of the currently active turn or goal run |
+
+### Asynchronous Goal Mode
+
+`POST /sessions/:id/goals` runs `Rubik::Orchestrator::Loop#run(..., goal_mode: true)` on a dedicated worker thread so Puma request threads never block on the LLM. It shares the session's single-active-turn slot: overlapping goal or turn starts return `409 Conflict`. Routing uses `task_type: :goal`; the step budget defaults to `agent.goal_max_steps` (100) and can be overridden per request with `steps` (1–10,000).
+
+For the duration of the run, rubik's UI-agnostic goal coeffects are provided on the session's `Rubik::Runtime::Context`:
+
+- `Rubik::Coeffects::GOAL_STATE` — a `Rubik::Orchestrator::GoalState` started with `start!(goal_text, goal_steps)`; backs `rubik://goal/state` and emits `goal_finished` / `goal_suspended` on the EventBus. It remains readable after the run as the last goal snapshot.
+- `Rubik::Coeffects::GOAL_LEDGER` — when `goal.ledger.enabled` is true, a `Rubik::Orchestrator::GoalLedger::Ledger.create!` (with `STORAGE_STORE` and `DMESG` resolved from the session context) backs `rubik://goal/ledger` and advertises `update_goal_ledger` to the model.
+
+On terminal completion, failure, or cancellation the ledger is finalized and revoked via `Rubik::Runtime::Manager#unprovide(Rubik::Coeffects::GOAL_LEDGER)` — the same public API rubik's CLI uses — so subsequent regular turns no longer advertise `update_goal_ledger`. Cancellation is cooperative through `Rubik::Orchestrator::TaskCancellation` (the same token as regular turns) and session disposal drains the worker before disposing the runtime context. All goal SSE payloads pass through `PayloadSanitizer`.
 
 ### Virtual Buffer (Staged Edits)
 
@@ -146,6 +160,7 @@ Events streamed on `GET /sessions/:id/events` include:
 - Quality actions: `quality_action_started`, `quality_action_output`, `quality_action_completed`
 - Auto-apply failures: `auto_apply_failed`
 - Approvals: `approval_requested`, `approval_resolved`
+- Goal mode: `goal_started`, `goal_progress`, `goal_ledger_updated`, `goal_completed`, `goal_cancelled`, `goal_failed`, `goal_finished`, `goal_suspended`
 - Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
   `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
 

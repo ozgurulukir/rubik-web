@@ -3,6 +3,7 @@
 require "securerandom"
 require "rubik"
 require_relative "session_boot"
+require_relative "session_goals"
 
 module Rubik
   module Web
@@ -13,6 +14,7 @@ module Rubik
       include SessionTurnExecution
       include SessionContextWindow
       include SessionTurns
+      include SessionGoals
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
       AUTO_APPLY_MODES = ["manual", "on_test", "on_finish", "always"].freeze
@@ -95,6 +97,8 @@ module Rubik
         @state_cv = ConditionVariable.new
         @turn_active = false
         @cancel_requested = false
+        @goal_active = false
+        @active_goal_state = nil
         @worker_thread = nil
         @active_loop = nil
         @active_cancel_token = nil
@@ -136,6 +140,7 @@ module Rubik
             role: @role,
             turn_active: @turn_active,
             cancel_requested: @cancel_requested,
+            goal_active: @goal_active,
             disposed: @disposed,
             created_at: @created_at.iso8601,
             history_size: @conversation_history.size
