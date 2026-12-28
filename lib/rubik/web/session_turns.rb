@@ -136,7 +136,7 @@ module Rubik
 
         @broadcaster.publish(
           event: "turn_started",
-          data: { session_id: @id, prompt: prompt.to_s, plan_only: plan_only, autonomous: autonomous }
+          data: { session_id: @id, prompt: PayloadSanitizer.redact_text(prompt.to_s), plan_only: plan_only, autonomous: autonomous }
         )
 
         result = execute_turn(

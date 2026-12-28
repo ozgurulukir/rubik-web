@@ -46,7 +46,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/:id/events` | Rack 3 SSE stream (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, 15s keepalive comments) |
-| `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). Returns `409 Conflict` if a turn is already active |
+| `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). A `prompt` beginning with `!` dispatches a headless bang command instead of invoking the LLM. Returns `409 Conflict` if a turn is already active |
 | `POST` | `/sessions/:id/cancel` | Request cancellation of the currently active turn |
 
 ### Virtual Buffer (Staged Edits)
@@ -71,6 +71,30 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | `GET` | `/sessions/:id/models` | List configured models/roles and active selection (secrets stripped) |
 | `POST` | `/sessions/:id/model` | Switch active model/role for the session |
 | `GET` | `/sessions/:id/subagents` | Return snapshot of recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status, and result (`live`) |
+
+## Bang Commands
+
+A `prompt` sent to `POST /sessions/:id/turns` that starts with `!` is parsed with `Rubik::REPL::CommandParser` and
+dispatched through `Rubik::REPL::CommandRunner` before the agent loop runs, using a headless-safe
+`Rubik::REPL::CommandRegistry` (`lib/rubik/web/headless_commands.rb`). No LLM provider is called.
+
+| Command | Description |
+| :--- | :--- |
+| `!help [command]` | List headless commands or show usage for one |
+| `!status` | Show session id, workspace, model/role, turn state, history and staged file counts |
+| `!model [<name> \| role <role>]` | Show or switch the active model/role |
+| `!diff` | Show the unified diff and line stats of staged changes |
+| `!buffers` | List staged files and diff stats |
+| `!apply [--force] [path...]` | Flush staged edits to disk and publish `buffer_updated` |
+| `!clear` | Clear in-memory conversation history |
+| `!history [count]` | Show recent conversation messages |
+| `!subagents` | Show live subagent count and recent sanitized events |
+| `!context` | Show workspace index and AST symbol counts |
+
+Multi-line blocks where every line is a bang command are dispatched line by line; a bang-first block mixing prose is
+refused. TTY-only names (`!quit`, `!exit`, `!paste`, `!replay`, `!verbose`, `!verbosity`, `!connect`, `!goal`, `!plan`)
+and unknown commands return a clear message rather than raising. Command output is sanitized and delivered as a normal
+`turn_completed` event with `output:`, recorded in the transcript like any assistant reply.
 
 ## SSE Event Types
 

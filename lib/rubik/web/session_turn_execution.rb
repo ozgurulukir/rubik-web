@@ -9,6 +9,8 @@ module Rubik
 
       def execute_turn(prompt, on_step:, model:, plan_only:, autonomous: false)
         @turn_mutex.synchronize do
+          return execute_bang_turn(prompt) if !autonomous && bang_command_input?(prompt)
+
           active_provider, active_model = resolve_provider_and_model(prompt, model)
           history_snapshot = conversation_history
           # Record the user prompt up front so a refresh, cancel, or failure

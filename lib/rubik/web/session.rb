@@ -9,6 +9,7 @@ module Rubik
     class Session
       include SessionBoot
       include SessionEvents
+      include SessionBangCommands
       include SessionTurnExecution
       include SessionTurns
 
@@ -32,37 +33,33 @@ module Rubik
         :runtime_manager,
         :event_bus,
         :context_index,
+        :ast_graph,
+        :cache_store,
         :lsp_manager,
         :tool_registry,
         :subagent_supervisor,
         :commands,
+        :command_registry,
+        :command_runner,
         keyword_init: true
       ) do
         def sync_context_and_ast(files)
-          return unless files && !files.empty?
-
-          root_d = buffer_manager&.root_dir || Dir.pwd
-          files.each do |rel_file|
-            context_index&.update_file(rel_file)
-            next unless lsp_manager&.enabled?
-
-            full_path = File.join(root_d, rel_file)
-            if File.exist?(full_path)
-              content = Rubik::Platform.read_text(full_path)
-              lsp_manager.sync_buffer_file(rel_file, content)
-              lsp_manager.did_save_file(rel_file, content)
-            else
-              lsp_manager.did_close_file(rel_file)
-            end
-          end
+          Rubik::ShellSync.sync!(
+            files,
+            root_dir: buffer_manager&.root_dir || Dir.pwd,
+            context_index: context_index,
+            ast_graph: ast_graph,
+            lsp_manager: lsp_manager,
+            cache_store: cache_store
+          )
         end
       end
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
-                  :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker,
-                  :subagent_supervisor, :subagent_notice_router, :recorder, :created_at,
-                  :ui_dialog, :ui_approval
+                  :buffer_manager, :snapshot_store, :context_index, :ast_graph, :cache_store,
+                  :guard, :tool_registry, :llm_router, :shell, :broadcaster, :approval_broker,
+                  :subagent_tracker, :subagent_supervisor, :subagent_notice_router, :recorder,
+                  :created_at, :ui_dialog, :ui_approval, :headless_commands
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
@@ -156,6 +153,18 @@ module Rubik
 
           @conversation_history = normalized
           @conversation_history.size
+        end
+      end
+
+      # Clears in-memory conversation turns during an active turn (!clear).
+      # Unlike load_history!, this is safe to call while @turn_active is true.
+      def clear_conversation!
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot clear history because session #{@id} is disposed." if @disposed
+
+          count = @conversation_history.size
+          @conversation_history = []
+          count
         end
       end
 
