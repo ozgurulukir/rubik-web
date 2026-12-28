@@ -54,14 +54,26 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 ### Asynchronous Goal Mode
 
-`POST /sessions/:id/goals` runs `Rubik::Orchestrator::Loop#run(..., goal_mode: true)` on a dedicated worker thread so Puma request threads never block on the LLM. It shares the session's single-active-turn slot: overlapping goal or turn starts return `409 Conflict`. Routing uses `task_type: :goal`; the step budget defaults to `agent.goal_max_steps` (100) and can be overridden per request with `steps` (1–10,000).
+`POST /sessions/:id/goals` runs `Rubik::Orchestrator::Loop#run(..., goal_mode: true)` on a dedicated worker thread so
+Puma request threads never block on the LLM. It shares the session's single-active-turn slot: overlapping goal or turn
+starts return `409 Conflict`. Routing uses `task_type: :goal`; the step budget defaults to `agent.goal_max_steps` (100)
+and can be overridden per request with `steps` (1–10,000).
 
-For the duration of the run, rubik's UI-agnostic goal coeffects are provided on the session's `Rubik::Runtime::Context`:
+For the duration of the run, rubik's UI-agnostic goal coeffects are provided on the session's
+`Rubik::Runtime::Context`:
 
-- `Rubik::Coeffects::GOAL_STATE` — a `Rubik::Orchestrator::GoalState` started with `start!(goal_text, goal_steps)`; backs `rubik://goal/state` and emits `goal_finished` / `goal_suspended` on the EventBus. It remains readable after the run as the last goal snapshot.
-- `Rubik::Coeffects::GOAL_LEDGER` — when `goal.ledger.enabled` is true, a `Rubik::Orchestrator::GoalLedger::Ledger.create!` (with `STORAGE_STORE` and `DMESG` resolved from the session context) backs `rubik://goal/ledger` and advertises `update_goal_ledger` to the model.
+- `Rubik::Coeffects::GOAL_STATE` — a `Rubik::Orchestrator::GoalState` started with `start!(goal_text, goal_steps)`;
+  backs `rubik://goal/state` and emits `goal_finished` / `goal_suspended` on the EventBus. It remains readable after
+  the run as the last goal snapshot.
+- `Rubik::Coeffects::GOAL_LEDGER` — when `goal.ledger.enabled` is true, a
+  `Rubik::Orchestrator::GoalLedger::Ledger.create!` (with `STORAGE_STORE` and `DMESG` resolved from the session
+  context) backs `rubik://goal/ledger` and advertises `update_goal_ledger` to the model.
 
-On terminal completion, failure, or cancellation the ledger is finalized and revoked via `Rubik::Runtime::Manager#unprovide(Rubik::Coeffects::GOAL_LEDGER)` — the same public API rubik's CLI uses — so subsequent regular turns no longer advertise `update_goal_ledger`. Cancellation is cooperative through `Rubik::Orchestrator::TaskCancellation` (the same token as regular turns) and session disposal drains the worker before disposing the runtime context. All goal SSE payloads pass through `PayloadSanitizer`.
+On terminal completion, failure, or cancellation the ledger is finalized and revoked via
+`Rubik::Runtime::Manager#unprovide(Rubik::Coeffects::GOAL_LEDGER)` — the same public API rubik's CLI uses — so
+subsequent regular turns no longer advertise `update_goal_ledger`. Cancellation is cooperative through
+`Rubik::Orchestrator::TaskCancellation` (the same token as regular turns) and session disposal drains the worker before
+disposing the runtime context. All goal SSE payloads pass through `PayloadSanitizer`.
 
 ### Virtual Buffer (Staged Edits)
 
@@ -160,7 +172,8 @@ Events streamed on `GET /sessions/:id/events` include:
 - Quality actions: `quality_action_started`, `quality_action_output`, `quality_action_completed`
 - Auto-apply failures: `auto_apply_failed`
 - Approvals: `approval_requested`, `approval_resolved`
-- Goal mode: `goal_started`, `goal_progress`, `goal_ledger_updated`, `goal_completed`, `goal_cancelled`, `goal_failed`, `goal_finished`, `goal_suspended`
+- Goal mode: `goal_started`, `goal_progress`, `goal_ledger_updated`, `goal_completed`, `goal_cancelled`,
+  `goal_failed`, `goal_finished`, `goal_suspended`
 - Subagents: `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
   `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
 
