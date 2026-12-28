@@ -88,6 +88,23 @@ class TestBangCommands < Minitest::Test
     assert_empty @provider.calls
   end
 
+  def test_model_role_requires_exactly_one_role_argument
+    @session.set_model!(model: "model-one", role: "default")
+
+    missing_output = completed_output(run_turn_with_events("!model role"))
+    assert_includes missing_output, "Command !model failed: Usage: !model [<name> | role <role>]"
+    assert_equal "model-one", @session.active_model
+
+    extra_output = completed_output(run_turn_with_events("!model role fast extra"))
+    assert_includes extra_output, "Command !model failed: Usage: !model [<name> | role <role>]"
+    assert_equal "default", @session.active_role
+
+    valid_output = completed_output(run_turn_with_events("!model role fast"))
+    assert_equal "fast", @session.active_role
+    assert_includes valid_output, "(role: fast)"
+    assert_empty @provider.calls
+  end
+
   def test_diff_and_buffers_show_staged_changes_without_touching_disk
     @session.buffer_manager.write("hello.txt", "updated\n")
 
@@ -200,6 +217,19 @@ class TestBangCommands < Minitest::Test
     assert_equal "Next normal prompt", history.first[:content]
   end
 
+  def test_failed_clear_does_not_wipe_conversation_history
+    run_turn_with_events("A normal prompt")
+    assert_equal 2, @session.conversation_history.size
+
+    @session.headless_commands.registry.register_command("clear", description: "Failing clear") do |_args, _ctx|
+      raise "clear rejected"
+    end
+
+    output = completed_output(run_turn_with_events("!clear"))
+    assert_includes output, "Command !clear failed: clear rejected"
+    assert_equal 4, @session.conversation_history.size
+  end
+
   def test_multiline_bang_block_dispatches_each_line
     output = completed_output(run_turn_with_events("!status\n!buffers\n!help status"))
 
@@ -257,13 +287,20 @@ class TestBangCommands < Minitest::Test
   end
 
   def test_history_subagents_and_context_commands_render_safely
-    run_turn_with_events("!history")
-    run_turn_with_events("!subagents")
-    output = completed_output(run_turn_with_events("!context"))
+    secret = "sk-ant-api03-#{'B' * 30}"
+    run_turn_with_events("Remember --api-key=#{secret}")
+    history_output = completed_output(run_turn_with_events("!history"))
+    assert_includes history_output, "[user"
+    refute_includes history_output, secret
 
-    assert_includes output, "Indexed files:"
-    assert_includes output, "AST symbols:"
-    assert_empty @provider.calls
+    subagents_output = completed_output(run_turn_with_events("!subagents"))
+    assert_includes subagents_output, "Live subagents: 0"
+    assert_includes subagents_output, "No subagent events."
+
+    context_output = completed_output(run_turn_with_events("!context"))
+    assert_includes context_output, "Indexed files:"
+    assert_includes context_output, "AST symbols:"
+    assert_equal 1, @provider.calls.size
   end
 
   def test_http_turn_and_sse_stream_render_bang_output_as_assistant_message

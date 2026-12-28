@@ -114,7 +114,9 @@ module Rubik
       def model(args, ctx)
         info = if args.empty?
                  @model_service.list_models
-               elsif args.first == "role" && args[1]
+               elsif args.first == "role"
+                 raise ArgumentError, "Usage: !model [<name> | role <role>]" unless args.size == 2
+
                  @model_service.switch_model(role: args[1])
                else
                  @model_service.switch_model(model: args.join(" "))

@@ -39,11 +39,14 @@ module Rubik
 
         lines = parser.bang_command_block?(text) ? parser.command_block_lines(text) : [text]
         runner = @shell.command_runner
+        cleared = false
         outputs = lines.map do |line|
           Rubik::Orchestrator::CancelledError.check!(token: token, check: -> { cancel_requested? })
-          format_bang_result(runner.run(line))
+          res = runner.run(line)
+          cleared = true if res[:status] == :ok && res[:command] == "clear"
+          format_bang_result(res)
         end
-        [outputs.join("\n"), lines.any? { |line| parser.parse(line).command_name == "clear" }]
+        [outputs.join("\n"), cleared]
       end
 
       def format_bang_result(result)
