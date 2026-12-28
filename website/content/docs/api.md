@@ -1,0 +1,101 @@
+---
+title: "HTTP & SSE API Reference"
+order: 1
+category: "Reference"
+description: "Complete reference for rubik-web HTTP endpoints, security headers, status codes and Server-Sent Events types."
+---
+
+# HTTP & SSE API Reference
+
+This page documents the HTTP and Server-Sent Events (SSE) surface exposed by `Rubik::Web::App` (`lib/rubik/web/app.rb`)
+in v0.4.0.
+
+## Security & headers
+
+- **Host validation:** `Rack::Protection::HostAuthorization` checks every request (including `/auth`). Loopback mode
+  permits `localhost`, `127.0.0.1`, `[::1]`, `::1`; wildcard `--allow-remote` binds also permit local non-loopback
+  interface addresses and the configured `--host`. Invalid hosts return `403 Forbidden`.
+- **CSRF protection:** all `POST` and `DELETE` requests require a valid CSRF token (`X-CSRF-Token` header or form
+  parameter) issued by Roda `route_csrf`. Missing or invalid tokens return `403 Forbidden`.
+- **Remote authentication:** loopback mode has no auth middleware. With `--allow-remote` and `--token` (or
+  `RUBIK_WEB_TOKEN`), `BrowserAuth` accepts `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring `HttpOnly`
+  cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS) from the CSRF-guarded `/auth` login form.
+  Unauthenticated requests return `401 Unauthorized`.
+- **Response headers:** strict `Content-Security-Policy` (`default-src 'self'`), `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`; auth responses send `Cache-Control: no-store`; static assets use
+  `Cache-Control: public, max-age=0, must-revalidate`.
+
+## UI & health
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Render the three-pane workspace HTML shell |
+| `GET` | `/health` | Return JSON status (`ok`) and `rubik-web` version |
+
+## Sessions & history
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/sessions` | List active and persisted historical sessions |
+| `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
+| `GET` | `/sessions/:id/status` | JSON snapshot: `id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `disposed`, `created_at`, `history_size`; `404` if unknown |
+| `GET` | `/sessions/:id/transcript` | Read persisted transcript entries (`404` if not found) |
+| `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
+| `DELETE` | `/sessions/:id` | Delete a persisted transcript and dispose the session (`400` invalid id, `404` unknown, `409` active turn; CSRF required) |
+
+## Turns & streaming
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/sessions/:id/events` | Rack 3 SSE stream (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, 15s keepalive comments) |
+| `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). Returns `409 Conflict` if a turn is already active |
+| `POST` | `/sessions/:id/cancel` | Request cooperative cancellation of the currently active turn |
+
+## Virtual buffer (staged edits)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/sessions/:id/buffer` | Dirty file list, unified diff (`buffer_manager.diff_all`) and `stats: { files, additions, deletions }`. Strong SHA-256 `ETag`; matching `If-None-Match` returns `304 Not Modified` with an empty body |
+| `POST` | `/sessions/:id/buffer/apply` | Flush staged edits to disk (`paths`, optional `force: true` for baseline conflict override) |
+| `POST` | `/sessions/:id/buffer/discard` | Discard staged edits (`paths` or all dirty files) |
+
+## Interactive approvals
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/sessions/:id/approvals` | List pending approval / `ask_user` requests |
+| `POST` | `/sessions/:id/approvals/:approval_id` | Resolve (`decision`: `approve` / `deny`, optional `answer`). `404` unknown ID, `409` already resolved |
+
+## Models & subagents
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/sessions/:id/models` | List configured models/roles and active selection (allowlisted `role`, `provider`, `name` fields only) |
+| `POST` | `/sessions/:id/model` | Switch active model/role for the session |
+| `GET` | `/sessions/:id/subagents` | Recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status and result (`live`) |
+
+## SSE event types
+
+Events on `GET /sessions/:id/events` include:
+
+- **Turn lifecycle:** `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`,
+  `turn_completed`, `turn_cancelled`, `turn_error`
+- **Buffer updates:** `buffer_updated`
+- **Approvals:** `approval_requested`, `approval_resolved`
+- **Subagents:** `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
+  `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
+
+Periodic `: keepalive` comments every 15s keep connections healthy and detect dead clients. Sensitive keys are redacted
+before serialization.
+
+## Status codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `200` / `201` | Success / resource created |
+| `304` | Buffer unchanged (`If-None-Match` matched `ETag`) |
+| `400` | Invalid session id or request payload |
+| `401` | Missing or invalid remote auth credentials |
+| `403` | Invalid `Host` header, missing CSRF token or failed `Origin` check |
+| `404` | Unknown session, approval or transcript |
+| `409` | Overlapping turn, active-turn conflict or already-resolved approval |

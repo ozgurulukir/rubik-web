@@ -1,0 +1,35 @@
+# frozen_string_literal: true
+
+KRAMDOWN_OPTIONS = {
+  input: "GFM",
+  syntax_highlighter: "rouge",
+  syntax_highlighter_opts: {
+    css_class: "highlight",
+    line_numbers: false
+  }
+}.freeze
+
+# /docs/index.md -> /docs/index.html, /index.md -> /index.html
+compile "/**/index.md" do
+  filter :kramdown, KRAMDOWN_OPTIONS
+  layout "/default.*"
+  write "#{item.identifier.without_ext.sub(%r{/index\z}, '')}/index.html"
+end
+
+# /docs/getting-started.md -> /docs/getting-started/index.html (extensionless URL)
+compile "/**/*.md" do
+  filter :kramdown, KRAMDOWN_OPTIONS
+  layout "/default.*"
+  write "#{item.identifier.without_ext}/index.html"
+end
+
+compile "/sitemap.xml.erb" do
+  filter :erb
+  write "/sitemap.xml"
+end
+
+compile "/**/*" do
+  write item.identifier.to_s
+end
+
+layout "/**/*", :erb

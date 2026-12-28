@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<% @items.select { |item| item.identifier.to_s.end_with?('.md') }.sort_by { |item| output_dir(item) }.each do |item| %>
+  <url>
+    <loc><%= canonical_url(item) %></loc>
+  </url>
+<% end %>
+</urlset>
