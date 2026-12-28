@@ -183,3 +183,5 @@ Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
    follow-up `ozgurulukir/rubik-web#2`.
 3. Documented/frozen `on_step` event vocabulary and optional `Rubik::Host` convenience factory for future embedder
    ergonomics.
+4. UI-agnostic embedder Shell contract for post-apply context sync (`sync_context_and_ast`) — upstream
+   `ozgurulukir/rubik#1276`, follow-up `ozgurulukir/rubik-web#11`.
