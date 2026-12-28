@@ -49,34 +49,31 @@ module Rubik
       end
 
       def publish(event)
-        targets = @mutex.synchronize do
+        # Push while holding @mutex so close cannot pop a queue slot between a
+        # concurrent publish and the close sentinel insertion.
+        @mutex.synchronize do
           return 0 if @closed
 
-          @subscribers.dup
+          delivered = 0
+          @subscribers.each do |queue|
+            queue.push(event, true)
+            delivered += 1
+          rescue ThreadError
+            # Queue is full; drop event for this slow subscriber.
+            next
+          end
+          delivered
         end
-
-        delivered = 0
-        targets.each do |queue|
-          queue.push(event, true)
-          delivered += 1
-        rescue ThreadError
-          # Queue is full; drop event for this slow subscriber.
-          next
-        end
-        delivered
       end
 
       def close
-        targets = @mutex.synchronize do
+        @mutex.synchronize do
           return if @closed
 
           @closed = true
-          list = @subscribers.dup
+          @subscribers.each { |queue| push_close_sentinel(queue) }
           @subscribers.clear
-          list
         end
-
-        targets.each { |queue| push_close_sentinel(queue) }
         nil
       end
 
@@ -94,12 +91,9 @@ module Rubik
         queue.push(CLOSE_SENTINEL, true)
       rescue ThreadError
         # Make room for the close sentinel if the subscriber queue is full.
-        begin
-          queue.pop(true)
-          queue.push(CLOSE_SENTINEL, true)
-        rescue ThreadError
-          nil
-        end
+        # No publisher can refill the slot while @mutex is held.
+        queue.pop(true)
+        queue.push(CLOSE_SENTINEL, true)
       end
     end
   end

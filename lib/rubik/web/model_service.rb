@@ -28,9 +28,14 @@ module Rubik
 
         models = extract_allowlisted_models(@session.config)
         resolved_model = clean_model
-        if resolved_model.nil? && clean_role
+        if clean_role
           matched = models.find { |m| m[:role] == clean_role }
-          resolved_model = matched[:name] if matched
+          if matched
+            resolved_model ||= matched[:name]
+          elsif !models.empty?
+            available = models.map { |m| m[:role] }.join(", ")
+            raise ArgumentError, "Cannot switch to unknown role '#{clean_role}'. Available roles: #{available}."
+          end
         end
 
         @session.set_model!(model: resolved_model, role: clean_role)
@@ -50,7 +55,7 @@ module Rubik
         return [] if config.nil?
 
         entries = []
-        raw_models = config[:models] if config.respond_to?(:[])
+        raw_models = config.respond_to?(:[]) ? config[:models] : nil
 
         if raw_models.is_a?(Hash)
           raw_models.each do |role_key, spec|

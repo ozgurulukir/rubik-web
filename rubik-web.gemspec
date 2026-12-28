@@ -15,16 +15,18 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.4.0"
 
-  spec.files = Dir[
-    "lib/**/*.rb",
-    "public/**/*",
-    "views/**/*",
-    "bin/rubik-web",
-    "README.md",
-    "LICENSE*",
-    "CHANGELOG.md",
-    "docs/**/*.md"
-  ].select { |f| File.file?(f) }
+  spec.files = Dir.chdir(__dir__) do
+    Dir[
+      "lib/**/*.rb",
+      "public/**/*",
+      "views/**/*",
+      "bin/rubik-web",
+      "README.md",
+      "LICENSE*",
+      "CHANGELOG.md",
+      "docs/**/*"
+    ].select { |f| File.file?(f) }.sort
+  end
   spec.bindir        = "bin"
   spec.executables   = ["rubik-web"]
   spec.require_paths = ["lib"]
@@ -32,8 +34,9 @@ Gem::Specification.new do |spec|
   spec.add_dependency "puma", "~> 8.2"
   spec.add_dependency "rack-protection", "~> 4.1"
   spec.add_dependency "roda", "~> 3.111"
-  spec.add_dependency "rubik", ">= 0.23.0"
+  spec.add_dependency "rubik", ">= 0.25.0"
 
   spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"
   spec.metadata["rubygems_mfa_required"] = "true"
 end

@@ -2,19 +2,25 @@
 
 require "securerandom"
 require "rubik"
+require_relative "session_boot"
 
 module Rubik
   module Web
     class Session
+      include SessionBoot
       include SessionEvents
+      include SessionBangCommands
+      include SessionTurnExecution
+      include SessionTurns
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
+      # Upper bound for a worker to observe cooperative cancellation during
+      # disposal; a provider that ignores cancellation must not hang teardown.
+      DISPOSE_WORKER_TIMEOUT = 10.0
 
       class TurnInProgressError < Rubik::Web::Error; end
       class DisposedError < Rubik::Web::Error; end
       class TurnCancelledError < Rubik::Web::Error; end
-
-      RecorderFacade = Struct.new(:session_id, keyword_init: true)
 
       # Explicit per-session Shell facade passed to Rubik::Orchestrator::Loop
       # and Rubik::Tools::Registry.build_default. Never reads or mutates
@@ -27,17 +33,36 @@ module Rubik
         :runtime_manager,
         :event_bus,
         :context_index,
+        :ast_graph,
+        :cache_store,
         :lsp_manager,
         :tool_registry,
+        :subagent_supervisor,
+        :commands,
+        :command_registry,
+        :command_runner,
         keyword_init: true
-      )
+      ) do
+        def sync_context_and_ast(files)
+          Rubik::ShellSync.sync!(
+            files,
+            root_dir: buffer_manager&.root_dir || Dir.pwd,
+            context_index: context_index,
+            ast_graph: ast_graph,
+            lsp_manager: lsp_manager,
+            cache_store: cache_store
+          )
+        end
+      end
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
-                  :buffer_manager, :snapshot_store, :context_index, :tool_registry,
-                  :llm_router, :shell, :broadcaster, :approval_broker, :subagent_tracker
+                  :buffer_manager, :snapshot_store, :context_index, :ast_graph, :cache_store,
+                  :guard, :tool_registry, :llm_router, :shell, :broadcaster, :approval_broker,
+                  :subagent_tracker, :subagent_supervisor, :subagent_notice_router, :recorder,
+                  :created_at, :ui_dialog, :ui_approval, :headless_commands
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
-                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil)
+                     model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil)
         @id = (id || SecureRandom.hex(8)).to_s
         validate_id!(@id)
         @root_dir = File.expand_path(root_dir)
@@ -46,75 +71,27 @@ module Rubik
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
+        @state_cv = ConditionVariable.new
         @turn_active = false
         @cancel_requested = false
         @worker_thread = nil
+        @active_loop = nil
+        @active_cancel_token = nil
+        @autonomous_turn = false
         @disposed = false
         @conversation_history = []
+        @created_at = Time.now
 
-        @runtime_manager = Rubik::Runtime::Manager.new
-        @context = @runtime_manager.context.extend
-
-        @broadcaster = Broadcaster.new
-        @context.on_dispose { @broadcaster.close }
-
-        @approval_broker = ApprovalBroker.new(
-          on_event: ->(event, data) { @broadcaster.publish(event: event, data: data.merge(session_id: @id)) }
-        )
-        @context.on_dispose { @approval_broker.cancel_all! }
-
-        @subagent_tracker = SubagentTracker.new
-        @owns_event_bus = event_bus.nil?
-        @event_bus = event_bus || Rubik::EventBus.new
-        @context.on_dispose { @event_bus.stop } if @owns_event_bus
-        subscribe_event_bus!
-
-        @config = config || Rubik::Config.new(root_dir: @root_dir)
-        @config.event_bus = @event_bus
-
-        @buffer_manager = Rubik::Buffer::Manager.new(
-          root_dir: @root_dir,
-          event_bus: @event_bus,
-          config: @config
-        )
-        @snapshot_store = Rubik::Buffer::SnapshotStore.new(
-          storage_dir: snapshot_dir || default_snapshot_dir
-        )
-        @buffer_manager.snapshot_store = @snapshot_store
-
-        @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
-        @shell = ShellFacade.new(
-          session_id: @id,
-          recorder: RecorderFacade.new(session_id: @id),
-          buffer_manager: @buffer_manager,
-          config: @config,
-          runtime_manager: @runtime_manager,
-          event_bus: @event_bus,
-          context_index: @context_index,
-          lsp_manager: nil,
-          tool_registry: nil
-        )
-        @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
-
-        @tool_registry = Rubik::Tools::Registry.build_default(
-          buffer_manager: @buffer_manager,
-          shell: @shell,
-          runtime_manager: @runtime_manager,
-          config: @config,
-          root_dir: @root_dir,
-          context_index: @context_index
-        )
-        @shell.tool_registry = @tool_registry
-
-        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
-      end
-
-      def turn_active?
-        @state_mutex.synchronize { @turn_active }
-      end
-
-      def cancel_requested?
-        @state_mutex.synchronize { @cancel_requested }
+        begin
+          boot_runtime!(event_bus)
+          boot_recorder!(sessions_dir)
+          boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
+          @subagent_notice_router = SubagentNoticeRouter.new(self)
+          @subagent_notice_router.wire!
+        rescue StandardError
+          dispose!
+          raise
+        end
       end
 
       def request_approval(kind:, title:, details: {}, options: nil, timeout: ApprovalBroker::DEFAULT_TIMEOUT)
@@ -123,25 +100,24 @@ module Rubik
         @approval_broker.request(kind: kind, title: title, details: details, options: options, timeout: timeout)
       end
 
-      # rubocop:disable-next Naming/PredicateMethod
-      def cancel_turn
-        worker = nil
-        active = @state_mutex.synchronize do
-          next false unless @turn_active
-
-          @cancel_requested = true
-          worker = @worker_thread
-          true
-        end
-        @approval_broker.cancel_all!
-        return false unless active
-
-        worker.raise(TurnCancelledError, "Turn cancelled by user") if worker&.alive? && worker != Thread.current
-        true
-      end
-
       def disposed?
         @state_mutex.synchronize { @disposed }
+      end
+
+      def status
+        @state_mutex.synchronize do
+          {
+            id: @id,
+            root_dir: @root_dir,
+            model: @model,
+            role: @role,
+            turn_active: @turn_active,
+            cancel_requested: @cancel_requested,
+            disposed: @disposed,
+            created_at: @created_at.iso8601,
+            history_size: @conversation_history.size
+          }
+        end
       end
 
       def conversation_history
@@ -169,15 +145,7 @@ module Rubik
       def load_history!(messages)
         raise ArgumentError, "History messages must be an Array." unless messages.is_a?(Array)
 
-        normalized = messages.filter_map do |msg|
-          next unless msg.is_a?(Hash)
-
-          role = (msg[:role] || msg["role"]).to_s
-          content = (msg[:content] || msg["content"]).to_s
-          next unless ["user", "assistant"].include?(role) && !content.strip.empty?
-
-          { role: role, content: content }
-        end
+        normalized = normalize_history_messages(messages)
 
         @state_mutex.synchronize do
           raise DisposedError, "Cannot load history because session #{@id} is disposed." if @disposed
@@ -188,172 +156,73 @@ module Rubik
         end
       end
 
+      # Clears in-memory conversation turns during an active turn (!clear).
+      # Unlike load_history!, this is safe to call while @turn_active is true.
+      def clear_conversation!
+        @state_mutex.synchronize do
+          raise DisposedError, "Cannot clear history because session #{@id} is disposed." if @disposed
+
+          count = @conversation_history.size
+          @conversation_history = []
+          count
+        end
+      end
+
       def with_buffer_lock(&)
         @turn_mutex.synchronize(&)
       end
 
-      def run_turn(prompt, on_step: nil, model: nil, plan_only: false)
-        acquire_turn_slot!
-
-        begin
-          execute_turn(prompt, on_step: on_step, model: model, plan_only: plan_only)
-        ensure
-          release_turn_slot!
-        end
-      end
-
-      def start_turn(prompt, model: nil, plan_only: false)
-        acquire_turn_slot!
-
-        thread = Thread.new do
-          raise TurnCancelledError if cancel_requested?
-
-          @broadcaster.publish(
-            event: "turn_started",
-            data: { session_id: @id, prompt: prompt.to_s, plan_only: plan_only }
-          )
-
-          result = execute_turn(
-            prompt,
-            on_step: lambda { |ev|
-              raise TurnCancelledError if cancel_requested?
-
-              @broadcaster.publish(normalize_step_event(ev))
-            },
-            model: model,
-            plan_only: plan_only
-          )
-
-          raise TurnCancelledError if cancel_requested?
-
-          @broadcaster.publish(
-            event: "turn_completed",
-            data: { session_id: @id, output: extract_assistant_text(result) }
-          )
-        rescue TurnCancelledError
-          @broadcaster.publish(
-            event: "turn_cancelled",
-            data: { session_id: @id }
-          )
-        rescue => e
-          if cancel_requested?
-            @broadcaster.publish(
-              event: "turn_cancelled",
-              data: { session_id: @id }
-            )
-          else
-            @broadcaster.publish(
-              event: "turn_error",
-              data: { session_id: @id, error: e.class.name, message: sanitize_error_message(e) }
-            )
-          end
-        ensure
-          Thread.handle_interrupt(TurnCancelledError => :never) do
-            @state_mutex.synchronize do
-              @worker_thread = nil
-              @turn_active = false
-              @cancel_requested = false
-            end
-          end
-        end
-
-        @state_mutex.synchronize { @worker_thread = thread if @turn_active }
-        thread
-      end
-
       def dispose!
-        worker = nil
         already_disposed = @state_mutex.synchronize do
           next true if @disposed
 
           @disposed = true
-          worker = @worker_thread
+          @cancel_requested = true if @turn_active
           false
         end
         return nil if already_disposed
 
-        @approval_broker.cancel_all!
-        @broadcaster.close
+        # Cancel cooperative work and pending approvals before tearing down
+        # the runtime: the worker observes the token while its context and
+        # subagent supervisor are still alive.
         cancel_turn
-        worker.join(1.0) if worker && worker != Thread.current
-        @context.dispose
-        @runtime_manager.dispose!
+        @approval_broker&.dispose!
+        @broadcaster&.close
+
+        await_worker_shutdown
+        @context&.dispose
+        @runtime_manager&.dispose!
         nil
       end
 
       private
 
-      def validate_id!(value)
-        return if ID_PATTERN.match?(value)
+      # Waits until the turn slot is released AND the worker thread has
+      # exited, so a registration racing with dispose! cannot join after the
+      # runtime is gone. Skipped when called from the worker itself to avoid
+      # self-deadlock.
+      def await_worker_shutdown
+        worker = @state_mutex.synchronize { @worker_thread }
+        return if worker == Thread.current
 
-        raise ArgumentError, "Invalid session id '#{value}'. Allowed characters: letters, digits, underscores, hyphens."
-      end
-
-      def execute_turn(prompt, on_step:, model:, plan_only:)
-        @turn_mutex.synchronize do
-          active_provider, active_model = resolve_provider_and_model(prompt, model)
-          history_snapshot = conversation_history
-
-          loop_runner = Rubik::Orchestrator::Loop.new(
-            provider: active_provider,
-            tool_registry: @tool_registry,
-            model: active_model,
-            on_step: on_step,
-            shell: @shell
-          )
-
-          result = loop_runner.run(
-            prompt,
-            model: active_model,
-            plan_only: plan_only,
-            conversation_history: history_snapshot
-          )
-
-          record_turn_history!(prompt, result)
-          result
-        end
-      end
-
-      def default_snapshot_dir
-        File.join(Rubik::Platform.home_dir, ".rubik", "snapshots", "web-#{@id}")
-      end
-
-      def acquire_turn_slot!
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + DISPOSE_WORKER_TIMEOUT
         @state_mutex.synchronize do
-          raise DisposedError, "Cannot run turn because session #{@id} is disposed." if @disposed
-          raise TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
+          while @turn_active
+            remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            break if remaining <= 0
 
-          @turn_active = true
-          @cancel_requested = false
+            @state_cv.wait(@state_mutex, remaining)
+          end
+          worker ||= @worker_thread
         end
-      end
+        return if worker.nil? || worker == Thread.current
 
-      def release_turn_slot!
-        @state_mutex.synchronize { @turn_active = false }
-      end
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        worker.join(remaining) if remaining.positive?
+        return unless worker.alive?
+        return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
 
-      def resolve_provider_and_model(prompt, requested_model)
-        current_model, current_role = @state_mutex.synchronize { [@model, @role] }
-        if @provider
-          [@provider, requested_model || current_model]
-        else
-          routed = @llm_router.route(prompt: prompt, task_type: current_role)
-          [routed[:provider], requested_model || current_model || routed[:model]]
-        end
-      end
-
-      def record_turn_history!(prompt, result)
-        assistant_text = extract_assistant_text(result)
-        @state_mutex.synchronize do
-          @conversation_history << { role: "user", content: prompt.to_s }
-          @conversation_history << { role: "assistant", content: assistant_text } unless assistant_text.empty?
-        end
-      end
-
-      def extract_assistant_text(result)
-        return result.to_s unless result.is_a?(Hash)
-
-        (result[:output] || result[:content] || result[:final_answer] || result[:text] || "").to_s
+        Rubik::Log.warn(:web, "[Session] turn worker for session #{@id} did not stop within #{DISPOSE_WORKER_TIMEOUT}s dispose timeout")
       end
     end
   end

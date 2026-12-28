@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= page_title %></title>
+  <meta name="description" content="<%= page_description %>">
+  <link rel="canonical" href="<%= canonical_url %>">
+  <meta property="og:title" content="<%= page_title %>">
+  <meta property="og:description" content="<%= page_description %>">
+  <meta property="og:url" content="<%= canonical_url %>">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#141312" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="<%= rel_url('assets/favicon.svg') %>" type="image/svg+xml">
+  <link rel="stylesheet" href="<%= rel_url('assets/style.css') %>">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('rubik-web-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="<%= rel_url('') %>" aria-label="<%= site_title %> home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="3" y="3" width="26" height="26" rx="7" stroke="currentColor" stroke-width="2"/>
+            <path d="M16 3v12.5M16 15.5L27.5 9.2M16 15.5L4.5 9.2M16 15.5V29M16 15.5L27.5 22.8M16 15.5L4.5 22.8" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>
+            <circle cx="16" cy="15.5" r="3" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-text"><%= site_title %></span>
+        <span class="brand-version">v<%= site_version %></span>
+      </a>
+
+      <nav class="top-nav" aria-label="Main navigation">
+        <a href="<%= rel_url('') %>"<%= ' aria-current="page"' unless @item.identifier.to_s.start_with?('/docs/') %>>Home</a>
+        <a href="<%= rel_url('docs/') %>"<%= ' aria-current="page"' if @item.identifier.to_s.start_with?('/docs/') %>>Docs</a>
+        <a href="<%= rel_url('docs/api/') %>">API</a>
+        <a href="<%= github_url %>" rel="noopener noreferrer" target="_blank">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle dark / light theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="icon-btn menu-toggle" type="button" aria-label="Toggle documentation menu" aria-expanded="false" aria-controls="docs-sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+<% if @item.identifier.to_s.start_with?('/docs/') %>
+  <% pages = docs_pages %>
+  <% index = pages.index { |page| page.identifier == @item.identifier } %>
+  <div class="docs-shell">
+    <div class="sidebar-backdrop" hidden></div>
+    <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+      <div class="sidebar-head">
+        <span class="sidebar-label">Documentation</span>
+        <button class="sidebar-close icon-btn" type="button" aria-label="Close documentation menu">×</button>
+      </div>
+      <nav class="sidebar-nav">
+        <% docs_categories.each do |category| %>
+          <div class="sidebar-group">
+            <p class="sidebar-category"><%= category %></p>
+            <ul>
+              <% docs_pages.select { |page| page[:category].to_s == category }.each do |page| %>
+                <li>
+                  <a href="<%= rel_url(output_dir(page)) %>"<%= ' aria-current="page" class="is-active"' if active_page?(page) %>><%= page[:title] %></a>
+                </li>
+              <% end %>
+            </ul>
+          </div>
+        <% end %>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="<%= github_url %>" rel="noopener noreferrer" target="_blank">View on GitHub ↗</a>
+        <span>v<%= site_version %> · <%= site_license %></span>
+      </div>
+    </aside>
+
+    <main class="docs-main" id="main">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="<%= rel_url('') %>">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="<%= rel_url('docs/') %>">Docs</a>
+        <% if @item[:title] != 'Documentation' %>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page"><%= @item[:title] %></span>
+        <% end %>
+      </nav>
+
+      <article class="prose">
+        <%= yield %>
+      </article>
+
+      <% if index %>
+        <nav class="pager" aria-label="Documentation pages">
+          <% if index > 0 %>
+            <% prev_page = pages[index - 1] %>
+            <a class="pager-link pager-prev" href="<%= rel_url(output_dir(prev_page)) %>">
+              <span>← Previous</span><strong><%= prev_page[:title] %></strong>
+            </a>
+          <% else %>
+            <span></span>
+          <% end %>
+          <% if index < pages.length - 1 %>
+            <% next_page = pages[index + 1] %>
+            <a class="pager-link pager-next" href="<%= rel_url(output_dir(next_page)) %>">
+              <span>Next →</span><strong><%= next_page[:title] %></strong>
+            </a>
+          <% end %>
+        </nav>
+      <% end %>
+    </main>
+  </div>
+<% else %>
+  <main id="main">
+    <%= yield %>
+  </main>
+<% end %>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong><%= site_title %></strong>
+        <p><%= site_tagline %></p>
+      </div>
+      <nav aria-label="Footer navigation">
+        <a href="<%= rel_url('docs/') %>">Documentation</a>
+        <a href="<%= rel_url('docs/api/') %>">API Reference</a>
+        <a href="<%= rubygems_url %>" rel="noopener noreferrer" target="_blank">RubyGems ↗</a>
+        <a href="<%= github_url %>" rel="noopener noreferrer" target="_blank">GitHub ↗</a>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span><%= site_license %> License · <%= site_title %> v<%= site_version %></span>
+      <span>Built with nanoc · Zero build chain, pure Ruby</span>
+    </div>
+  </footer>
+
+  <script src="<%= rel_url('assets/site.js') %>" defer></script>
+</body>
+</html>

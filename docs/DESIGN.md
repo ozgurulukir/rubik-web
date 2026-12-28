@@ -4,15 +4,22 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 ## 1. Overview & Goals
 
-`rubik-web` is a standalone, publishable Ruby gem that provides a local, zero-build Web UI for the `rubik` AI coding agent runtime.
+`rubik-web` is a standalone, publishable Ruby gem that provides a local, zero-build Web UI for the `rubik` AI coding
+agent runtime.
 
-By living in a separate repository from `rubik`, it keeps the core CLI gem free of web dependencies (Rack, Puma, Roda, frontend assets) while exercising `rubik`'s programmatic embedding API as a first-class external consumer.
+By living in a separate repository from `rubik`, it keeps the core CLI gem free of web dependencies (Rack, Puma, Roda,
+frontend assets) while exercising `rubik`'s programmatic embedding API as a first-class external consumer.
 
 ### Design Principles
-- **Zero-build frontend:** No Node.js, npm, or asset bundler. All frontend libraries are vendored as static files in `public/vendor/`.
-- **SSE-first reactivity:** Stream LLM tokens, tool calls, retries, and buffer changes directly from Ruby to the browser over Rack 3 `text/event-stream` using Datastar.
-- **Local-first security:** Loopback-only by default, DNS rebinding protection, CSRF protection, and strict workspace confinement via `Rubik::Buffer::Manager`.
-- **Clean lifecycle:** Every session owns an isolated `Rubik::Runtime::Context` child (`ctx.extend`) with deterministic LIFO disposal.
+
+- **Zero-build frontend:** No Node.js, npm, or asset bundler. All frontend libraries are vendored as static files in
+  `public/vendor/`.
+- **SSE-first reactivity:** Stream LLM tokens, tool calls, retries, and buffer changes directly from Ruby to the browser
+  over Rack 3 `text/event-stream` using Datastar.
+- **Local-first security:** Loopback-only by default, DNS rebinding protection, CSRF protection, and strict workspace
+  confinement via `Rubik::Buffer::Manager`.
+- **Clean lifecycle:** Every session owns an isolated `Rubik::Runtime::Context` child (`ctx.extend`) with deterministic
+  LIFO disposal.
 
 ---
 
@@ -20,7 +27,7 @@ By living in a separate repository from `rubik`, it keeps the core CLI gem free 
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Agent Runtime** | `rubik` (`>= 0.22`) | Embedded directly in-process via public Ruby API |
+| **Agent Runtime** | `rubik` (`>= 0.25.0`) | Embedded directly in-process via public Ruby API |
 | **Web Framework** | **Roda 3** (`~> 3.111`) | Minimal footprint, routing tree, built-in `:streaming`, `:json`, `:render`, `:public`, `:route_csrf` plugins |
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
@@ -62,25 +69,43 @@ flowchart LR
 ## 4. Core Components
 
 ### 4.1 `Rubik::Web::Server` (CLI & Puma Bootstrap)
+
 - Launched via `bin/rubik-web`.
-- Defaults: `--host 127.0.0.1`, `--port 4567`, `--root Dir.pwd`.
-- Refuses non-loopback `--host` unless `--allow-remote` and an auth token are explicitly configured.
+- Defaults: `--host 127.0.0.1`, `--port 4567`, `--root Dir.pwd`; `--open` launches the default browser (`open`,
+  `rundll32`, or `xdg-open`) once Puma starts.
+- Refuses non-loopback `--host` unless `--allow-remote` and an auth token (`--token` or `RUBIK_WEB_TOKEN`) are
+  explicitly configured.
+- When a token is present, wraps the app in `BrowserAuth` (Bearer token or HMAC-signed, expiring `HttpOnly`
+  `rubik_web_auth` cookie from the CSRF-guarded `/auth` login form, `SameSite=Strict`, `Secure` on HTTPS) and
+  `Rack::Protection::HostAuthorization` so the login page is protected too. Permitted hosts are the loopback hosts plus,
+  for wildcard binds (`0.0.0.0`, `::`, `[::]`), local non-loopback interface addresses from `Socket.ip_address_list` and
+  the configured host.
 - Registers `INT`/`TERM` traps to dispose all active sessions (`Runtime::Manager#dispose!`) before Puma exits.
 
 ### 4.2 `Rubik::Web::App < Roda`
-- Plugins: `:streaming`, `:json`, `:json_parser`, `:render`, `:public`, `:route_csrf`, `:error_handler`, `:halt`.
-- Middleware: `Rack::Protection::HostAuthorization` allowing `localhost`, `127.0.0.1`, `[::1]`.
+
+- Plugins: `:default_headers`, `:sessions`, `:route_csrf`, `:streaming`, `:all_verbs`, `:json`, `:json_parser`,
+  `:public`, `:halt`, `:error_handler`.
+- Middleware: `Rack::Protection::HostAuthorization` allowing `localhost`, `127.0.0.1`, `[::1]`, `::1` (plus local
+  interface hosts when `--allow-remote` is used).
 - Route groups (full reference in [docs/api.md](api.md)):
   - `GET /`, `GET /health` — Main workspace UI shell (ERB) and health check.
-  - `GET /sessions`, `GET /sessions/:id/transcript`, `POST /sessions/:id/resume` — Session history listing, transcript viewing, and session resume.
-  - `GET /sessions/:id/events` — Rack 3 SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`).
-  - `POST /sessions/:id/turns`, `POST /sessions/:id/cancel` — Start or cancel an agent turn (`409 Conflict` on overlapping turns).
-  - `GET /sessions/:id/buffer`, `POST /sessions/:id/buffer/apply`, `POST /sessions/:id/buffer/discard` — Inspect, apply (with conflict detection), or discard staged edits.
-  - `GET /sessions/:id/approvals`, `POST /sessions/:id/approvals/:approval_id` — List and resolve pending interactive approval / `ask_user` prompts.
+  - `GET /sessions`, `POST /sessions`, `GET /sessions/:id/status`, `GET /sessions/:id/transcript`,
+    `POST /sessions/:id/resume`, `DELETE /sessions/:id` — Session history listing, creating/activating a fresh session,
+    JSON status snapshot, transcript viewing, session resume, and deletion.
+  - `GET /sessions/:id/events` — Rack 3 SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`,
+    `X-Accel-Buffering: no`).
+  - `POST /sessions/:id/turns`, `POST /sessions/:id/cancel` — Start or cancel an agent turn (`409 Conflict` on
+    overlapping turns).
+  - `GET /sessions/:id/buffer`, `POST /sessions/:id/buffer/apply`, `POST /sessions/:id/buffer/discard` — Inspect, apply
+    (with conflict detection), or discard staged edits.
+  - `GET /sessions/:id/approvals`, `POST /sessions/:id/approvals/:approval_id` — List and resolve pending interactive
+    approval / `ask_user` prompts.
   - `GET /sessions/:id/models`, `POST /sessions/:id/model` — List and switch configured models/roles.
   - `GET /sessions/:id/subagents` — Live subagent activity snapshot.
 
 ### 4.3 `Rubik::Web::Session` & `SessionManager`
+
 - Each session binds to a workspace `root_dir` and owns:
   - `Rubik::Runtime::Manager` (or child `ctx.extend`)
   - `Rubik::Config`
@@ -88,29 +113,47 @@ flowchart LR
   - `Rubik::Context::Index`
   - `Rubik::Tools::Registry.build_default(...)`
   - `Rubik::LLM::Router`
-  - Minimal `Shell` facade passed explicitly to `Rubik::Orchestrator::Loop` (never touching `Rubik.current_shell`)
+  - Minimal `Shell` facade passed explicitly to `Rubik::Orchestrator::Loop` (never touching `Rubik.current_shell`),
+    carrying the headless `CommandRegistry` / `CommandRunner` for bang commands
   - `Mutex` guarding turn execution and buffer mutations
-- Disposal (`session.dispose!`) unsubscribes `EventBus` listeners, cancels any active turn, and calls `runtime_manager.dispose!`.
+- Disposal (`session.dispose!`) unsubscribes `EventBus` listeners, cancels any active turn, and calls
+  `runtime_manager.dispose!`.
 
 ### 4.4 SSE Event Bridge (`on_step` → Rack 3 SSE)
-Note: `Rubik::LLM::SSEParser` is for parsing *inbound* HTTP streams from LLM providers; `rubik-web` does not need to call it directly. Instead:
-1. `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` captures all step events (`:chunk`, `:chunk_end`, `:tool_call`, `:tool_result`, `:llm_retry`, `:malformed_tool_args`, etc.).
-2. `EventBus` subscriptions (`TURN_FINISHED`, `SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`, etc.) feed into the same session broadcaster.
-3. Each connected browser `EventSource` subscribes to the broadcaster via a per-client `Thread::Queue` and formats events as Datastar-compatible SSE frames (`event: ...`, `data: ...`, `\n\n`).
-4. Periodic `:keepalive` comments (`: keepalive\n\n`) every 15s keep connections healthy and detect dead clients quickly.
+
+Note: `Rubik::LLM::SSEParser` is for parsing *inbound* HTTP streams from LLM providers; `rubik-web` does not need to
+call it directly. Instead:
+
+1. `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` captures all step events (`:chunk`, `:chunk_end`,
+   `:tool_call`, `:tool_result`, `:llm_retry`, `:malformed_tool_args`, etc.).
+2. `EventBus` subscriptions (`TURN_FINISHED`, `SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`, etc.) feed into the same
+   session broadcaster.
+3. Each connected browser `EventSource` subscribes to the broadcaster via a per-client `Thread::Queue` and formats
+   events as Datastar-compatible SSE frames (`event: ...`, `data: ...`, `\n\n`).
+4. Periodic `:keepalive` comments (`: keepalive\n\n`) every 15s keep connections healthy and detect dead clients
+   quickly.
 
 ---
 
 ## 5. Frontend Design (Zero-Build)
 
 ### Layout (3-Pane Workspace)
-1. **Left Sidebar:** Workspace info, active model/role selector, dirty buffer file list with status badges, session controls.
-2. **Center Stream (Primary):** Chat/turn timeline with streamed Markdown (`marked` + `highlight.js`), collapsible tool-call cards (arguments + output + duration), retry/status notices, and prompt composer with Stop/Cancel button.
-3. **Right Drawer / Tab (Diff & Approvals):**
-   - `diff2html` viewer for `buffer_manager.diff_all` (unified / side-by-side toggle) with **Apply All**, **Apply Selected**, and **Discard** actions.
-   - Inline approval cards when a tool requests user confirmation.
+
+See [.interface-design/system.md](../.interface-design/system.md) for the authoritative UI tokens, palette, typography,
+and component measurements.
+
+1. **Left Sidebar (Collapsible):** Brand header, **New conversation** action (`POST /sessions`), workspace badge,
+   conversation history list, staged buffer file shortcuts, and contextual subagent activity.
+2. **Center Stream (Primary):** Chat/turn timeline (`740px` reading measure) with streamed Markdown (`marked` +
+   `highlight.js` with copyable code headers), compact expandable tool-call activity rows, inline approval cards, smart
+   auto-scroll, and a unified composer dock (inline model/role selector, read-only **Plan** mode toggle, and Send/Stop
+   controls).
+3. **Right Drawer (Staged Changes):**
+   - `diff2html` viewer for `buffer_manager.diff_all` (Unified / Split toggle) with per-file **Apply** / **Discard**
+     controls, **Apply All** / **Discard**, and baseline conflict resolution.
 
 ### Vendored Assets (`public/vendor/`)
+
 - `datastar.js`
 - `diff2html.min.js` + `diff2html.min.css`
 - `marked.min.js`
@@ -118,11 +161,37 @@ Note: `Rubik::LLM::SSEParser` is for parsing *inbound* HTTP streams from LLM pro
 
 All assets are pinned with version comments and loaded locally from `/vendor/...` (zero external network calls).
 
+### App Assets (`public/app.js`, `public/app.css`)
+
+Thin entry points only: `app.js` is a native ES module (`<script type="module">`) importing feature modules from
+`public/js/` (timeline, buffer, events/SSE, sessions, subagents, palette, composer, …), and `app.css` `@import`s themed
+sheets from `public/css/` in cascade order. The browser resolves both graphs directly over HTTP — no bundler,
+transpiler, or Node step — keeping the zero-build invariant. Vendored UMD libraries stay classic scripts ahead of the
+module entry so their globals (`marked`, `hljs`, `Diff2Html`) are ready when modules execute. Because sub-imports cannot
+carry the entry files' `?v=` cache-busting token, static assets are served with
+`Cache-Control: public, max-age=0, must-revalidate`.
+
 ---
 
-## 6. Upstream `rubik` API Enhancements (Tracked)
+## 6. Upstream `rubik` API Enhancements
 
-`rubik-web` runs on `rubik >= 0.22` without monkey-patching internals. Missing embedder contracts are tracked via the Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
-1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up `ozgurulukir/rubik-web#1`.
-2. UI-agnostic interactive approval / `ask_user` callback for non-TTY hosts — upstream `ozgurulukir/rubik#1253`, follow-up `ozgurulukir/rubik-web#2`.
-3. Documented/frozen `on_step` event vocabulary and optional `Rubik::Host` convenience factory for future embedder ergonomics.
+`rubik-web` runs on `rubik >= 0.25.0` without monkey-patching internals. Missing embedder contracts are tracked via the
+Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
+
+1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up
+   `ozgurulukir/rubik-web#1` (resolved).
+2. UI-agnostic interactive approval / `ask_user` callback for non-TTY hosts — upstream `ozgurulukir/rubik#1253`,
+   follow-up `ozgurulukir/rubik-web#2` (resolved).
+3. Documented/frozen `on_step` event vocabulary and optional `Rubik::Host` convenience factory for future embedder
+   ergonomics.
+4. UI-agnostic embedder Shell contract for post-apply context sync (`sync_context_and_ast`, `Rubik::ShellSync`) —
+   upstream `ozgurulukir/rubik#1276`, follow-up `ozgurulukir/rubik-web#11` (resolved in `rubik 0.25.0`).
+5. `UI_APPROVAL` routing for built-in tool security approvals (`ApprovalBroker.ui_approval_callback`,
+   `ApprovalFlow`) — upstream `ozgurulukir/rubik#1255`, follow-up `ozgurulukir/rubik-web#4`
+   (resolved in `rubik 0.25.0`).
+6. UI-agnostic bang-command registry / runner (`Rubik::REPL::CommandRegistry`, `CommandRunner`) — upstream
+   `ozgurulukir/rubik#1257` (shipped in `rubik 0.25.0`), follow-up `ozgurulukir/rubik-web#10`
+   (resolved in `rubik 0.25.0`). `HeadlessCommands` registers headless-safe commands against rubik-web's own services,
+   marks TTY-only names `interactive: true` so `CommandRunner` returns `:unsupported`, and `SessionBangCommands`
+   intercepts `!` input (including multi-line bang blocks) before `Loop#run`, publishing the captured output through
+   the normal `turn_completed` SSE path; `BufferService#apply_under_lock` reuses the `buffer_updated` broadcast.

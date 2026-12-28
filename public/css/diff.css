@@ -1,0 +1,234 @@
+/* ==========================================================================
+   Right Changes / Virtual Buffer Drawer
+   ========================================================================== */
+.diff-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--rail);
+  flex-shrink: 0;
+}
+
+.diff-toolbar-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.diff-files-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--canvas);
+  max-height: 148px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.diff-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  transition: background 120ms var(--ease-out);
+}
+
+.diff-file-row:hover {
+  background: var(--surface);
+}
+
+.diff-file-jump {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.diff-file-jump:hover {
+  color: var(--ink);
+}
+
+.diff-file-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.conflict-banner {
+  margin: 12px 14px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--amber-line);
+  background: var(--amber-soft);
+  flex-shrink: 0;
+}
+
+.conflict-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--amber);
+  margin-bottom: 4px;
+}
+
+.conflict-text {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.conflict-list {
+  margin: 0 0 10px 18px;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.conflict-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.diff-viewer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+
+.diff-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 16px;
+  gap: 6px;
+}
+
+.diff-empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.diff-empty-sub {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  max-width: 280px;
+}
+
+/* diff2html Theme Integration (Dark & Light) */
+.diff-viewer .d2h-wrapper {
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+
+.diff-viewer .d2h-file-wrapper {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--canvas);
+  margin-bottom: 14px;
+}
+
+.diff-viewer .d2h-file-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  padding: 8px 12px;
+  height: auto;
+}
+
+.diff-viewer .d2h-file-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.diff-viewer .d2h-tag {
+  background: var(--surface-raised);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+  font-size: 10px;
+}
+
+.diff-viewer .d2h-diff-table {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.diff-viewer .d2h-code-line-ctn,
+.diff-viewer .d2h-code-linenumber,
+.diff-viewer .d2h-code-side-linenumber,
+.diff-viewer .d2h-info {
+  background: var(--canvas);
+  color: var(--ink-secondary);
+  border-color: var(--line-subtle);
+}
+
+.diff-viewer .d2h-info {
+  background: var(--surface);
+  color: var(--ink-tertiary);
+}
+
+.diff-viewer .d2h-ins,
+.diff-viewer .d2h-code-linenumber.d2h-ins,
+.diff-viewer .d2h-code-side-linenumber.d2h-ins {
+  background: var(--diff-ins-bg);
+  border-color: var(--line-subtle);
+  color: var(--diff-ins-ink);
+}
+
+.diff-viewer .d2h-ins ins {
+  background: var(--diff-ins-word);
+  color: var(--diff-ins-ink);
+}
+
+.diff-viewer .d2h-del,
+.diff-viewer .d2h-code-linenumber.d2h-del,
+.diff-viewer .d2h-code-side-linenumber.d2h-del {
+  background: var(--diff-del-bg);
+  border-color: var(--line-subtle);
+  color: var(--diff-del-ink);
+}
+
+.diff-viewer .d2h-del del {
+  background: var(--diff-del-word);
+  color: var(--diff-del-ink);
+}
+
+.diff-viewer .d2h-emptyplaceholder,
+.diff-viewer .d2h-code-side-emptyplaceholder {
+  background: var(--inset);
+  border-color: var(--line-subtle);
+}
+

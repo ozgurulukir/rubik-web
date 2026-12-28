@@ -1,0 +1,211 @@
+/* Compact Tool Activity Rows (aligned under assistant text column) */
+.tool-card {
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 40px;
+  animation: msg-enter 160ms var(--ease-out);
+}
+
+.tool-card-inner {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 120ms var(--ease-out);
+}
+
+.tool-card-inner:hover,
+.tool-card-inner[open] {
+  border-color: var(--line);
+}
+
+.tool-card-inner summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  user-select: none;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.tool-card-inner summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-card-inner summary:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.tool-chevron {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  transition: transform 150ms var(--ease-out);
+}
+
+.tool-card-inner[open] .tool-chevron {
+  transform: rotate(90deg);
+}
+
+.tool-status {
+  flex-shrink: 0;
+}
+
+.tool-card-inner[open] summary {
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.tool-section {
+  padding: 10px 12px;
+}
+
+.tool-section + .tool-section {
+  padding-top: 0;
+}
+
+.tool-section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  margin-bottom: 5px;
+}
+
+.tool-pre {
+  margin: 0;
+  padding: 9px 11px;
+  background: var(--inset);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* Notices & Approvals */
+.notice {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-secondary);
+}
+
+.notice-warning {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+
+.notice-error {
+  background: var(--crimson-soft);
+  border-color: var(--crimson-line);
+  color: var(--crimson);
+}
+
+.approval-card {
+  border: 1px solid var(--ruby-ring);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--ring-card);
+  animation: msg-enter 180ms var(--ease-out);
+}
+
+.approval-card.approval-resolved {
+  opacity: 0.72;
+  border-color: var(--line);
+}
+
+.approval-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-title {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.approval-options,
+.approval-actions,
+.approval-answer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.approval-option-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  background: var(--inset);
+}
+
+.approval-option-check input {
+  accent-color: var(--ruby);
+}
+
+.approval-input {
+  flex: 1;
+  min-width: 180px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--inset);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* Scroll to bottom button */
+.scroll-bottom-btn {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--shadow-float);
+  z-index: 5;
+  transition: background 120ms var(--ease-out), transform 140ms var(--ease-out);
+}
+
+.scroll-bottom-btn:hover {
+  background: var(--surface-raised);
+}
+

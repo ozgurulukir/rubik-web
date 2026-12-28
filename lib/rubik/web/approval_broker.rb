@@ -11,6 +11,8 @@ module Rubik
     class ApprovalBroker
       VALID_DECISIONS = ["approve", "deny", "answer"].freeze
       DEFAULT_TIMEOUT = 120
+      MAX_RESOLVED_ENTRIES = 100
+      MAX_TERMINAL_IDS = 1_000
 
       class NotFoundError < Rubik::Web::Error; end
       class AlreadyResolvedError < Rubik::Web::Error; end
@@ -27,25 +29,50 @@ module Rubik
         @on_event = on_event
         @mutex = Mutex.new
         @entries = {}
+        @terminal_order = []
+        @terminal_ids = Set.new
+        @event_queue = []
+        @draining_events = false
+        @disposed = false
+      end
+
+      def disposed?
+        @mutex.synchronize { @disposed }
       end
 
       def request(kind:, title:, details: {}, options: nil, timeout: DEFAULT_TIMEOUT)
+        raise ArgumentError, "Cannot request approval because timeout must be positive." unless timeout.to_f.positive?
+
         entry = build_entry(kind: kind, title: title, details: details, options: options)
         summary = entry_summary(entry)
 
-        @mutex.synchronize { @entries[entry.id] = entry }
-        emit_event("approval_requested", summary)
+        @mutex.synchronize do
+          raise CancelledError, "Cannot request approval because broker is disposed." if @disposed
+
+          @entries[entry.id] = entry
+          queue_event("approval_requested", summary)
+        end
+        drain_events
 
         wait_for_resolution(entry, timeout)
       end
 
       def resolve(approval_id, decision:, answer: nil)
         normalized_decision = validate_decision!(decision)
+        if normalized_decision == "answer" && answer.to_s.strip.empty?
+          raise ArgumentError, "Cannot resolve with decision 'answer' because 'answer' is blank. To fix, provide a non-empty answer."
+        end
+
         resolution = nil
 
         @mutex.synchronize do
-          entry = @entries[approval_id.to_s]
-          raise NotFoundError, "Approval '#{approval_id}' not found." unless entry
+          key = approval_id.to_s
+          entry = @entries[key]
+          unless entry
+            raise AlreadyResolvedError, "Approval '#{approval_id}' is already resolved." if @terminal_ids.include?(key)
+
+            raise NotFoundError, "Approval '#{approval_id}' not found."
+          end
           raise AlreadyResolvedError, "Approval '#{approval_id}' is already #{entry.status}." unless entry.status == :pending
 
           entry.status = :resolved
@@ -53,9 +80,11 @@ module Rubik
           entry.answer = answer
           entry.cv.broadcast
           resolution = resolution_payload(entry)
+          record_terminal_entry(entry.id)
+          queue_event("approval_resolved", resolution)
         end
 
-        emit_event("approval_resolved", resolution)
+        drain_events
         resolution
       end
 
@@ -68,9 +97,20 @@ module Rubik
       end
 
       def cancel_all!
-        cancelled = []
+        drain_pending!(mark_disposed: false)
+      end
+
+      def dispose!
+        drain_pending!(mark_disposed: true)
+      end
+
+      private
+
+      def drain_pending!(mark_disposed:)
+        cancelled_count = 0
 
         @mutex.synchronize do
+          @disposed = true if mark_disposed
           @entries.each_value do |entry|
             next unless entry.status == :pending
 
@@ -78,15 +118,15 @@ module Rubik
             entry.decision = "cancelled"
             entry.answer = nil
             entry.cv.broadcast
-            cancelled << resolution_payload(entry)
+            queue_event("approval_resolved", resolution_payload(entry))
+            record_terminal_entry(entry.id)
+            cancelled_count += 1
           end
         end
 
-        cancelled.each { |payload| emit_event("approval_resolved", payload) }
-        cancelled.size
+        drain_events
+        cancelled_count
       end
-
-      private
 
       def build_entry(kind:, title:, details:, options:)
         Entry.new(
@@ -105,7 +145,7 @@ module Rubik
 
       def wait_for_resolution(entry, timeout)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout.to_f
-        timed_out_payload = nil
+        timed_out = false
         result = nil
 
         @mutex.synchronize do
@@ -114,7 +154,9 @@ module Rubik
             if remaining <= 0
               entry.status = :timed_out
               entry.decision = "timeout"
-              timed_out_payload = resolution_payload(entry)
+              queue_event("approval_resolved", resolution_payload(entry))
+              record_terminal_entry(entry.id)
+              timed_out = true
               break
             end
             entry.cv.wait(@mutex, remaining)
@@ -123,8 +165,8 @@ module Rubik
           result = resolution_payload(entry) if entry.status == :resolved
         end
 
-        if timed_out_payload
-          emit_event("approval_resolved", timed_out_payload)
+        if timed_out
+          drain_events
           raise TimeoutError, "Approval '#{entry.id}' timed out after #{timeout}s."
         end
 
@@ -157,6 +199,42 @@ module Rubik
           decision: entry.decision,
           answer: entry.answer
         }
+      end
+
+      def record_terminal_entry(id)
+        @terminal_order << id
+        @entries.delete(@terminal_order.shift) while @terminal_order.size > MAX_RESOLVED_ENTRIES
+
+        @terminal_ids.add(id)
+        @terminal_ids.delete(@terminal_ids.first) while @terminal_ids.size > MAX_TERMINAL_IDS
+      end
+
+      # Enqueue under @mutex so events are ordered by the same lock that
+      # transitions entry state; drain outside the lock to avoid re-entrancy
+      # deadlocks when on_event calls back into the broker.
+      def queue_event(event, payload)
+        @event_queue << [event, payload]
+      end
+
+      def drain_events
+        claimed = @mutex.synchronize do
+          if @draining_events
+            false
+          else
+            @draining_events = true
+            true
+          end
+        end
+        return unless claimed
+
+        loop do
+          event = @mutex.synchronize { @event_queue.shift }
+          break unless event
+
+          emit_event(event[0], event[1])
+        end
+      ensure
+        @mutex.synchronize { @draining_events = false } if claimed
       end
 
       def emit_event(event, payload)

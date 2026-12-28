@@ -1,12 +1,29 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "tmpdir"
 require_relative "test_helper"
 
 class TestApp < Minitest::Test
   include Rack::Test::Methods
 
+  def setup
+    @tmpdir = Dir.mktmpdir("rubik-web-app-test")
+    @snapshot_dir = File.join(@tmpdir, ".snapshots")
+    @session_manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @tmpdir,
+      snapshot_dir: @snapshot_dir
+    )
+    @rack_app = Rubik::Web::App.build(session_manager: @session_manager).freeze.app
+  end
+
+  def teardown
+    @session_manager&.dispose_all!
+    FileUtils.rm_rf(@tmpdir) if @tmpdir
+  end
+
   def app
-    Rubik::Web::App.app
+    @rack_app
   end
 
   def test_get_root_with_localhost_returns_200
@@ -42,27 +59,26 @@ class TestApp < Minitest::Test
   end
 
   def test_post_without_csrf_token_returns_403
-    post "/health", {}, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", {}, { "HTTP_HOST" => "localhost:4567" }
 
     assert_equal 403, last_response.status
   end
 
   def test_post_with_invalid_csrf_token_returns_403
-    post "/health", { "_csrf" => "invalid-token" }, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", { "_csrf" => "invalid-token" }, { "HTTP_HOST" => "localhost:4567" }
 
     assert_equal 403, last_response.status
   end
 
   def test_post_with_valid_csrf_token_returns_200
-    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
-    assert_equal 200, last_response.status
+    token = fetch_csrf_token(host: "localhost:4567")
 
-    token = last_response.body[/<meta name="csrf-token" content="([^"]+)"/, 1]
-    refute_nil token
-
-    post "/health", { "_csrf" => token }, { "HTTP_HOST" => "localhost:4567" }
+    session = @session_manager.default_session
+    post "/sessions/#{session.id}/cancel", { "_csrf" => token }, { "HTTP_HOST" => "localhost:4567" }
     assert_equal 200, last_response.status
-    assert_includes last_response.body, '"status":"ok"'
+    assert_includes last_response.body, '"cancelled":false'
   end
 
   def test_get_health_returns_json_status
@@ -71,5 +87,68 @@ class TestApp < Minitest::Test
     assert_equal 200, last_response.status
     assert_includes last_response.content_type, "application/json"
     assert_includes last_response.body, '"status":"ok"'
+  end
+
+  def test_security_headers_are_set_on_responses
+    get "/health", {}, { "HTTP_HOST" => "localhost:4567" }
+
+    assert_equal 200, last_response.status
+    assert_equal "nosniff", last_response.headers["x-content-type-options"]
+    assert_equal "DENY", last_response.headers["x-frame-options"]
+    assert_equal "no-referrer", last_response.headers["referrer-policy"]
+  end
+
+  def test_content_security_policy_header_is_set_on_root
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+
+    assert_equal 200, last_response.status
+    csp = last_response.headers["content-security-policy"]
+    refute_nil csp
+    assert_includes csp, "default-src 'self'"
+    assert_includes csp, "script-src 'self'"
+    assert_includes csp, "style-src 'self'"
+    assert_includes csp, "img-src 'self' data:"
+    refute_includes csp, "https:"
+    assert_includes csp, "connect-src 'self'"
+    assert_includes csp, "object-src 'none'"
+    assert_includes csp, "base-uri 'self'"
+    assert_includes csp, "frame-ancestors 'none'"
+  end
+
+  def test_static_assets_have_cache_control_but_html_does_not
+    get "/app.css", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
+
+    get "/app.js", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
+
+    get "/vendor/marked.min.js", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_equal "public, max-age=0, must-revalidate", last_response.headers["cache-control"]
+
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, last_response.status
+    assert_nil last_response.headers["cache-control"]
+  end
+
+  def test_get_session_status_returns_json_snapshot
+    session = @session_manager.default_session
+    get "/sessions/#{session.id}/status", {}, { "HTTP_HOST" => "localhost:4567" }
+
+    assert_equal 200, last_response.status
+    assert_includes last_response.content_type, "application/json"
+    body = JSON.parse(last_response.body)
+    assert_equal session.id, body["id"]
+    assert_equal false, body["turn_active"]
+    assert_equal false, body["disposed"]
+    assert_equal 0, body["history_size"]
+  end
+
+  def test_get_session_status_returns_404_for_unknown_session
+    get "/sessions/does_not_exist/status", {}, { "HTTP_HOST" => "localhost:4567" }
+
+    assert_equal 404, last_response.status
   end
 end

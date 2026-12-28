@@ -51,13 +51,35 @@ class TestFrontend < Minitest::Test
     assert_includes body, 'id="composer-form"'
     assert_includes body, 'id="diff-viewer"'
     assert_includes body, 'id="btn-theme-toggle"'
+    assert_includes body, 'id="btn-new-session"'
+    assert_includes body, 'id="btn-plan-mode"'
+    assert_includes body, 'id="diff-files-strip"'
+    assert_includes body, 'id="toast-container"'
+    assert_includes body, 'id="command-palette"'
+    assert_includes body, 'id="history-search"'
+    assert_includes body, 'id="btn-toggle-subagents"'
+    assert_includes body, 'id="tab-changes"'
+    assert_includes body, 'id="tab-subagents"'
+    assert_includes body, 'id="changes-panel"'
+    assert_includes body, 'id="subagents-panel"'
+    assert_includes body, 'id="subagent-tabs"'
+    assert_includes body, 'id="subagent-detail"'
+    assert_includes body, 'role="tablist"'
+    refute_includes body, 'id="sidebar-subagents-group"'
+    assert_includes body, 'id="empty-greeting"'
     assert_includes body, 'aria-live="polite"'
-    assert_includes body, "Ctrl+Enter"
+    assert_includes body, 'role="log"'
+    assert_includes body, 'aria-pressed="true"'
+    assert_includes body, "Enter to send"
     assert_includes body, "Esc"
+    refute_includes body, "session-id-chip"
 
     LOCAL_ASSETS.each do |asset_path|
       assert_includes body, asset_path, "Expected index HTML to reference #{asset_path}"
     end
+    assert_match(%r{/app\.css\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.css")
+    assert_match(%r{/app\.js\?v=[0-9a-f]{12}}, body, "Expected cache-busting version on app.js")
+    assert_includes body, '<script type="module" src="/app.js', "Expected app.js to load as a native ES module (zero-build)"
 
     refute_match(%r{(?:src|href)\s*=\s*["']https?://}i, body, "Index HTML must not reference external CDN assets")
   end
@@ -68,6 +90,45 @@ class TestFrontend < Minitest::Test
 
       assert_equal 200, last_response.status, "Expected 200 for #{asset_path}"
       refute_empty last_response.body, "Expected non-empty body for #{asset_path}"
+    end
+  end
+
+  # app.js/app.css are thin entry points; the real code lives in native
+  # ES modules (public/js/) and @imported sheets (public/css/) so the
+  # workspace stays zero-build (no bundler, no Node at runtime).
+  def test_split_module_and_stylesheet_assets_are_served
+    public_root = File.expand_path("../public", __dir__)
+    js_files = Dir.glob(File.join(public_root, "js", "*.js"))
+    css_files = Dir.glob(File.join(public_root, "css", "*.css"))
+
+    refute_empty js_files, "Expected split ES modules under public/js/"
+    refute_empty css_files, "Expected split stylesheets under public/css/"
+    assert_includes js_files.map { |path| File.basename(path) }, "main.js"
+    assert_includes css_files.map { |path| File.basename(path) }, "tokens.css"
+
+    (js_files + css_files).each do |path|
+      asset_path = path.sub(public_root, "")
+      get asset_path, {}, { "HTTP_HOST" => "localhost:4567" }
+
+      assert_equal 200, last_response.status, "Expected 200 for #{asset_path}"
+      refute_empty last_response.body, "Expected non-empty body for #{asset_path}"
+    end
+  end
+
+  def test_module_imports_and_css_imports_resolve_to_real_files
+    public_root = File.expand_path("../public", __dir__)
+
+    Dir.glob(File.join(public_root, "js", "*.js")).each do |path|
+      File.read(path).scan(/^\s*import\s+(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']/) do |(relative)|
+        target = File.expand_path(relative, File.dirname(path))
+        assert File.file?(target), "Expected #{path} import #{relative} to resolve to a real file (got #{target})"
+      end
+    end
+
+    css_entry = File.read(File.join(public_root, "app.css"))
+    css_entry.scan(/@import\s+["'](\.[^"']+)["']/) do |(relative)|
+      target = File.expand_path(relative, public_root)
+      assert File.file?(target), "Expected app.css @import #{relative} to resolve to a real file"
     end
   end
 
@@ -111,5 +172,45 @@ class TestFrontend < Minitest::Test
     )
 
     assert_includes html, "anthropic/claude-sonnet-4"
+  end
+
+  def test_view_renderer_prefers_session_active_model_when_present
+    fake_session = Struct.new(:id, :root_dir, :config, :active_model, keyword_init: true).new(
+      id: "sess_active_model",
+      root_dir: @tmpdir,
+      config: nil,
+      active_model: "openai/gpt-4.1"
+    )
+
+    html = Rubik::Web::ViewRenderer.new.render_index(
+      session: fake_session,
+      csrf_token: "csrf-123"
+    )
+
+    assert_includes html, "openai/gpt-4.1"
+  end
+
+  def test_accessibility_markup_and_focus_styles
+    get "/", {}, { "HTTP_HOST" => "localhost:4567" }
+    body = last_response.body
+
+    assert_includes body, '<meta name="theme-color" content="#141312">'
+    assert_match(/id="btn-toggle-subagents"[^>]*aria-controls="subagents-panel"/, body)
+    assert_match(/id="btn-send"[^>]*aria-label="Send prompt"/, body)
+    refute_match(/id="btn-send"[^>]*>\s*<span class="sr-only">/, body)
+
+    css_root = File.expand_path("../public/css", __dir__)
+    css = Dir.glob(File.join(css_root, "*.css")).to_h { |path| [File.basename(path), File.read(path)] }
+
+    refute_match(/outline:\s*none/, css.values.join("\n"), "Stylesheets must not suppress focus outlines")
+    assert_match(/\.palette-input:focus-visible/, css.fetch("palette.css"))
+    assert_match(/\.composer textarea:focus-visible/, css.fetch("composer.css"))
+    assert_match(/\.history-search:focus-visible/, css.fetch("sidebar.css"))
+    assert_includes css.fetch("palette.css"), ".palette-item.is-active .palette-item-hint"
+
+    coarse = css.fetch("accessibility.css")[/@media \(pointer: coarse\) \{(.*?)\n\}/m, 1]
+    [".diff-file-jump", ".approval-option-check", ".palette-item", ".approval-input"].each do |selector|
+      assert_includes coarse, selector, "Expected #{selector} touch target in coarse-pointer block"
+    end
   end
 end

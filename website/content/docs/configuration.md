@@ -1,0 +1,78 @@
+---
+title: "Configuration & Remote Access"
+order: 3
+category: "Guides"
+description: "Configure Rubik providers, expose rubik-web beyond loopback safely, and understand its authentication and HTTP security headers."
+---
+
+# Configuration & Remote Access
+
+## Provider configuration
+
+`rubik-web` does not maintain a separate provider store. It boots `Rubik::Config` per session and inherits your existing
+Rubik setup — for example `~/.rubik/config.yml` or provider environment variables. At least one provider must be
+configured before submitting a turn.
+
+Model and role selection lives in the composer's model picker and is persisted per session through
+`GET /sessions/:id/models` and `POST /sessions/:id/model`. Only allowlisted model fields (`role`, `provider`, `name`) are returned.
+
+Subagent reactive wake-up can be turned off in Rubik configuration:
+
+```yaml
+subagents:
+  reactive_wakeup: false
+```
+
+## Loopback by default
+
+The server binds to `127.0.0.1:4567` with no authentication middleware. This is the recommended mode for daily use.
+Non-loopback binding is refused unless **both** conditions hold:
+
+- `--allow-remote` is passed, and
+- a token is supplied via `--token TOKEN` or `RUBIK_WEB_TOKEN`.
+
+```bash
+RUBIK_WEB_TOKEN='your-long-random-secret' \
+  rubik-web --host 0.0.0.0 --port 4567 --allow-remote
+```
+
+> Generate a high-entropy token; never commit it, and do not reuse credentials from other services.
+
+## Remote browser authentication
+
+With remote binding enabled, `BrowserAuth` accepts either:
+
+- `Authorization: Bearer <TOKEN>`, or
+- an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS).
+
+Browsers obtain the cookie from the CSRF-guarded `/auth` login form (`GET /auth`, `POST /auth` → `303` redirect to `/`).
+This lets native `EventSource` connections and static assets authenticate without custom headers. The cookie carries an
+HMAC-signed session value rather than the raw token, which stays server-side. Unauthenticated requests return
+`401 Unauthorized`.
+
+## Host authorization (DNS rebinding protection)
+
+`Rack::Protection::HostAuthorization` validates the `Host` header on **every** request, including `/auth`.
+
+- Default loopback mode permits `localhost`, `127.0.0.1`, `[::1]` and `::1`.
+- With `--allow-remote` and a wildcard bind (`0.0.0.0`, `::`, `[::]`), permitted hosts also include local non-loopback
+  interface addresses from `Socket.ip_address_list` plus the configured `--host`.
+- Invalid `Host` headers return `403 Forbidden`.
+
+## CSRF, CSP and caching
+
+- **CSRF:** all state-mutating requests (`POST`, `DELETE`) require a valid Roda `route_csrf` token, supplied via the
+  `X-CSRF-Token` header or a form parameter. Missing or invalid tokens return `403 Forbidden`. Cookie-authenticated
+  state-mutating requests still require a CSRF token.
+- **CSP:** every response sends a strict `Content-Security-Policy` (`default-src 'self'`, no inline scripts) plus
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Cache-Control: no-store` on auth responses.
+- **Static assets:** served with `Cache-Control: public, max-age=0, must-revalidate` so native ES-module sub-imports
+  and `@import`ed stylesheets never pair fresh HTML with stale code.
+
+## Shutdown & lifecycle
+
+`INT`/`TERM` traps dispose all active sessions (`Runtime::Manager#dispose!`), cancel turn workers, close SSE streams and
+unsubscribe `EventBus` listeners before Puma exits. Every session-scoped resource registers its inverse via
+`ctx.on_dispose`, so shutdown drains with zero leaked threads or listeners.
+
+Next: [HTTP & SSE API Reference](../api/) or [Architecture & Security Model](../architecture/).

@@ -1,0 +1,216 @@
+/* ==========================================================================
+   Sidebar
+   ========================================================================== */
+.sidebar-top-actions {
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-new-chat {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ruby-solid);
+  background: var(--ruby-solid);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.btn-new-chat:hover:not(:disabled) {
+  background: var(--ruby-solid-hover);
+  border-color: var(--ruby-solid-hover);
+}
+
+.btn-new-chat:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-new-chat:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-new-chat.confirming {
+  background: var(--crimson-solid);
+  border-color: var(--crimson-solid);
+}
+
+/* Outranks .btn-new-chat:hover:not(:disabled) so the destructive state
+   stays crimson while hovered instead of reverting to ruby. */
+.btn-new-chat.confirming:hover:not(:disabled) {
+  filter: brightness(0.88);
+}
+
+.workspace-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--line-subtle);
+  min-width: 0;
+}
+
+.workspace-icon {
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.workspace-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.workspace-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+.workspace-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-path {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-search-wrap {
+  position: relative;
+  margin: 2px 0 6px;
+}
+
+.history-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.history-search {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-subtle);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.history-search::placeholder {
+  color: var(--ink-muted);
+}
+
+.history-search:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 2px var(--ruby-ring);
+}
+
+.history-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  padding: 10px 8px 3px;
+  list-style: none;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  height: 24px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-raised);
+  color: var(--ink-secondary);
+}
+
+.count-chip.has-items {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.list-empty {
+  color: var(--ink-muted);
+  font-size: 12px;
+  padding: 6px 8px;
+}
+

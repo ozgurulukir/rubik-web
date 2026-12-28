@@ -1,0 +1,284 @@
+/* ==========================================================================
+   Unified Composer Dock
+   ========================================================================== */
+.composer-dock {
+  padding: 12px 24px 22px;
+  background: linear-gradient(to top, var(--canvas) 78%, transparent);
+  flex-shrink: 0;
+}
+
+.composer {
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 14px 16px 12px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-composer);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: box-shadow 150ms var(--ease-out);
+}
+
+.composer:focus-within {
+  box-shadow: var(--shadow-composer), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--ruby-ring);
+}
+
+.composer textarea {
+  width: 100%;
+  resize: none;
+  min-height: 30px;
+  max-height: 200px;
+  padding: 2px 2px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.composer textarea::placeholder {
+  color: var(--ink-muted);
+}
+
+.composer textarea:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.composer-controls-left,
+.composer-controls-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-select-wrap {
+  position: relative;
+  max-width: 260px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.composer-field-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.composer-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 11px 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-subtle);
+  background: var(--surface-raised);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+}
+
+.composer-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-select-chevron {
+  flex-shrink: 0;
+  color: var(--ink-tertiary);
+  transition: transform 150ms var(--ease-out);
+}
+
+.composer-select[aria-expanded="true"] .composer-select-chevron {
+  transform: rotate(180deg);
+}
+
+.composer-select:hover,
+.composer-select[aria-expanded="true"] {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.composer-select:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 2px var(--ruby-ring);
+}
+
+.composer-select-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  list-style: none;
+  margin: 0;
+  padding: 5px;
+  min-width: 228px;
+  max-width: 300px;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  animation: msg-enter 120ms var(--ease-out);
+}
+
+.composer-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms var(--ease-out), color 100ms var(--ease-out);
+}
+
+.composer-select-option:hover,
+.composer-select-option.is-active {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.composer-select-option[aria-selected="true"] {
+  background: var(--ruby-soft);
+  color: var(--ruby);
+  font-weight: 500;
+}
+
+.composer-select-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-select-option-role {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.composer-select-option[aria-selected="true"] .composer-select-option-role {
+  color: var(--ruby);
+  opacity: 0.85;
+}
+
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-subtle);
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.mode-pill:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.mode-pill[aria-pressed="true"] {
+  background: var(--ruby-soft);
+  border-color: var(--ruby-ring);
+  color: var(--ruby);
+}
+
+.composer-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.btn-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: var(--ruby-solid);
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms var(--ease-out), transform 120ms var(--ease-out), opacity 120ms var(--ease-out);
+}
+
+.btn-send:hover:not(:disabled) {
+  background: var(--ruby-solid-hover);
+}
+
+.btn-send:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.btn-send:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.btn-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--crimson-line);
+  background: var(--crimson-soft);
+  color: var(--crimson);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.btn-stop:hover:not(:disabled) {
+  background: var(--crimson-solid);
+  color: #ffffff;
+}
+
+.btn-stop:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.stop-square {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
+}
+

@@ -33,14 +33,6 @@ class TestBufferAPI < Minitest::Test
     @app_class
   end
 
-  def fetch_csrf_token
-    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
-    assert_equal 200, last_response.status
-    match = last_response.body.match(/meta name="csrf-token" content="([^"]+)"/)
-    refute_nil match
-    match[1]
-  end
-
   def post_json(path, body = {}, csrf: true)
     headers = {
       "HTTP_HOST" => "127.0.0.1",
@@ -63,6 +55,83 @@ class TestBufferAPI < Minitest::Test
     assert_equal ["hello.txt"], body["dirty_files"]
     assert_includes body["diff"], "-original"
     assert_includes body["diff"], "+updated"
+    assert_equal({ "files" => 1, "additions" => 1, "deletions" => 1 }, body["stats"])
+  end
+
+  def test_buffer_snapshot_returns_strong_etag_header
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    etag = last_response.headers["ETag"]
+    refute_nil etag
+    assert_match(/\A"[0-9a-f]{64}"\z/, etag)
+  end
+
+  def test_buffer_snapshot_returns_304_when_if_none_match_matches_etag
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    etag = last_response.headers["ETag"]
+    refute_nil etag
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => etag }
+    assert_equal 304, last_response.status
+    assert_empty last_response.body
+    assert_equal etag, last_response.headers["ETag"]
+  end
+
+  def test_buffer_snapshot_accepts_weak_etag_etag_lists_and_wildcard
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    etag = last_response.headers["ETag"]
+    refute_nil etag
+
+    ["W/#{etag}", %("other", #{etag}), %("other", W/#{etag}), "*"].each do |header|
+      get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => header }
+      assert_equal 304, last_response.status, "Expected 304 for If-None-Match: #{header}"
+      assert_empty last_response.body
+    end
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => %("unrelated", W/"deadbeef") }
+    assert_equal 200, last_response.status
+  end
+
+  def test_buffer_snapshot_returns_200_with_new_etag_after_buffer_changes
+    @session.buffer_manager.write("hello.txt", "updated\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+    old_etag = last_response.headers["ETag"]
+    refute_nil old_etag
+
+    @session.buffer_manager.write("hello.txt", "changed again\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1", "HTTP_IF_NONE_MATCH" => old_etag }
+    assert_equal 200, last_response.status
+    new_etag = last_response.headers["ETag"]
+    refute_nil new_etag
+    refute_equal old_etag, new_etag
+    assert_includes JSON.parse(last_response.body)["diff"], "+changed again"
+  end
+
+  def test_buffer_stats_count_plus_plus_and_minus_minus_content_lines
+    @session.buffer_manager.write("hello.txt", "++added\n--removed\n")
+
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal({ "files" => 1, "additions" => 2, "deletions" => 1 }, body["stats"])
+  end
+
+  def test_buffer_snapshot_reports_zero_stats_when_clean
+    get "/sessions/buf-session/buffer", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal({ "files" => 0, "additions" => 0, "deletions" => 0 }, body["stats"])
   end
 
   def test_buffer_routes_return_404_for_unknown_session
@@ -150,5 +219,54 @@ class TestBufferAPI < Minitest::Test
 
     post_json "/sessions/buf-session/buffer/discard", { paths: ["../../etc/passwd"] }, csrf: true
     assert_equal 422, last_response.status
+  end
+
+  def test_empty_paths_array_is_a_noop_for_apply_and_discard
+    @session.buffer_manager.write("hello.txt", "staged\n")
+
+    post_json "/sessions/buf-session/buffer/apply", { paths: [] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_empty body["applied"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+    assert_equal "original\n", File.read(@file_path)
+
+    post_json "/sessions/buf-session/buffer/discard", { paths: [] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_empty body["discarded"]
+    assert_equal ["hello.txt"], body["dirty_files"]
+  end
+
+  def test_selective_apply_and_discard_with_duplicate_paths
+    other_path = File.join(@workspace, "other.txt")
+    File.write(other_path, "other original\n")
+    @session.buffer_manager.write("hello.txt", "hello staged\n")
+    @session.buffer_manager.write("other.txt", "other staged\n")
+
+    post_json "/sessions/buf-session/buffer/apply", { paths: ["hello.txt", "./hello.txt"] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal ["hello.txt"], body["applied"]
+    assert_equal ["other.txt"], body["dirty_files"]
+    assert_equal "hello staged\n", File.read(@file_path)
+    assert_equal "other original\n", File.read(other_path)
+
+    post_json "/sessions/buf-session/buffer/discard", { paths: ["other.txt", "./other.txt"] }, csrf: true
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal ["other.txt"], body["discarded"]
+    assert_empty body["dirty_files"]
+  end
+
+  def test_apply_writes_crash_durable_snapshot_to_snapshot_store
+    @session.buffer_manager.write("hello.txt", "snapshotted content\n")
+
+    post_json "/sessions/buf-session/buffer/apply", {}, csrf: true
+    assert_equal 200, last_response.status
+    assert_equal "snapshotted content\n", File.read(@file_path)
+
+    snapshots = @session.snapshot_store.snapshots
+    refute_empty snapshots, "Expected Buffer::SnapshotStore to record a snapshot on apply!"
   end
 end

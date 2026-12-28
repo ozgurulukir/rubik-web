@@ -1,0 +1,236 @@
+// Composer: submit, plan mode, model picker, stop, auto-grow.
+
+import { els, state, sessionId, DEFAULT_COMPOSER_HINT } from "./context.js";
+import { apiPost } from "./api.js";
+import { showToast } from "./toast.js";
+import { appendUserMessage, setTurnBusy, showThinking, appendNotice, updateSendState } from "./timeline.js";
+import { renderHistoryList } from "./sessions.js";
+
+let modelEntries = [];
+let activeModelIndex = 0;
+let focusedModelIndex = -1;
+
+function closeModelMenu(restoreFocus = false) {
+  if (!els.modelMenu || !els.modelSelect) return;
+  if (els.modelMenu.classList.contains("hidden")) return;
+  els.modelMenu.classList.add("hidden");
+  els.modelSelect.setAttribute("aria-expanded", "false");
+  focusedModelIndex = -1;
+  if (restoreFocus) els.modelSelect.focus();
+}
+
+function setFocusedOption(idx) {
+  if (!els.modelMenu) return;
+  const items = els.modelMenu.querySelectorAll(".composer-select-option");
+  if (items.length === 0) return;
+  focusedModelIndex = ((idx % items.length) + items.length) % items.length;
+  items.forEach((btn, i) => btn.classList.toggle("is-active", i === focusedModelIndex));
+  items[focusedModelIndex].scrollIntoView({ block: "nearest" });
+}
+
+function openModelMenu() {
+  if (!els.modelMenu || !els.modelSelect || modelEntries.length === 0) return;
+  els.modelMenu.classList.remove("hidden");
+  els.modelSelect.setAttribute("aria-expanded", "true");
+  setFocusedOption(activeModelIndex >= 0 ? activeModelIndex : 0);
+}
+
+async function selectModelEntry(index) {
+  const entry = modelEntries[index];
+  if (!entry) return;
+  closeModelMenu(true);
+  const payload = { role: entry.role, model: entry.name };
+  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
+  if (!res.ok) {
+    showToast(res.data.error || "Failed to switch model", "error");
+    return;
+  }
+  activeModelIndex = index;
+  renderModelMenu();
+  if (els.activeModel && res.data.active_model) {
+    els.activeModel.textContent = res.data.active_model;
+  }
+  if (els.streamSubtitleModel && res.data.active_model) {
+    els.streamSubtitleModel.textContent = res.data.active_model;
+  }
+  showToast(`Model switched to ${res.data.active_model || entry.name}`, "info");
+}
+
+function renderModelMenu() {
+  if (!els.modelMenu) return;
+  els.modelMenu.innerHTML = "";
+  modelEntries.forEach((entry, index) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "presentation");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "composer-select-option";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(index === activeModelIndex));
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "composer-select-option-name";
+    nameSpan.textContent = entry.name;
+
+    const roleSpan = document.createElement("span");
+    roleSpan.className = "composer-select-option-role";
+    roleSpan.textContent = entry.role;
+
+    btn.appendChild(nameSpan);
+    btn.appendChild(roleSpan);
+    btn.addEventListener("click", () => selectModelEntry(index));
+    li.appendChild(btn);
+    els.modelMenu.appendChild(li);
+  });
+
+  const active = modelEntries[activeModelIndex];
+  if (active && els.modelSelectLabel) {
+    els.modelSelectLabel.textContent = `${active.name} (${active.role})`;
+  }
+}
+
+export async function refreshModels() {
+  if (!els.modelSelect) return;
+  try {
+    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
+    if (!res.ok) return;
+    const data = await res.json();
+    modelEntries = Array.isArray(data.models) ? data.models : [];
+    const idx = modelEntries.findIndex(
+      (entry) => entry.role === data.active_role && entry.name === data.active_model
+    );
+    activeModelIndex = idx >= 0 ? idx : 0;
+    renderModelMenu();
+
+    if (els.activeModel && data.active_model) {
+      els.activeModel.textContent = data.active_model;
+    }
+    if (els.streamSubtitleModel && data.active_model) {
+      els.streamSubtitleModel.textContent = data.active_model;
+    }
+  } catch (_err) {
+    // Ignore transient network errors.
+  }
+}
+
+export function bindComposer() {
+  if (els.btnPlanMode) {
+    els.btnPlanMode.addEventListener("click", () => {
+      state.planOnly = !state.planOnly;
+      els.btnPlanMode.setAttribute("aria-pressed", String(state.planOnly));
+      if (els.composerHint) {
+        els.composerHint.textContent = state.planOnly
+          ? "Plan only — Rubik will read and propose, no files changed"
+          : DEFAULT_COMPOSER_HINT;
+      }
+      showToast(state.planOnly ? "Plan mode enabled (read-only)" : "Agent mode enabled", "info");
+    });
+  }
+
+  els.composerForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (state.busy) return;
+    const prompt = els.promptInput.value.trim();
+    if (!prompt) return;
+
+    state.viewingSessionId = null;
+    renderHistoryList();
+    const hadCustomTitle = state.hasCustomTitle;
+    const previousTitle = els.conversationTitle ? els.conversationTitle.textContent : "";
+    const userCard = appendUserMessage(prompt, true);
+    els.promptInput.value = "";
+    els.promptInput.style.height = "auto";
+    setTurnBusy(true);
+    showThinking(state.planOnly ? "Planning your request" : "Rubik is thinking");
+
+    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/turns`, {
+      prompt,
+      plan_only: state.planOnly
+    });
+    if (!res.ok) {
+      userCard.remove();
+      if (!hadCustomTitle) {
+        state.hasCustomTitle = false;
+        if (els.conversationTitle) els.conversationTitle.textContent = previousTitle;
+      }
+      els.promptInput.value = prompt;
+      setTurnBusy(false);
+      els.promptInput.dispatchEvent(new Event("input"));
+      appendNotice(res.data.error || `Request failed (${res.status})`, "error");
+    }
+  });
+
+  els.promptInput.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      els.composerForm.requestSubmit();
+    }
+  });
+
+  if (els.btnStop) {
+    els.btnStop.addEventListener("click", async () => {
+      els.btnStop.disabled = true;
+      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {});
+      if (!res.ok) {
+        els.btnStop.disabled = false;
+        showToast(res.data.error || `Cancel failed (${res.status})`, "error");
+      }
+    });
+  }
+
+  if (els.modelSelect && els.modelMenu) {
+    els.modelSelect.addEventListener("click", () => {
+      if (els.modelMenu.classList.contains("hidden")) {
+        openModelMenu();
+      } else {
+        closeModelMenu();
+      }
+    });
+
+    els.modelSelect.addEventListener("keydown", (ev) => {
+      const isOpen = !els.modelMenu.classList.contains("hidden");
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        if (!isOpen) openModelMenu();
+        else setFocusedOption(focusedModelIndex + 1);
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (!isOpen) openModelMenu();
+        else setFocusedOption(focusedModelIndex - 1);
+      } else if (ev.key === "Enter" || ev.key === " ") {
+        if (isOpen && focusedModelIndex >= 0) {
+          ev.preventDefault();
+          selectModelEntry(focusedModelIndex);
+        }
+      } else if (ev.key === "Escape" && isOpen) {
+        ev.preventDefault();
+        closeModelMenu(true);
+      }
+    });
+
+    els.modelMenu.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeModelMenu(true);
+      }
+    });
+
+    document.addEventListener("click", (ev) => {
+      if (!els.modelSelect.contains(ev.target) && !els.modelMenu.contains(ev.target)) {
+        closeModelMenu();
+      }
+    });
+  }
+
+  if (els.promptInput) {
+    const autoGrow = () => {
+      els.promptInput.style.height = "auto";
+      els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 200)}px`;
+    };
+    els.promptInput.addEventListener("input", () => {
+      autoGrow();
+      updateSendState();
+    });
+  }
+}
