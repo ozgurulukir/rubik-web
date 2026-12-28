@@ -284,4 +284,49 @@ class TestSession < Minitest::Test
     first&.dispose!
     resumed&.dispose!
   end
+
+  def test_shell_facade_syncs_context_and_ast_for_auto_apply
+    session = Rubik::Web::Session.new(
+      root_dir: @workspace_dir,
+      provider: ScriptedProvider.new(["ok"]),
+      snapshot_dir: @snapshot_dir
+    )
+
+    session.buffer_manager.write("hello.txt", "world\n")
+    applied = Rubik::Orchestrator::AutoApply.apply_and_sync(session.buffer_manager, session.shell)
+
+    assert_equal ["hello.txt"], applied
+    assert_equal "world\n", File.read(File.join(@workspace_dir, "hello.txt"))
+  ensure
+    session&.dispose!
+  end
+
+  def test_shell_facade_sync_context_and_ast_notifies_enabled_lsp_manager
+    File.write(File.join(@workspace_dir, "existing.rb"), "puts 1\n")
+    events = []
+    lsp = Object.new
+    lsp.define_singleton_method(:enabled?) { true }
+    lsp.define_singleton_method(:sync_buffer_file) { |rel, content| events << [:sync, rel, content] }
+    lsp.define_singleton_method(:did_save_file) { |rel, content| events << [:save, rel, content] }
+    lsp.define_singleton_method(:did_close_file) { |rel| events << [:close, rel] }
+
+    buffer_manager = Rubik::Buffer::Manager.new(root_dir: @workspace_dir)
+    context_index = Rubik::Context::Index.new(root_dir: @workspace_dir)
+    shell = Rubik::Web::Session::ShellFacade.new(
+      buffer_manager: buffer_manager,
+      context_index: context_index,
+      lsp_manager: lsp
+    )
+
+    shell.sync_context_and_ast(nil)
+    shell.sync_context_and_ast([])
+    assert_empty events
+
+    shell.sync_context_and_ast(["existing.rb", "deleted.rb"])
+    assert_equal [
+      [:sync, "existing.rb", "puts 1\n"],
+      [:save, "existing.rb", "puts 1\n"],
+      [:close, "deleted.rb"]
+    ], events
+  end
 end

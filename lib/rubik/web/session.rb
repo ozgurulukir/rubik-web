@@ -37,7 +37,26 @@ module Rubik
         :subagent_supervisor,
         :commands,
         keyword_init: true
-      )
+      ) do
+        def sync_context_and_ast(files)
+          return unless files && !files.empty?
+
+          root_d = buffer_manager&.root_dir || Dir.pwd
+          files.each do |rel_file|
+            context_index&.update_file(rel_file)
+            next unless lsp_manager&.enabled?
+
+            full_path = File.join(root_d, rel_file)
+            if File.exist?(full_path)
+              content = Rubik::Platform.read_text(full_path)
+              lsp_manager.sync_buffer_file(rel_file, content)
+              lsp_manager.did_save_file(rel_file, content)
+            else
+              lsp_manager.did_close_file(rel_file)
+            end
+          end
+        end
+      end
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :tool_registry,
