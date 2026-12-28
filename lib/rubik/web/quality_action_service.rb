@@ -49,13 +49,17 @@ module Rubik
         raise ArgumentError, "Unknown quality action '#{action}'. Allowed: #{ACTIONS.join(', ')}." unless ACTIONS.include?(name)
 
         @buffer_service.ensure_mutable!
-        targets = @session.with_buffer_lock do
+        # Capture target paths and staged contents together under the buffer
+        # lock so lint/format operate on a stable snapshot even if a turn
+        # starts mutating the buffer while the action subprocess runs.
+        targets, staged = @session.with_buffer_lock do
           @buffer_service.ensure_mutable!
-          resolve_targets(paths)
+          resolved = resolve_targets(paths)
+          [resolved, resolved.to_h { |rel_path| [rel_path, staged_content(rel_path)] }]
         end
 
         publish("quality_action_started", { action: name, paths: targets })
-        result = dispatch(name, targets)
+        result = dispatch(name, targets, staged)
         publish_output(name, result[:output])
         payload = result.merge(session_id: @session.id, action: name)
         publish("quality_action_completed", payload.except(:output))
@@ -64,11 +68,11 @@ module Rubik
 
       private
 
-      def dispatch(name, targets)
+      def dispatch(name, targets, staged)
         case name
         when "test" then run_test
-        when "lint" then run_lint(targets)
-        when "format" then run_format(targets)
+        when "lint" then run_lint(targets, staged)
+        when "format" then run_format(targets, staged)
         end
       end
 
@@ -106,7 +110,7 @@ module Rubik
       # Lint checks syntax on staged content via a temp copy, so no workspace
       # file is written (Virtual Buffer Safety). Adapters that ignore the file
       # path (e.g. cargo check) are skipped rather than run against Dir.pwd.
-      def run_lint(targets)
+      def run_lint(targets, staged)
         return { ok: true, exit_code: 0, output: "No staged files to lint.", checked: [] } if targets.empty?
 
         lines = []
@@ -120,7 +124,7 @@ module Rubik
             next
           end
           checked << rel_path
-          result = check_syntax_for(rel_path, adapter)
+          result = check_syntax_for(rel_path, adapter, staged[rel_path])
           lines << "#{rel_path}: #{result[:output]}"
           unless result[:ok]
             ok = false
@@ -135,8 +139,7 @@ module Rubik
         lang && @session.adapter_registry.get(lang)
       end
 
-      def check_syntax_for(rel_path, adapter)
-        content = staged_content(rel_path)
+      def check_syntax_for(rel_path, adapter, content)
         if content
           Tempfile.create(["rubik-lint", File.extname(rel_path)]) do |tmp|
             tmp.binmode
@@ -152,7 +155,7 @@ module Rubik
       # the result via Buffer::Manager#write. BaseAdapter#format_code writes
       # directly to disk (rubocop -a), which would violate Virtual Buffer
       # Safety on unapplied files, so it is deliberately not used here.
-      def run_format(targets)
+      def run_format(targets, staged)
         return { ok: true, exit_code: 0, output: "No staged files to format.", formatted: [] } if targets.empty?
 
         ruby_targets = targets.select { |rel_path| File.extname(rel_path).downcase == ".rb" }
@@ -170,7 +173,7 @@ module Rubik
         ok = true
         exit_code = 0
         ruby_targets.each do |rel_path|
-          result = format_ruby_file(rel_path)
+          result = format_ruby_file(rel_path, staged[rel_path])
           lines << "#{rel_path}: #{result[:output]}"
           formatted << rel_path if result[:changed]
           next if result[:ok]
@@ -182,11 +185,7 @@ module Rubik
         { ok: ok, exit_code: exit_code, output: sanitize_output(lines.join("\n")), formatted: formatted }
       end
 
-      def format_ruby_file(rel_path)
-        previous = @session.with_buffer_lock do
-          @buffer_service.ensure_mutable!
-          staged_content(rel_path)
-        end
+      def format_ruby_file(rel_path, previous)
         return { ok: false, exit_code: 1, output: "file not found", changed: false } if previous.nil?
 
         argv = ["rubocop", "--force-default-config", "--format", "quiet", "--autocorrect", "--stdin", rel_path]

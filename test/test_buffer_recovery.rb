@@ -281,6 +281,41 @@ class TestBufferRecovery < Minitest::Test
     assert_equal "def broken(\n", File.read(disk_path)
   end
 
+  def test_lint_uses_dispatch_time_snapshot_when_buffer_changes_concurrently
+    disk_path = File.join(@workspace, "sample.rb")
+    File.write(disk_path, "def broken(\n")
+    @session.buffer_manager.write("sample.rb", "puts 'valid'\n")
+
+    checked_contents = []
+    adapter = Object.new
+    adapter.define_singleton_method(:verifies_file_path?) { true }
+    adapter.define_singleton_method(:check_syntax) do |file_path|
+      checked_contents << File.read(file_path)
+      { ok: true, exit_code: 0, output: "ok" }
+    end
+    @session.adapter_registry.register("ruby", adapter)
+
+    # Simulate a turn mutating staged content right after the action releases
+    # the buffer lock and publishes quality_action_started.
+    session = @session
+    broadcaster = session.broadcaster
+    broadcaster.define_singleton_method(:publish) do |event|
+      result = super(event)
+      session.buffer_manager.write("sample.rb", "def broken(\n") if event[:event] == "quality_action_started"
+      result
+    end
+
+    post_json("/sessions/rec-session/quality_actions", { action: "lint", paths: ["sample.rb"] })
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal true, body["ok"]
+    assert_equal ["puts 'valid'\n"], checked_contents
+    assert_equal "def broken(\n", @session.buffer_manager.read("sample.rb")
+    assert_equal "def broken(\n", File.read(disk_path)
+  ensure
+    @session.adapter_registry.unregister("ruby")
+  end
+
   def test_format_stages_ruby_autocorrect_in_memory_without_disk_write
     disk_path = File.join(@workspace, "fmt.rb")
     File.write(disk_path, "original = 1\n")
@@ -299,6 +334,29 @@ class TestBufferRecovery < Minitest::Test
     assert_equal 200, last_response.status
     assert_equal false, JSON.parse(last_response.body)["ok"]
     assert_equal "original\n", File.read(@file_path)
+  end
+
+  def test_format_uses_snapshot_and_does_not_overwrite_concurrent_buffer_edit
+    disk_path = File.join(@workspace, "fmt.rb")
+    File.write(disk_path, "original = 1\n")
+    @session.buffer_manager.write("fmt.rb", "a=1\nputs a\n")
+
+    stdin_seen = nil
+    service = Rubik::Web::QualityActionService.new(@session)
+    service.define_singleton_method(:run_with_stdin) do |_argv, stdin_text|
+      stdin_seen = stdin_text
+      @session.buffer_manager.write("fmt.rb", "concurrent edit\n")
+      marker = "\n#{Rubik::Web::QualityActionService::FORMAT_SEPARATOR}\n"
+      { ok: true, exit_code: 0, stdout: "report#{marker}a = 1\nputs a\n", output: "report" }
+    end
+
+    result = service.run("format", paths: ["fmt.rb"])
+    assert_equal "a=1\nputs a\n", stdin_seen
+    assert_equal true, result[:ok]
+    assert_equal [], result[:formatted]
+    assert_includes result[:output], "Skipped: buffer changed concurrently"
+    assert_equal "concurrent edit\n", @session.buffer_manager.read("fmt.rb")
+    assert_equal "original = 1\n", File.read(disk_path)
   end
 
   def test_quality_actions_isolate_concurrent_workspaces_by_root_dir
