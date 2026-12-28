@@ -34,8 +34,16 @@ class TestSession < Minitest::Test
     assert_instance_of Rubik::Context::Index, session.context_index
     assert_instance_of Rubik::Tools::Registry, session.tool_registry
     assert_instance_of Rubik::Runtime::Manager, session.runtime_manager
-    assert_same prev_shell, Rubik.current_shell
-    assert_same prev_runtime, Rubik.runtime_manager
+    if prev_shell.nil?
+      assert_nil Rubik.current_shell
+    else
+      assert_same prev_shell, Rubik.current_shell
+    end
+    if prev_runtime.nil?
+      assert_nil Rubik.runtime_manager
+    else
+      assert_same prev_runtime, Rubik.runtime_manager
+    end
   ensure
     session&.dispose!
   end
