@@ -11,6 +11,7 @@ module Rubik
       include SessionEvents
       include SessionBangCommands
       include SessionTurnExecution
+      include SessionContextWindow
       include SessionTurns
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
@@ -27,6 +28,7 @@ module Rubik
       # ambient globals (Rubik.current_shell / Rubik.runtime_manager).
       ShellFacade = Struct.new(
         :session_id,
+        :session,
         :recorder,
         :buffer_manager,
         :config,
@@ -38,6 +40,7 @@ module Rubik
         :lsp_manager,
         :tool_registry,
         :subagent_supervisor,
+        :llm_registry,
         :commands,
         :command_registry,
         :command_runner,
@@ -53,13 +56,26 @@ module Rubik
             cache_store: cache_store
           )
         end
+
+        # Readers consumed by Rubik::REPL::Pruner::Harness and
+        # Rubik::Prompt::ContextCompactor ceiling lookups.
+        def conversation_history
+          session&.conversation_history || []
+        end
+
+        def current_model_spec
+          return {} unless config && session
+
+          config.model_spec(session.active_role)
+        end
       end
 
       attr_reader :id, :root_dir, :runtime_manager, :context, :event_bus, :config,
                   :buffer_manager, :snapshot_store, :context_index, :ast_graph, :cache_store,
-                  :guard, :tool_registry, :llm_router, :shell, :broadcaster, :approval_broker,
-                  :subagent_tracker, :subagent_supervisor, :subagent_notice_router, :recorder,
-                  :created_at, :ui_dialog, :ui_approval, :headless_commands,
+                  :guard, :tool_registry, :llm_router, :llm_registry, :shell, :broadcaster,
+                  :approval_broker, :subagent_tracker, :subagent_supervisor,
+                  :subagent_notice_router, :recorder, :storage_store, :vakanuvis_harness,
+                  :pruner_harness, :created_at, :ui_dialog, :ui_approval, :headless_commands,
                   :dmesg, :task_manager, :skill_manager, :lsp_manager, :mcp_manager, :warmup
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
@@ -87,8 +103,9 @@ module Rubik
 
         begin
           boot_runtime!(event_bus)
+          boot_config!(config)
           boot_recorder!(sessions_dir)
-          boot_workspace!(config: config, snapshot_dir: snapshot_dir, llm_router: llm_router)
+          boot_workspace!(snapshot_dir: snapshot_dir, llm_router: llm_router)
           @subagent_notice_router = SubagentNoticeRouter.new(self)
           @subagent_notice_router.wire!
         rescue StandardError

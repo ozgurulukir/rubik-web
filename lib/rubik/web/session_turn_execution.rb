@@ -12,10 +12,14 @@ module Rubik
           return execute_bang_turn(prompt) if !autonomous && bang_command_input?(prompt)
 
           active_provider, active_model = resolve_provider_and_model(prompt, model)
+          # Compact prior turns before recording the current prompt so the
+          # history passed to Loop#run never duplicates the prompt.
+          compact_history_window!(apply_plan: true)
           history_snapshot = conversation_history
           # Record the user prompt up front so a refresh, cancel, or failure
           # mid-turn still shows the prompt in the transcript.
           record_user_prompt!(prompt) unless autonomous
+          compact_history_window!(apply_plan: false)
           token = register_turn_cancel_token
           wrapped_on_step = lambda do |ev|
             record_step_event!(ev)
@@ -30,6 +34,7 @@ module Rubik
           )
 
           record_assistant_reply!(result)
+          emit_turn_finished!(prompt: prompt, result: result)
           result
         end
       end

@@ -35,8 +35,10 @@ module Rubik
         root_ctx.provide(Rubik::Coeffects::SKILL_MANAGER, @skill_manager)
         @context.on_dispose { @skill_manager.close_epoch! }
 
+        boot_storage!
         boot_optional_coeffects!(root_ctx)
         boot_llm_and_shell!(llm_router: llm_router)
+        boot_chronicler_and_pruner!
 
         @warmup = WorkspaceWarmup.new(
           runtime_manager: @runtime_manager, context_index: @context_index,
@@ -53,6 +55,25 @@ module Rubik
         @mcp_manager.tools_registry = @tool_registry if @mcp_manager
         @skill_manager.open_epoch!(@tool_registry)
         @mcp_manager&.load_from_config(@config, async: Rubik::Platform.async_knob(@config, "mcp.async_load"))
+      end
+
+      # Shared Storage plane: provides STORAGE_STORE on the session context
+      # so storage/show_file/vakanuvis tools and rubik://storage URIs resolve.
+      def boot_storage!
+        @storage_store = Rubik::Storage::Service.build(config: @config, root_dir: @root_dir)
+        Rubik::Storage::Service.register(@runtime_manager, @storage_store)
+      end
+
+      # Bound only after STORAGE_STORE, SHELL, and SUBAGENT_SUPERVISOR exist.
+      # Both services own disposable child contexts, so @runtime_manager.dispose!
+      # cascades worker shutdown and EventBus unsubscription.
+      def boot_chronicler_and_pruner!
+        @vakanuvis_harness = Rubik::Storage::Vakanuvis::Service.bind(
+          @runtime_manager, config: @config, event_bus: @event_bus
+        )
+        @pruner_harness = Rubik::REPL::Pruner::Service.bind(
+          @runtime_manager, config: @config, event_bus: @event_bus
+        )
       end
 
       def boot_optional_coeffects!(root_ctx)
@@ -110,16 +131,18 @@ module Rubik
 
       def boot_llm_and_shell!(llm_router:)
         @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
+        @llm_registry = @llm_router&.registry || Rubik::LLM::Registry.new(@config)
         @subagent_supervisor = build_subagent_supervisor
         @runtime_manager.context.provide(Rubik::Coeffects::SUBAGENT_SUPERVISOR, @subagent_supervisor)
         @context.on_dispose { @subagent_supervisor&.shutdown_all }
 
         @headless_commands = HeadlessCommands.new(self)
         @shell = Session::ShellFacade.new(
-          session_id: @id, recorder: @recorder, buffer_manager: @buffer_manager,
+          session_id: @id, session: self, recorder: @recorder, buffer_manager: @buffer_manager,
           config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
           context_index: @context_index, ast_graph: @ast_graph, cache_store: @cache_store,
           lsp_manager: @lsp_manager, tool_registry: nil, subagent_supervisor: @subagent_supervisor,
+          llm_registry: @llm_registry,
           commands: @headless_commands.registry.to_h,
           command_registry: @headless_commands.registry,
           command_runner: @headless_commands.runner
