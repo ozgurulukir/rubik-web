@@ -33,26 +33,32 @@ module Rubik
         subscribe_event_bus!
       end
 
+      # Config must exist before boot_recorder! resolves the storage-aware
+      # sessions directory via Storage::Layout.sessions_dir_for.
+      def boot_config!(config)
+        @config = config || Rubik::Config.new(root_dir: @root_dir)
+        @config.event_bus = @event_bus
+      end
+
       # Appends to <sessions_dir>/<id>.jsonl so resumed sessions keep one
       # durable transcript and show up in Rubik's own session listings.
       def boot_recorder!(sessions_dir)
-        dir = sessions_dir || File.join(@root_dir, ".rubik", "sessions")
+        dir = sessions_dir || Rubik::Storage::Layout.sessions_dir_for(@root_dir, @config)
         @recorder = Rubik::Session::Recorder.new(sessions_dir: dir, session_name: "#{@id}.jsonl", root_dir: @root_dir)
         return unless File.exist?(@recorder.session_file)
 
         @recorder.switch_session_file(@recorder.session_file, cleanup_empty_current: false)
       end
 
-      def boot_workspace!(config:, snapshot_dir:, llm_router:)
-        boot_buffers!(config: config, snapshot_dir: snapshot_dir)
+      def boot_workspace!(snapshot_dir:, llm_router:)
+        boot_buffers!(snapshot_dir: snapshot_dir)
         boot_coeffects!(llm_router: llm_router)
         boot_tools!
       end
 
-      def boot_buffers!(config:, snapshot_dir:)
-        @config = config || Rubik::Config.new(root_dir: @root_dir)
-        @config.event_bus = @event_bus
-
+      # @config is initialized in boot_config! before boot_recorder! resolves
+      # the storage-aware sessions directory.
+      def boot_buffers!(snapshot_dir:)
         # One config-backed policy guard shared by the buffer manager, tools,
         # and sandbox so security.approval_mode reaches the shell approval path.
         @guard = Rubik::Security::Guard.for_config(@config, root_dir: @root_dir)
