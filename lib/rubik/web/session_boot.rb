@@ -1,10 +1,15 @@
 # frozen_string_literal: true
 
+require_relative "workspace_warmup"
+require_relative "session_coeffects"
+
 module Rubik
   module Web
     # Session boot concerns: runtime context, durable transcript recorder,
     # virtual-buffer workspace, coeffects, tools, and identity validation.
     module SessionBoot
+      include SessionCoeffects
+
       private
 
       def boot_runtime!(event_bus)
@@ -56,56 +61,17 @@ module Rubik
         @buffer_manager.snapshot_store = @snapshot_store
       end
 
-      def boot_coeffects!(llm_router:)
-        @context_index = Rubik::Context::Index.new(root_dir: @root_dir)
-        @cache_store = Rubik::AST::CacheStore.new(root_dir: @root_dir)
-        @ast_graph = Rubik::AST::Graph.new
-        begin
-          @ast_graph.load_from_cache(@cache_store)
-        rescue StandardError => e
-          # A malformed cache is a miss, never a reason to fail session boot.
-          Rubik::Log.warn(:web, "[SessionBoot] ignoring corrupt AST cache for session #{@id}: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
-        end
-
-        @llm_router = llm_router || (@provider ? nil : Rubik::LLM::Router.new(config: @config))
-        @subagent_supervisor = build_subagent_supervisor
-        @runtime_manager.context.provide(Rubik::Coeffects::SUBAGENT_SUPERVISOR, @subagent_supervisor)
-        @context.on_dispose { @subagent_supervisor&.shutdown_all }
-
-        @headless_commands = HeadlessCommands.new(self)
-        @shell = Session::ShellFacade.new(
-          session_id: @id, recorder: @recorder, buffer_manager: @buffer_manager,
-          config: @config, runtime_manager: @runtime_manager, event_bus: @event_bus,
-          context_index: @context_index, ast_graph: @ast_graph, cache_store: @cache_store,
-          lsp_manager: nil, tool_registry: nil, subagent_supervisor: @subagent_supervisor,
-          commands: @headless_commands.registry.to_h,
-          command_registry: @headless_commands.registry,
-          command_runner: @headless_commands.runner
-        )
-        @runtime_manager.context.provide(Rubik::Coeffects::SHELL, @shell)
-
-        @ui_dialog = WebDialog.new(broker: @approval_broker, disposed: -> { disposed? })
-        @runtime_manager.context.provide(Rubik::Coeffects::UI_DIALOG, @ui_dialog)
-
-        @ui_approval = build_ui_approval_callback
-        @runtime_manager.context.provide(Rubik::Coeffects::UI_APPROVAL, @ui_approval)
-
-        # The guard holds a live shell back-reference for UI_APPROVAL resolution;
-        # clear it on disposal so no session-scoped facade leaks past teardown.
-        @guard.shell = @shell
-        @runtime_manager.context.provide(Rubik::Coeffects::GUARD, @guard)
-        @context.on_dispose { @guard.shell = nil if @guard.shell.equal?(@shell) }
-      end
-
       def boot_tools!
         @tool_registry = Rubik::Tools::Registry.build_default(
           buffer_manager: @buffer_manager, shell: @shell, runtime_manager: @runtime_manager,
+          lsp_manager: @lsp_manager,
           config: @config, root_dir: @root_dir, context_index: @context_index,
           subagent_supervisor: @subagent_supervisor
         )
         ToolPolicy.apply!(@tool_registry, allow_unsafe_tools: @allow_unsafe_tools)
         @shell.tool_registry = @tool_registry
         @subagent_supervisor.tool_registry = @tool_registry
+        boot_tool_epochs!
       end
 
       def build_ui_approval_callback

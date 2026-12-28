@@ -36,7 +36,10 @@ class TestToolPolicy < Minitest::Test
     assert_includes names, "read_file"
     assert_includes names, "write_file"
     assert_includes names, "run_command"
-    assert_equal 19, names.size
+    ["dmesg", "manage_task", "list_files", "search_symbols", "get_outline", "find_references", "get_symbol", "skill"].each do |tool_name|
+      assert_includes names, tool_name, "#{tool_name} should be visible with session coeffects wired"
+    end
+    assert_equal 27, names.size
   end
 
   def test_disabled_tool_aliases_are_unregistered

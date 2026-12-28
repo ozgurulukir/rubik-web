@@ -1,7 +1,17 @@
-// Right review pane: Changes/Subagents tabs and polling.
+// Right review pane: Changes/Subagents/Tasks/Diagnostics tabs and polling.
 
 import { appEl, els, state } from "./context.js";
 import { refreshSubagents, renderSubagents } from "./subagents.js";
+import { refreshStatusPanels } from "./diagnostics.js";
+
+const STATUS_POLL_INTERVAL_MS = 3000;
+
+const TABS = [
+  { id: "changes", button: "tabChanges", panel: "changesPanel" },
+  { id: "subagents", button: "tabSubagents", panel: "subagentsPanel" },
+  { id: "tasks", button: "tabTasks", panel: "tasksPanel" },
+  { id: "diagnostics", button: "tabDiagnostics", panel: "diagnosticsPanel" }
+];
 
 export function isPaneOpen() {
   return !appEl.classList.contains("diff-collapsed");
@@ -15,43 +25,56 @@ export function syncPaneToggles() {
   if (els.btnToggleSubagents) {
     els.btnToggleSubagents.setAttribute("aria-expanded", String(open && state.paneTab === "subagents"));
   }
+  if (els.btnToggleStatus) {
+    els.btnToggleStatus.setAttribute("aria-expanded", String(open && (state.paneTab === "tasks" || state.paneTab === "diagnostics")));
+  }
 }
 
-export function setDiffPaneOpen(open) {
+export function setDiffPaneOpen(open, refresh = true) {
   appEl.classList.toggle("diff-collapsed", !open);
   syncPaneToggles();
-  if (!open) stopSubagentPolling();
-  if (open && state.paneTab === "subagents") startSubagentPolling();
+  if (!open) {
+    stopSubagentPolling();
+    stopStatusPolling();
+    return;
+  }
+  if (refresh) startPollingForActiveTab();
+}
+
+function startPollingForActiveTab() {
+  if (state.paneTab === "subagents") {
+    refreshSubagents();
+    startSubagentPolling();
+  } else if (state.paneTab === "tasks" || state.paneTab === "diagnostics") {
+    refreshStatusPanels();
+    startStatusPolling();
+  }
 }
 
 export function setPaneTab(tab) {
-  state.paneTab = tab === "subagents" ? "subagents" : "changes";
-  const isSubagents = state.paneTab === "subagents";
-  if (els.tabChanges) {
-    els.tabChanges.classList.toggle("active", !isSubagents);
-    els.tabChanges.setAttribute("aria-selected", String(!isSubagents));
-    els.tabChanges.tabIndex = !isSubagents ? 0 : -1;
-  }
-  if (els.tabSubagents) {
-    els.tabSubagents.classList.toggle("active", isSubagents);
-    els.tabSubagents.setAttribute("aria-selected", String(isSubagents));
-    els.tabSubagents.tabIndex = isSubagents ? 0 : -1;
-  }
-  if (els.changesPanel) els.changesPanel.classList.toggle("hidden", isSubagents);
-  if (els.subagentsPanel) els.subagentsPanel.classList.toggle("hidden", !isSubagents);
-  if (els.diffViewControls) els.diffViewControls.classList.toggle("hidden", isSubagents);
+  const active = TABS.some((entry) => entry.id === tab) ? tab : "changes";
+  state.paneTab = active;
+  TABS.forEach((entry) => {
+    const isActive = entry.id === active;
+    const tabEl = els[entry.button];
+    if (tabEl) {
+      tabEl.classList.toggle("active", isActive);
+      tabEl.setAttribute("aria-selected", String(isActive));
+      tabEl.tabIndex = isActive ? 0 : -1;
+    }
+    const panelEl = els[entry.panel];
+    if (panelEl) panelEl.classList.toggle("hidden", !isActive);
+  });
+  if (els.diffViewControls) els.diffViewControls.classList.toggle("hidden", active !== "changes");
   syncPaneToggles();
-  if (isSubagents && isPaneOpen()) {
-    refreshSubagents();
-    startSubagentPolling();
-  } else {
-    stopSubagentPolling();
-  }
+  stopSubagentPolling();
+  stopStatusPolling();
+  if (isPaneOpen()) startPollingForActiveTab();
 }
 
 export function openPaneTab(tab) {
+  setDiffPaneOpen(true, false);
   setPaneTab(tab);
-  setDiffPaneOpen(true);
 }
 
 export function toggleSubagentsPane() {
@@ -59,6 +82,14 @@ export function toggleSubagentsPane() {
     setDiffPaneOpen(false);
   } else {
     openPaneTab("subagents");
+  }
+}
+
+export function toggleStatusPane() {
+  if (isPaneOpen() && (state.paneTab === "tasks" || state.paneTab === "diagnostics")) {
+    setDiffPaneOpen(false);
+  } else {
+    openPaneTab("tasks");
   }
 }
 
@@ -71,6 +102,18 @@ export function stopSubagentPolling() {
   if (state.subagentPollTimer) {
     window.clearInterval(state.subagentPollTimer);
     state.subagentPollTimer = null;
+  }
+}
+
+export function startStatusPolling() {
+  if (state.statusPollTimer) return;
+  state.statusPollTimer = window.setInterval(() => { refreshStatusPanels(); }, STATUS_POLL_INTERVAL_MS);
+}
+
+export function stopStatusPolling() {
+  if (state.statusPollTimer) {
+    window.clearInterval(state.statusPollTimer);
+    state.statusPollTimer = null;
   }
 }
 
@@ -89,16 +132,17 @@ export function bindPane() {
   if (els.btnToggleSubagents) {
     els.btnToggleSubagents.addEventListener("click", toggleSubagentsPane);
   }
+  if (els.btnToggleStatus) {
+    els.btnToggleStatus.addEventListener("click", toggleStatusPane);
+  }
   if (els.btnCloseDiff) {
     els.btnCloseDiff.addEventListener("click", () => setDiffPaneOpen(false));
   }
-  if (els.tabChanges) {
-    els.tabChanges.addEventListener("click", () => setPaneTab("changes"));
-  }
-  if (els.tabSubagents) {
-    els.tabSubagents.addEventListener("click", () => setPaneTab("subagents"));
-  }
-  const paneTabs = [els.tabChanges, els.tabSubagents].filter(Boolean);
+  TABS.forEach((entry) => {
+    const tabEl = els[entry.button];
+    if (tabEl) tabEl.addEventListener("click", () => setPaneTab(entry.id));
+  });
+  const paneTabs = TABS.map((entry) => els[entry.button]).filter(Boolean);
   paneTabs.forEach((tabEl) => {
     tabEl.addEventListener("keydown", (ev) => {
       if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
@@ -106,7 +150,8 @@ export function bindPane() {
       const step = ev.key === "ArrowRight" ? 1 : -1;
       const nextEl = paneTabs[(paneTabs.indexOf(tabEl) + step + paneTabs.length) % paneTabs.length];
       if (!nextEl) return;
-      setPaneTab(nextEl === els.tabSubagents ? "subagents" : "changes");
+      const target = TABS.find((entry) => els[entry.button] === nextEl);
+      if (target) setPaneTab(target.id);
       nextEl.focus();
     });
   });
@@ -120,5 +165,11 @@ export function bindPane() {
   }
   if (els.btnRefreshSubagents) {
     els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
+  }
+  if (els.btnRefreshTasks) {
+    els.btnRefreshTasks.addEventListener("click", () => refreshStatusPanels());
+  }
+  if (els.btnRefreshDmesg) {
+    els.btnRefreshDmesg.addEventListener("click", () => refreshStatusPanels());
   }
 }

@@ -1,0 +1,175 @@
+/* ==========================================================================
+   Status Panels (Background Tasks / Kernel Diagnostics)
+   ========================================================================== */
+#tasks-panel,
+#diagnostics-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--rail);
+  flex-shrink: 0;
+}
+
+.status-live-summary {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-list,
+.status-log-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+
+.status-empty {
+  padding: 24px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-tertiary);
+}
+
+.status-row {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-subtle);
+  background: var(--surface);
+}
+
+.status-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ink-muted);
+}
+
+.status-dot.is-running {
+  background: var(--ruby);
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+.status-dot.is-done {
+  background: var(--sage);
+}
+
+.status-dot.is-error {
+  background: var(--crimson);
+}
+
+.status-row-id {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.status-badge {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-tertiary);
+}
+
+.status-badge.is-running {
+  color: var(--ruby);
+}
+
+.status-badge.is-done {
+  color: var(--sage);
+}
+
+.status-badge.is-error {
+  color: var(--crimson);
+}
+
+.status-row-command {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-row-meta {
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-tertiary);
+}
+
+.status-row-logs {
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--inset);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 140px;
+}
+
+.status-log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.status-log-level {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+}
+
+.status-log-level.is-warn {
+  color: var(--amber);
+}
+
+.status-log-level.is-error {
+  color: var(--crimson);
+}
+
+.status-log-subsystem {
+  flex-shrink: 0;
+  color: var(--ink-tertiary);
+}
+
+.status-log-message {
+  min-width: 0;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}

@@ -2,7 +2,7 @@
 
 import { appEl, els, state } from "./context.js";
 import { createNewSession, refreshHistory } from "./sessions.js";
-import { setDiffPaneOpen, toggleSubagentsPane } from "./pane.js";
+import { openPaneTab, setDiffPaneOpen, toggleSubagentsPane } from "./pane.js";
 import { toggleTheme } from "./theme.js";
 import { toggleSidebar } from "./sidebar.js";
 import { refreshBuffer } from "./buffer.js";
@@ -12,6 +12,8 @@ export function paletteActions() {
     { label: "New conversation", hint: "Start fresh", run: () => createNewSession() },
     { label: "Toggle changes panel", hint: "Review edits", run: () => setDiffPaneOpen(appEl.classList.contains("diff-collapsed")) },
     { label: "Toggle subagents panel", hint: "Follow delegated work", run: () => toggleSubagentsPane() },
+    { label: "Inspect tasks", hint: "Background processes", run: () => openPaneTab("tasks") },
+    { label: "Inspect diagnostics", hint: "Recent kernel log", run: () => openPaneTab("diagnostics") },
     { label: "Toggle theme", hint: "Light / dark", run: () => toggleTheme() },
     { label: "Toggle sidebar", hint: "Show / hide", run: () => toggleSidebar() },
     { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },

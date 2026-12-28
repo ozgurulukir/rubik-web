@@ -9,6 +9,7 @@ import { refreshHistory } from "./sessions.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
 import { openPaneTab } from "./pane.js";
+import { refreshStatusPanels } from "./diagnostics.js";
 
 const SSE_RECONNECT_INITIAL_MS = 1000;
 const SSE_RECONNECT_MAX_MS = 30000;
@@ -39,6 +40,7 @@ async function syncAfterReconnect() {
     setTurnBusy(Boolean(statusData.turn_active));
     refreshBuffer();
     refreshSubagents();
+    refreshStatusPanels();
   } catch (_err) {
     // Ignore transient errors; the next reconnect or poll will resync.
   }

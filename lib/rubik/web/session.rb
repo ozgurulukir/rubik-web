@@ -59,7 +59,8 @@ module Rubik
                   :buffer_manager, :snapshot_store, :context_index, :ast_graph, :cache_store,
                   :guard, :tool_registry, :llm_router, :shell, :broadcaster, :approval_broker,
                   :subagent_tracker, :subagent_supervisor, :subagent_notice_router, :recorder,
-                  :created_at, :ui_dialog, :ui_approval, :headless_commands
+                  :created_at, :ui_dialog, :ui_approval, :headless_commands,
+                  :dmesg, :task_manager, :skill_manager, :lsp_manager, :mcp_manager, :warmup
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil,

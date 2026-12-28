@@ -17,10 +17,12 @@
   background: var(--inset);
   border: 1px solid var(--line-subtle);
   min-width: 0;
+  overflow-x: auto;
 }
 
 .pane-tab {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 7px;
   height: 30px;

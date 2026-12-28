@@ -105,6 +105,14 @@ module Rubik
           end
         end
 
+        req.on "tasks" do
+          req.get { DiagnosticsService.new(session).tasks }
+        end
+
+        req.on "dmesg" do
+          req.get { DiagnosticsService.new(session).dmesg(limit: req.params["limit"]) }
+        end
+
         req.on "models" do
           req.get { ModelService.new(session).list_models }
         end
