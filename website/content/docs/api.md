@@ -8,7 +8,7 @@ description: "Complete reference for rubik-web HTTP endpoints, security headers,
 # HTTP & SSE API Reference
 
 This page documents the HTTP and Server-Sent Events (SSE) surface exposed by `Rubik::Web::App` (`lib/rubik/web/app.rb`)
-in v0.6.0.
+in v0.6.1.
 
 ## Security & headers
 

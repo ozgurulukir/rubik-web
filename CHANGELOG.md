@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+### Fixed
+
+- **Virtual Buffer Safety enforced across subagents and the main loop (`#39`).** `Session#auto_apply_mode` previously
+  lived separately from `Rubik::Config`, so `rubik 0.26.0`'s default `subagents.auto_apply_buffer: true` silently
+  flushed subagent edits to disk even in `"manual"` mode, and user `~/.rubik/config.yml` settings could leak into
+  `Orchestrator::Loop` and `Prompt::ContextBuilder`. `SessionBoot` and `Session#set_auto_apply_mode!` now synchronize
+  `buffer.auto_apply`, `subagents.auto_apply_buffer` (always `false` so subagents follow the mode ladder), and
+  `buffer.model_can_apply` into `Rubik::Config`'s in-memory session layer (`persist: nil`) without modifying disk
+  configs or wrapping `@config` in `Config::Scoped`. Explicit user `buffer.model_can_apply: false` in non-session
+  layers (`env > project > global`) is preserved across sessions, and updates run outside `@state_mutex` under
+  `@config_sync_mutex` with fail-closed rollback on partial errors.
+- **Dark-theme `diff2html` row and line-number contrast restored.** An opaque `--canvas` background on
+  `.d2h-code-line-ctn` and lower selector specificity hid red/green row tints in dark mode. `public/css/diff.css` now
+  makes line containers transparent and matches `diff2html.min.css` specificity for row highlights, inline highlights,
+  and line numbers.
+
+### Changed
+
+- **Documentation and website synced with v0.6.0 htmx 4 architecture.** Updated `docs/DESIGN.md`, `docs/api.md`,
+  `docs/index.md`, `docs/REQUIREMENTS.md`, `AGENTS.md`, and `website/content/` to reflect `htmx 4.0.2 + hx-sse`,
+  `#sse-bridge`, `/sessions/:id/partials/*`, `!allow-cmd`, `rubik >= 0.26.0`, and in-memory auto-apply sync. Refreshed
+  all three website screenshots live against a real provider session with `#39` active and alternated landing section
+  surfaces.
+
+### Removed
+
+- **Outdated `docs/assets/rubik-web-ui.png` removed from the gem.** Screenshots now live exclusively under
+  `website/content/assets/screenshots/` (outside the built gem, keeping the package PNG-free and smaller).
+
+### Known Issues
+
+- **Live `buffer_updated` SSE event on background subagent auto-apply is deferred (`#40`).** When a user explicitly
+  opts into a non-manual auto-apply mode, `rubik 0.26.0` emits no success event or `applied_files` payload after a
+  subagent flushes to disk. Tracking upstream `ozgurulukir/rubik#1308`.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added
