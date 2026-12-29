@@ -141,9 +141,12 @@ export function closePalette() {
 }
 
 export function bindPalette() {
+  if (els.btnOpenPalette && els.btnOpenPalette.dataset.rubikBound !== "true") {
+    els.btnOpenPalette.dataset.rubikBound = "true";
+    els.btnOpenPalette.addEventListener("click", openPalette);
+  }
   if (bindPalette._bound) return;
   bindPalette._bound = true;
-  if (els.btnOpenPalette) els.btnOpenPalette.addEventListener("click", openPalette);
   if (els.palette) {
     els.palette.addEventListener("click", (ev) => {
       if (ev.target === els.palette) closePalette();

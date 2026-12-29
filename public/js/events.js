@@ -1,8 +1,11 @@
-// Server-Sent Events wiring: turn lifecycle, tools, approvals, subagents.
+// Single hx-sse bridge: server-driven discrete events + minimal chunk streaming bridge.
 
 import { els, state, getActiveSessionId } from "./context.js";
 import { showToast } from "./toast.js";
-import { finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
+import {
+  finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage,
+  scheduleStreamingRender, addMessageActions, appendNotice
+} from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
 import { appendQualityOutput, handleQualityCompleted } from "./quality_actions.js";
@@ -15,30 +18,55 @@ import {
   handleGoalBusEvent, refreshGoalStatus
 } from "./goal.js";
 
-const SSE_RECONNECT_INITIAL_MS = 1000;
-const SSE_RECONNECT_MAX_MS = 30000;
+const SUBAGENT_EVENTS = new Set([
+  "subagent_completed", "subagent_error_paused", "subagent_message_to_parent",
+  "unit_state_changed", "subagent_budget_exhausted", "subagent_context_compacted",
+  "subagent_auto_apply_failed", "subagent_question"
+]);
 
-export function disconnectEvents() {
-  state.reconnectSyncSeq += 1;
-  if (state.sseReconnectTimer !== null) {
-    window.clearTimeout(state.sseReconnectTimer);
-    state.sseReconnectTimer = null;
-  }
-  if (state.eventSource) {
-    state.eventSource.close();
-    state.eventSource = null;
+let lastChunkEndText = "";
+
+function parsePayload(raw) {
+  if (typeof raw !== "string") return raw || {};
+  try {
+    return JSON.parse(raw);
+  } catch (_err) {
+    return { text: raw };
   }
 }
 
-// SSE only sends a ": connected" comment on open, so a dropped connection
-// can hide a turn_completed/turn_cancelled event and leave state.busy stuck.
+function isSseBridgeEvent(ev) {
+  return Boolean(ev && ev.target && ev.target.id === "sse-bridge");
+}
+
+function isActiveSessionEvent(data) {
+  const eventSessionId = data && data.session_id ? String(data.session_id) : getActiveSessionId();
+  return !state.viewingSessionId || state.viewingSessionId === eventSessionId;
+}
+
+export function resetEventBridgeState() {
+  lastChunkEndText = "";
+}
+
+export function disconnectEvents() {
+  state.reconnectSyncSeq += 1;
+  const bridge = document.getElementById("sse-bridge");
+  const sse = bridge && bridge._htmx && bridge._htmx.sse;
+  if (!sse) return;
+  if (sse.reader && typeof sse.reader.cancel === "function") sse.reader.cancel();
+  if (sse.abortController && typeof sse.abortController.abort === "function") sse.abortController.abort();
+  if (typeof sse.delayCanceller === "function") sse.delayCanceller();
+}
+
+// Re-sync live status after an hx-sse reconnect in case a terminal event was missed.
 async function syncAfterReconnect() {
   const seq = ++state.reconnectSyncSeq;
   const turnSeqAtStart = state.turnEventSeq;
+  const activeSessionId = getActiveSessionId();
+  if (!activeSessionId) return;
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(getActiveSessionId())}/status`);
-    if (seq !== state.reconnectSyncSeq) return;
-    if (!res.ok) return;
+    const res = await fetch(`/sessions/${encodeURIComponent(activeSessionId)}/status`);
+    if (seq !== state.reconnectSyncSeq || !res.ok) return;
     const statusData = await res.json();
     if (seq !== state.reconnectSyncSeq || state.turnEventSeq !== turnSeqAtStart) return;
     setTurnBusy(Boolean(statusData.turn_active));
@@ -53,64 +81,28 @@ async function syncAfterReconnect() {
   }
 }
 
-export function connectEvents() {
-  disconnectEvents();
-  const source = new EventSource(`/sessions/${encodeURIComponent(getActiveSessionId())}/events`);
-  state.eventSource = source;
+function handleStreamChunk(data) {
+  const text = data.text || data.content || data.delta || "";
+  if (!text) return;
+  // Bumped on every live chunk so a late hydrate snapshot is detectably stale.
+  state.streamChunkSeq += 1;
+  ensureAssistantMessage();
+  state.currentAssistantText += text;
+  scheduleStreamingRender();
+}
 
-  source.onopen = () => {
-    state.sseReconnectDelay = SSE_RECONNECT_INITIAL_MS;
-    els.sseStatus.textContent = "Connected";
-    els.sseStatus.className = "connection-badge status-connected";
-    if (state.sseDisconnected) {
-      state.sseDisconnected = false;
-      showToast("Reconnected", "success");
-    }
-    syncAfterReconnect();
-  };
+function handleStreamChunkEnd() {
+  finalizeStreamingMessage();
+  if (state.currentAssistantEl) {
+    addMessageActions(state.currentAssistantEl, state.currentAssistantText);
+    lastChunkEndText = state.currentAssistantText;
+  }
+  state.currentAssistantEl = null;
+  state.currentAssistantText = "";
+}
 
-  source.onerror = () => {
-    const closed = source.readyState === EventSource.CLOSED;
-    els.sseStatus.textContent = "Reconnecting";
-    els.sseStatus.className = `connection-badge ${closed ? "status-error" : "status-connecting"}`;
-    if (!state.sseDisconnected) {
-      state.sseDisconnected = true;
-      showToast("Connection lost — reconnecting…", "error");
-    }
-    if (closed) {
-      source.close();
-      if (state.eventSource === source) state.eventSource = null;
-      if (state.sseReconnectTimer === null) {
-        const delay = state.sseReconnectDelay || SSE_RECONNECT_INITIAL_MS;
-        state.sseReconnectDelay = Math.min(delay * 2, SSE_RECONNECT_MAX_MS);
-        state.sseReconnectTimer = window.setTimeout(() => {
-          state.sseReconnectTimer = null;
-          connectEvents();
-        }, delay);
-      }
-    }
-  };
-
-  const parseData = (ev) => {
-    try {
-      return JSON.parse(ev.data);
-    } catch (_err) {
-      return { text: ev.data };
-    }
-  };
-
-  // The SSE stream always belongs to the active session; while previewing a
-  // historical transcript, none of its events may mutate the preview UI.
-  const isActiveSessionEvent = (data) => {
-    const eventSessionId = data && data.session_id ? String(data.session_id) : getActiveSessionId();
-    return !state.viewingSessionId || state.viewingSessionId === eventSessionId;
-  };
-
-  let lastChunkEndText = "";
-
-  source.addEventListener("turn_started", (ev) => {
-    const started = parseData(ev);
-    if (!isActiveSessionEvent(started)) return;
+function handleTurnEvent(eventName, data) {
+  if (eventName === "turn_started") {
     state.turnEventSeq += 1;
     finalizeStreamingMessage();
     state.diffAutoOpenPending = true;
@@ -122,59 +114,13 @@ export function connectEvents() {
     state.currentAssistantText = "";
     lastChunkEndText = "";
     showThinking(
-      started.goal_mode
+      data.goal_mode
         ? "Running autonomous goal"
-        : started.autonomous
+        : data.autonomous
           ? "Handling background activity"
           : state.planOnly ? "Planning your request" : "Rubik is thinking"
     );
-  });
-
-  source.addEventListener("chunk", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    const text = data.text || data.content || data.delta || "";
-    if (!text) return;
-    // Bumped on every live chunk so a late hydrate snapshot is detectably stale.
-    state.streamChunkSeq += 1;
-    ensureAssistantMessage();
-    state.currentAssistantText += text;
-    scheduleStreamingRender();
-  });
-
-  source.addEventListener("chunk_end", (ev) => {
-    if (!isActiveSessionEvent(parseData(ev))) return;
-    finalizeStreamingMessage();
-    if (state.currentAssistantEl) {
-      addMessageActions(state.currentAssistantEl, state.currentAssistantText);
-      lastChunkEndText = state.currentAssistantText;
-    }
-    state.currentAssistantEl = null;
-    state.currentAssistantText = "";
-  });
-
-  source.addEventListener("tool_call", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    upsertToolCard(data, false);
-  });
-
-  source.addEventListener("tool_result", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    upsertToolCard(data, true);
-  });
-
-  source.addEventListener("llm_retry", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    const attempt = data.attempt ? ` (attempt ${data.attempt})` : "";
-    appendNotice(`LLM retry${attempt}: ${data.reason || data.error || "retrying request"}`, "warning");
-  });
-
-  source.addEventListener("turn_completed", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "turn_completed") {
     state.turnEventSeq += 1;
     const fallbackOutput = typeof data.output === "string" ? data.output.trim() : "";
     if (!state.currentAssistantEl && fallbackOutput && fallbackOutput !== lastChunkEndText.trim()) {
@@ -182,9 +128,7 @@ export function connectEvents() {
       state.currentAssistantText = data.output;
     }
     finalizeStreamingMessage();
-    if (state.currentAssistantEl) {
-      addMessageActions(state.currentAssistantEl, state.currentAssistantText);
-    }
+    if (state.currentAssistantEl) addMessageActions(state.currentAssistantEl, state.currentAssistantText);
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     lastChunkEndText = "";
@@ -195,10 +139,7 @@ export function connectEvents() {
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshHistory();
-  });
-
-  source.addEventListener("turn_cancelled", (ev) => {
-    if (!isActiveSessionEvent(parseData(ev))) return;
+  } else if (eventName === "turn_cancelled") {
     state.turnEventSeq += 1;
     finalizeStreamingMessage();
     state.currentAssistantEl = null;
@@ -210,11 +151,7 @@ export function connectEvents() {
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
-  });
-
-  source.addEventListener("turn_error", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "turn_error") {
     state.turnEventSeq += 1;
     finalizeStreamingMessage();
     state.currentAssistantEl = null;
@@ -224,96 +161,93 @@ export function connectEvents() {
     appendNotice(data.message || data.error || "Turn failed.", "error");
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
-  });
+  }
+}
 
-  source.addEventListener("buffer_updated", (ev) => {
-    if (!isActiveSessionEvent(parseData(ev))) return;
+function handleGoalEvent(eventName, data) {
+  if (eventName === "goal_started") handleGoalStarted(data);
+  else if (eventName === "goal_progress") handleGoalProgress(data);
+  else if (eventName === "goal_ledger_updated") handleGoalLedgerUpdated(data);
+  else if (eventName === "goal_completed") handleGoalCompleted(data);
+  else if (eventName === "goal_cancelled") handleGoalCancelled(data);
+  else if (eventName === "goal_failed") handleGoalFailed(data);
+  else if (eventName === "goal_finished" || eventName === "goal_suspended") handleGoalBusEvent(data, eventName);
+}
+
+function dispatchSseMessage(eventName, data) {
+  if (eventName === "chunk") {
+    handleStreamChunk(data);
+  } else if (eventName === "chunk_end") {
+    handleStreamChunkEnd();
+  } else if (eventName === "tool_call") {
+    upsertToolCard(data, false);
+  } else if (eventName === "tool_result") {
+    upsertToolCard(data, true);
+  } else if (eventName === "llm_retry") {
+    const attempt = data.attempt ? ` (attempt ${data.attempt})` : "";
+    appendNotice(`LLM retry${attempt}: ${data.reason || data.error || "retrying request"}`, "warning");
+  } else if (eventName === "buffer_updated") {
+    // ERB panels (#buffer-recovery, #diff-files-strip) refresh declaratively via hx-trigger.
     refreshBuffer();
-    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
-    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
-  });
-
-  source.addEventListener("quality_action_started", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "quality_action_started") {
     state.qualityRunning = true;
-  });
-
-  source.addEventListener("quality_action_output", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "quality_action_output") {
     appendQualityOutput(data.text);
-  });
-
-  source.addEventListener("quality_action_completed", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "quality_action_completed") {
     handleQualityCompleted(data);
-  });
-
-  source.addEventListener("approval_requested", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "approval_requested") {
     renderApprovalCard(data);
-  });
-
-  source.addEventListener("approval_resolved", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (eventName === "approval_resolved") {
     resolveApprovalCard(data);
-  });
-
-  const handleSubagentEvent = (eventName) => (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
+  } else if (SUBAGENT_EVENTS.has(eventName)) {
     handleSubagentSseEvent(eventName, data);
-  };
+  } else if (eventName.startsWith("goal_")) {
+    handleGoalEvent(eventName, data);
+  } else if (eventName.startsWith("turn_")) {
+    handleTurnEvent(eventName, data);
+  }
+}
 
-  source.addEventListener("subagent_completed", handleSubagentEvent("subagent_completed"));
-  source.addEventListener("subagent_error_paused", handleSubagentEvent("subagent_error_paused"));
-  source.addEventListener("subagent_message_to_parent", handleSubagentEvent("subagent_message_to_parent"));
-  source.addEventListener("unit_state_changed", handleSubagentEvent("unit_state_changed"));
-  source.addEventListener("subagent_budget_exhausted", handleSubagentEvent("subagent_budget_exhausted"));
-  source.addEventListener("subagent_context_compacted", handleSubagentEvent("subagent_context_compacted"));
-  source.addEventListener("subagent_auto_apply_failed", handleSubagentEvent("subagent_auto_apply_failed"));
-  source.addEventListener("subagent_question", handleSubagentEvent("subagent_question"));
+export function bindEvents() {
+  if (bindEvents._bound) return;
+  bindEvents._bound = true;
 
-  const handleGoalBus = (eventName) => (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalBusEvent(data, eventName);
-  };
+  document.addEventListener("htmx:sse:after:connection", (ev) => {
+    if (!isSseBridgeEvent(ev)) return;
+    if (els.sseStatus) {
+      els.sseStatus.textContent = "Connected";
+      els.sseStatus.className = "connection-badge status-connected";
+    }
+    if (state.sseDisconnected) {
+      state.sseDisconnected = false;
+      showToast("Reconnected", "success");
+    }
+    syncAfterReconnect();
+  });
 
-  source.addEventListener("goal_started", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalStarted(data);
+  document.addEventListener("htmx:sse:error", (ev) => {
+    if (!isSseBridgeEvent(ev)) return;
+    if (els.sseStatus) {
+      els.sseStatus.textContent = "Reconnecting";
+      els.sseStatus.className = "connection-badge status-connecting";
+    }
+    if (!state.sseDisconnected) {
+      state.sseDisconnected = true;
+      showToast("Connection lost — reconnecting…", "error");
+    }
   });
-  source.addEventListener("goal_progress", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalProgress(data);
+
+  document.addEventListener("htmx:sse:close", (ev) => {
+    if (!isSseBridgeEvent(ev)) return;
+    lastChunkEndText = "";
   });
-  source.addEventListener("goal_ledger_updated", (ev) => {
-    const data = parseData(ev);
+
+  document.addEventListener("htmx:sse:after:message", (ev) => {
+    if (!isSseBridgeEvent(ev)) return;
+    const msg = ev.detail && ev.detail.message;
+    if (!msg || !msg.event) return;
+    const data = parsePayload(msg.data);
     if (!isActiveSessionEvent(data)) return;
-    handleGoalLedgerUpdated(data);
+    dispatchSseMessage(String(msg.event), data);
   });
-  source.addEventListener("goal_completed", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalCompleted(data);
-  });
-  source.addEventListener("goal_cancelled", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalCancelled(data);
-  });
-  source.addEventListener("goal_failed", (ev) => {
-    const data = parseData(ev);
-    if (!isActiveSessionEvent(data)) return;
-    handleGoalFailed(data);
-  });
-  source.addEventListener("goal_finished", handleGoalBus("goal_finished"));
-  source.addEventListener("goal_suspended", handleGoalBus("goal_suspended"));
 }

@@ -35,6 +35,13 @@ export function subagentEventSummary(data, eventName) {
   return String(raw).split("\n")[0].slice(0, 300);
 }
 
+export function resetSubagentUiState() {
+  savedScrollTop = 0;
+  savedNearBottom = true;
+  savedOpenDetails = [];
+  savedFocusedId = null;
+}
+
 export function refreshSubagents() {
   document.dispatchEvent(new CustomEvent("rubik:refresh-subagents"));
 }
@@ -89,5 +96,5 @@ export function handleSubagentSseEvent(eventName, data) {
     }
     openPaneTab("subagents");
   }
-  refreshSubagents();
+  // #subagent-detail refreshes declaratively via hx-trigger for subagent_* / unit_state_changed.
 }

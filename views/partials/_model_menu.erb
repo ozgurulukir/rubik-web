@@ -1,0 +1,16 @@
+<% models.each do |entry| -%>
+<li role="presentation">
+  <button type="button" id="model-option-<%= h(entry[:index]) %>" tabindex="-1" class="composer-select-option" role="option" aria-selected="<%= entry[:selected] ? "true" : "false" %>"
+          hx-post="/sessions/<%= h(session_id) %>/partials/model"
+          hx-vals='<%= h(entry[:hx_vals]) %>'
+          hx-target="#model-menu"
+          hx-swap="innerHTML"
+          hx-sync="#model-menu:replace">
+    <span class="composer-select-option-name"><%= h(entry[:name]) %></span>
+    <span class="composer-select-option-role"><%= h(entry[:role]) %></span>
+  </button>
+</li>
+<% end -%>
+<span id="model-select-label" class="composer-select-label" hx-swap-oob="true"><%= h(active_label) %></span>
+<span id="active-model" class="sr-only" hx-swap-oob="true"><%= h(active_model) %></span>
+<span id="stream-subtitle-model" class="stream-subtitle-model" hx-swap-oob="true"><%= h(active_model) %></span>

@@ -2,7 +2,6 @@
 
 import { appEl, els } from "./context.js";
 import { SIDEBAR_STORAGE_KEY } from "./util.js";
-import { createNewSession } from "./sessions.js";
 
 function activeElementInSidebar() {
   const active = document.activeElement;
@@ -56,12 +55,16 @@ export function restoreSidebarPreference() {
 }
 
 export function bindSidebar() {
-  if (bindSidebar._bound) return;
-  bindSidebar._bound = true;
-  if (els.btnMenu) els.btnMenu.addEventListener("click", toggleSidebar);
-  if (els.btnCollapseSidebar) els.btnCollapseSidebar.addEventListener("click", toggleSidebar);
-  if (els.sidebarBackdrop) {
+  if (els.btnMenu && els.btnMenu.dataset.rubikBound !== "true") {
+    els.btnMenu.dataset.rubikBound = "true";
+    els.btnMenu.addEventListener("click", toggleSidebar);
+  }
+  if (els.btnCollapseSidebar && els.btnCollapseSidebar.dataset.rubikBound !== "true") {
+    els.btnCollapseSidebar.dataset.rubikBound = "true";
+    els.btnCollapseSidebar.addEventListener("click", toggleSidebar);
+  }
+  if (els.sidebarBackdrop && els.sidebarBackdrop.dataset.rubikBound !== "true") {
+    els.sidebarBackdrop.dataset.rubikBound = "true";
     els.sidebarBackdrop.addEventListener("click", () => closeMobileSidebar({ restoreFocus: true }));
   }
-  if (els.btnNewSession) els.btnNewSession.addEventListener("click", createNewSession);
 }

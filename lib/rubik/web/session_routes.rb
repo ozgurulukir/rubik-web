@@ -45,8 +45,19 @@ module Rubik
         end
 
         req.is do
+          req.get { handle_render_session_shell(session_id) }
           req.delete { handle_delete_session(session_id) }
         end
+      end
+
+      def handle_render_session_shell(session_id)
+        session = self.class.session_manager[session_id]
+        return error_response(404, "Session not found") unless session
+        return error_response(410, "Session disposed") if session.disposed?
+
+        response["content-type"] = "text/html; charset=utf-8"
+        response["cache-control"] = "no-store"
+        self.class.view_renderer.render_index(session: session, csrf_token: csrf_token)
       end
 
       def handle_delete_session(session_id)

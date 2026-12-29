@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#141312">
   <meta name="csrf-token" content="<%= h(csrf_token) %>">
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
+  <meta name="rubik-workspace-id" content="<%= h(workspace_id) %>">
   <meta name="htmx-config" content="includeIndicatorCSS:false">
   <title>Rubik — <%= h(workspace_name) %></title>
   <script src="/js/theme-bootstrap.js?v=<%= h(asset_version) %>"></script>
@@ -17,7 +18,10 @@
 </head>
 <body>
   <a href="#timeline" class="skip-link">Skip to conversation</a>
-  <div id="app" class="workspace-shell diff-collapsed" data-session-id="<%= h(session_id) %>">
+  <div id="app" class="workspace-shell diff-collapsed" data-workspace-id="<%= h(workspace_id) %>" data-session-id="<%= h(session_id) %>">
+    <div id="sse-bridge" class="sr-only" aria-hidden="true"
+         hx-sse:connect="/sessions/<%= h(session_id) %>/events"
+         hx-trigger="load"></div>
     <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
     <aside id="sidebar" class="pane pane-sidebar" aria-label="Workspace sidebar">
@@ -191,7 +195,7 @@
            hx-target="this"
            hx-swap="outerHTML"
            hx-sync="this:queue last"
-           hx-trigger="rubik:refresh-goal from:document">
+           hx-trigger="rubik:refresh-goal from:document, goal_started from:document, goal_progress from:document, goal_completed from:document, goal_cancelled from:document, goal_failed from:document, goal_finished from:document, goal_suspended from:document">
         <div class="goal-banner-main">
           <span class="goal-banner-dot" aria-hidden="true"></span>
           <div class="goal-banner-text">
@@ -211,7 +215,12 @@
       </div>
 
       <div class="composer-dock">
-        <form id="composer-form" class="composer" autocomplete="off">
+        <form id="composer-form" class="composer" autocomplete="off"
+              hx-post="/sessions/<%= h(session_id) %>/partials/turns"
+              hx-swap="none"
+              hx-disable="find button[type=submit]">
+          <input type="hidden" id="composer-plan-only" name="plan_only" value="false">
+          <input type="hidden" id="composer-goal-mode" name="goal_mode" value="false">
           <label for="prompt-input" class="sr-only">Message Rubik</label>
           <textarea id="prompt-input" name="prompt" rows="1" aria-describedby="composer-hint" placeholder="Message Rubik about <%= h(workspace_name) %>…"></textarea>
           <div class="composer-bar">
@@ -222,7 +231,12 @@
                   <span id="model-select-label" class="composer-select-label"><%= h(active_model) %></span>
                   <svg class="composer-select-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
-                <ul id="model-menu" class="composer-select-menu hidden" role="listbox" aria-label="Model and role"></ul>
+                <ul id="model-menu" class="composer-select-menu hidden" role="listbox" aria-label="Model and role"
+                    hx-get="/sessions/<%= h(session_id) %>/partials/models"
+                    hx-trigger="load, rubik:refresh-models from:document"
+                    hx-target="this"
+                    hx-swap="innerHTML"
+                    hx-sync="this:replace"></ul>
               </div>
               <button type="button" id="btn-plan-mode" class="mode-pill" aria-pressed="false" title="Plan only: Rubik reads and proposes a plan, but doesn't change any files">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
@@ -235,7 +249,10 @@
             </div>
             <div class="composer-controls-right">
               <span class="composer-hint" id="composer-hint">Enter to send · Shift+Enter for a new line · Esc to stop</span>
-              <button type="button" id="btn-stop" class="btn-stop hidden" aria-label="Stop active turn" disabled>
+              <button type="button" id="btn-stop" class="btn-stop hidden" aria-label="Stop active turn"
+                      hx-post="/sessions/<%= h(session_id) %>/partials/cancel"
+                      hx-swap="none"
+                      hx-disable="this" disabled>
                 <span class="stop-square" aria-hidden="true"></span>
                 <span>Stop</span>
               </button>
@@ -306,7 +323,7 @@
              hx-target="this"
              hx-swap="innerHTML"
              hx-sync="this:queue last"
-             hx-trigger="rubik:refresh-buffer-recovery from:document">
+             hx-trigger="rubik:refresh-buffer-recovery from:document, buffer_updated from:document">
 <%= buffer_recovery_html %>
         </div>
         <div class="buffer-control-row">
@@ -343,7 +360,7 @@
            hx-target="this"
            hx-swap="innerHTML"
            hx-sync="this:queue last"
-           hx-trigger="load, rubik:refresh-buffer-panel from:document"></div>
+           hx-trigger="load, rubik:refresh-buffer-panel from:document, buffer_updated from:document"></div>
 
       <div id="conflict-banner" class="conflict-banner hidden" role="alert">
         <div class="conflict-title">This file changed on disk</div>
@@ -391,7 +408,7 @@
              hx-target="this"
              hx-swap="innerHTML"
              hx-sync="this:queue last"
-             hx-trigger="load, every 3s, rubik:refresh-subagents from:document">
+             hx-trigger="load, every 3s, rubik:refresh-subagents from:document, subagent_completed from:document, subagent_error_paused from:document, subagent_message_to_parent from:document, unit_state_changed from:document, subagent_budget_exhausted from:document, subagent_context_compacted from:document, subagent_auto_apply_failed from:document, subagent_question from:document">
           <div class="diff-empty">
             <div class="diff-empty-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>

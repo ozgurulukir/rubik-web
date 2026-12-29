@@ -81,9 +81,8 @@ export function toggleStatusPane() {
 }
 
 export function bindPane() {
-  if (bindPane._bound) return;
-  bindPane._bound = true;
-  if (els.btnToggleDiff) {
+  if (els.btnToggleDiff && els.btnToggleDiff.dataset.rubikBound !== "true") {
+    els.btnToggleDiff.dataset.rubikBound = "true";
     els.btnToggleDiff.addEventListener("click", () => {
       if (!isPaneOpen()) {
         openPaneTab("changes");
@@ -94,21 +93,28 @@ export function bindPane() {
       }
     });
   }
-  if (els.btnToggleSubagents) {
+  if (els.btnToggleSubagents && els.btnToggleSubagents.dataset.rubikBound !== "true") {
+    els.btnToggleSubagents.dataset.rubikBound = "true";
     els.btnToggleSubagents.addEventListener("click", toggleSubagentsPane);
   }
-  if (els.btnToggleStatus) {
+  if (els.btnToggleStatus && els.btnToggleStatus.dataset.rubikBound !== "true") {
+    els.btnToggleStatus.dataset.rubikBound = "true";
     els.btnToggleStatus.addEventListener("click", toggleStatusPane);
   }
-  if (els.btnCloseDiff) {
+  if (els.btnCloseDiff && els.btnCloseDiff.dataset.rubikBound !== "true") {
+    els.btnCloseDiff.dataset.rubikBound = "true";
     els.btnCloseDiff.addEventListener("click", () => setDiffPaneOpen(false));
   }
   TABS.forEach((entry) => {
     const tabEl = els[entry.button];
-    if (tabEl) tabEl.addEventListener("click", () => setPaneTab(entry.id));
+    if (!tabEl || tabEl.dataset.rubikBound === "true") return;
+    tabEl.dataset.rubikBound = "true";
+    tabEl.addEventListener("click", () => setPaneTab(entry.id));
   });
   const paneTabs = TABS.map((entry) => els[entry.button]).filter(Boolean);
   paneTabs.forEach((tabEl) => {
+    if (tabEl.dataset.rubikKeyBound === "true") return;
+    tabEl.dataset.rubikKeyBound = "true";
     tabEl.addEventListener("keydown", (ev) => {
       if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
       ev.preventDefault();

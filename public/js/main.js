@@ -1,20 +1,21 @@
 // Boot: wire feature bindings, then hydrate the workspace.
 // Loaded by /app.js (type=module); vendored UMD globals (marked,
-// hljs, Diff2Html) are classic scripts that run before modules.
+// hljs, Diff2Html, htmx) are classic scripts that run before modules.
 
-import { appEl, els, state } from "./context.js";
+import { appEl, els, state, refreshEls, resetWorkspaceState } from "./context.js";
 import { readStoredTheme, applyTheme, bindTheme } from "./theme.js";
 import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sidebar.js";
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
-import { bindComposer, refreshModels } from "./composer.js";
+import { bindComposer, resetComposerState } from "./composer.js";
 import { bindGoalMode, refreshGoalStatus } from "./goal.js";
 import { refreshBuffer, bindBuffer, hideConflicts } from "./buffer.js";
 import { bindQualityActions } from "./quality_actions.js";
 import { bindPane, setDiffPaneOpen } from "./pane.js";
 import { bindPalette, isPaletteOpen, openPalette, closePalette } from "./palette.js";
-import { hydrateActiveSession, bindSessions } from "./sessions.js";
-import { connectEvents, disconnectEvents } from "./events.js";
-import { bindHtmxLifecycle } from "./htmx_lifecycle.js";
+import { hydrateActiveSession, bindSessions, resetConfirmTimers } from "./sessions.js";
+import { bindEvents, disconnectEvents, resetEventBridgeState } from "./events.js";
+import { resetSubagentUiState } from "./subagents.js";
+import { bindHtmxLifecycle, registerSwapHandler } from "./htmx_lifecycle.js";
 
 export { registerSwapHandler } from "./htmx_lifecycle.js";
 
@@ -51,14 +52,14 @@ function bindGlobalKeys() {
       return;
     }
 
-    if (appEl.classList.contains("sidebar-open")) {
+    if (appEl && appEl.classList.contains("sidebar-open")) {
       closeMobileSidebar();
       if (els.btnMenu) els.btnMenu.focus();
       ev.preventDefault();
       return;
     }
 
-    if (window.innerWidth <= 1024 && !appEl.classList.contains("diff-collapsed")) {
+    if (window.innerWidth <= 1024 && appEl && !appEl.classList.contains("diff-collapsed")) {
       setDiffPaneOpen(false);
       let toggleEl = els.btnToggleDiff;
       if (state.paneTab === "subagents") toggleEl = els.btnToggleSubagents;
@@ -83,8 +84,19 @@ function bindGlobalKeys() {
   });
 }
 
-if (appEl && appEl.dataset.rubikBooted !== "true") {
+function teardownWorkspace() {
+  resetConfirmTimers();
+  resetComposerState();
+  resetEventBridgeState();
+  resetSubagentUiState();
+  resetWorkspaceState();
+}
+
+function initWorkspace({ hydrate = true } = {}) {
+  refreshEls();
+  if (!appEl) return;
   appEl.dataset.rubikBooted = "true";
+
   bindTheme();
   bindSidebar();
   bindTimeline();
@@ -95,22 +107,31 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   bindBuffer();
   bindQualityActions();
   bindPalette();
-  bindHtmxLifecycle();
-  bindGlobalKeys();
-
-  window.addEventListener("beforeunload", disconnectEvents);
+  bindEvents();
 
   applyTheme(readStoredTheme());
   restoreSidebarPreference();
   setGreeting();
-  // connectEvents closes any existing source first; disconnect here too
-  // so a duplicate boot can never leave two EventSources feeding chunks.
-  disconnectEvents();
-  connectEvents();
-  hydrateActiveSession();
-  refreshBuffer();
-  refreshModels();
-  refreshGoalStatus();
   updateSendState();
+  if (hydrate) {
+    hydrateActiveSession();
+    refreshBuffer();
+    refreshGoalStatus();
+  }
   if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();
+}
+
+if (appEl && appEl.dataset.rubikBooted !== "true") {
+  bindHtmxLifecycle();
+  bindGlobalKeys();
+  window.addEventListener("beforeunload", disconnectEvents);
+
+  registerSwapHandler((target) => {
+    if (!target || target.id !== "app") return undefined;
+    initWorkspace({ hydrate: true });
+    return teardownWorkspace;
+  });
+
+  // Bind SSE event listeners before hx-sse:connect fires load on #sse-bridge.
+  initWorkspace({ hydrate: true });
 }

@@ -56,7 +56,8 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
       <div class="feature-icon">SSE</div>
       <h3>Real-Time Streaming</h3>
       <p>Assistant chunks, tool calls and results, LLM retries, approval prompts, buffer updates and subagent lifecycle
-        events stream over Rack 3 <code>text/event-stream</code> to native ES modules via <code>EventSource</code>.</p>
+        events stream over a single Rack 3 <code>text/event-stream</code> connection via htmx 4 <code>hx-sse</code> with
+        a minimal ES-module bridge for token streaming.</p>
     </div>
     <div class="feature-card">
       <div class="feature-icon">DIFF</div>

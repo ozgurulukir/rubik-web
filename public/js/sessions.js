@@ -2,8 +2,8 @@
 
 import { els, state, getActiveSessionId } from "./context.js";
 import { showToast } from "./toast.js";
-import { setTurnBusy, showTranscriptLoading, hideTranscriptLoading, appendNotice } from "./timeline.js";
-import { renderTranscriptMessages, restoreEmptyHeroIfTimelineEmpty } from "./transcript.js";
+import { setTurnBusy, showTranscriptLoading, hideTranscriptLoading } from "./timeline.js";
+import { loadTranscriptPartial, restoreEmptyHeroIfTimelineEmpty } from "./transcript.js";
 import { renderApprovalCard } from "./approvals.js";
 import { closeMobileSidebar } from "./sidebar.js";
 
@@ -19,9 +19,8 @@ export async function hydrateActiveSession() {
     || state.streamChunkSeq !== chunkSeqAtStart;
   try {
     const activeSessionId = getActiveSessionId();
-    const [statusRes, transcriptRes, approvalsRes] = await Promise.all([
+    const [statusRes, approvalsRes] = await Promise.all([
       fetch(`/sessions/${encodeURIComponent(activeSessionId)}/status`),
-      fetch(`/sessions/${encodeURIComponent(activeSessionId)}/transcript`),
       fetch(`/sessions/${encodeURIComponent(activeSessionId)}/approvals`)
     ]);
     if (isStale()) return;
@@ -32,14 +31,8 @@ export async function hydrateActiveSession() {
       if (statusData.turn_active) setTurnBusy(true);
     }
 
-    if (transcriptRes.ok) {
-      const tData = await transcriptRes.json();
-      if (isStale()) return;
-      const msgs = Array.isArray(tData.messages) ? tData.messages : [];
-      if (msgs.some((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim())) {
-        renderTranscriptMessages(msgs);
-      }
-    }
+    await loadTranscriptPartial(activeSessionId, { isStale, keepEmptyHero: true });
+    if (isStale()) return;
 
     if (approvalsRes.ok) {
       const aData = await approvalsRes.json();
@@ -67,24 +60,18 @@ export async function viewTranscript(targetSessionId) {
   showTranscriptLoading();
   closeMobileSidebar();
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(targetSessionId)}/transcript`);
+    const loaded = await loadTranscriptPartial(targetSessionId, {
+      isStale: () => requestId !== state.transcriptRequestId
+    });
     if (requestId !== state.transcriptRequestId) return;
-    if (!res.ok) {
+    if (!loaded) {
       hideTranscriptLoading();
       restoreEmptyHeroIfTimelineEmpty();
       showToast(`Failed to load transcript for ${targetSessionId}`, "error");
       return;
     }
-    const data = await res.json();
-    if (requestId !== state.transcriptRequestId) return;
-    hideTranscriptLoading();
-    state.hasCustomTitle = false;
     setViewingSessionId(targetSessionId);
-    renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
     refreshHistory();
-    if (targetSessionId !== getActiveSessionId()) {
-      appendNotice(`Previewing read-only transcript (${targetSessionId}). Click Resume in the sidebar to continue it.`, "warning");
-    }
     closeMobileSidebar();
   } catch (_err) {
     if (requestId !== state.transcriptRequestId) return;
@@ -168,11 +155,18 @@ export function refreshHistory() {
   document.dispatchEvent(new CustomEvent("rubik:refresh-history"));
 }
 
-export function bindSessions() {
-  if (bindSessions._bound) return;
-  bindSessions._bound = true;
+export function resetConfirmTimers() {
+  if (confirmAnnounceTimer !== null) {
+    window.clearTimeout(confirmAnnounceTimer);
+    confirmAnnounceTimer = null;
+  }
+  resetNewSessionConfirm();
+  document.querySelectorAll("[data-confirm-delete='true']").forEach(resetDeleteConfirm);
+}
 
-  if (els.historyList) {
+export function bindSessions() {
+  if (els.historyList && els.historyList.dataset.rubikBound !== "true") {
+    els.historyList.dataset.rubikBound = "true";
     els.historyList.addEventListener("click", (ev) => {
       const linkBtn = ev.target.closest(".history-link");
       if (!linkBtn || linkBtn.disabled) return;
@@ -180,6 +174,9 @@ export function bindSessions() {
       if (targetId) viewTranscript(targetId);
     });
   }
+
+  if (bindSessions._docBound) return;
+  bindSessions._docBound = true;
 
   document.addEventListener("htmx:before:request", (ev) => {
     const src = ev && ev.detail && ev.detail.ctx && ev.detail.ctx.sourceElement;

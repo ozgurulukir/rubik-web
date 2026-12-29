@@ -1,0 +1,13 @@
+<% if role == "notice" -%>
+<div class="notice notice-<%= h(kind) %>">
+  <span><%= h(content) %></span>
+<% if dismissible -%>
+  <button type="button" class="btn-icon btn-icon-xs notice-dismiss" aria-label="Dismiss notification"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+<% end -%>
+</div>
+<% else -%>
+<article class="message message-<%= h(role) %>">
+  <div class="message-role"><%= h(role_label) %></div>
+  <div class="message-body" data-markdown-raw="true"><%= h(content) %></div>
+</article>
+<% end -%>

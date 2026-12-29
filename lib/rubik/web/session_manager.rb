@@ -1,11 +1,22 @@
 # frozen_string_literal: true
 
+require "digest"
 require_relative "session"
 
 module Rubik
   module Web
     class SessionManager
       attr_reader :default_root_dir, :sessions_dir
+
+      # Deterministic, path-safe workspace identifier (short SHA-256 prefix).
+      def self.workspace_id_for(root_dir)
+        real = begin
+          File.realpath(root_dir.to_s)
+        rescue SystemCallError
+          File.expand_path(root_dir.to_s)
+        end
+        Digest::SHA256.hexdigest(real)[0, 12]
+      end
 
       def initialize(default_root_dir: Dir.pwd, sessions_dir: nil, allow_unsafe_tools: false, **default_session_opts)
         @default_root_dir = File.expand_path(default_root_dir)

@@ -23,7 +23,7 @@ Design principles: **zero-build frontend**, **SSE-first reactivity**, **local-fi
 | App server | Puma 8 (`~> 8.2`) | Multi-threaded pure Ruby; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | Security | `rack-protection ~> 4.1` | `HostAuthorization` prevents DNS rebinding against `localhost` |
 | Streaming | Rack 3 SSE (`text/event-stream`) | Native streaming body bridged from `Orchestrator::Loop#on_step` |
-| UI reactivity | Native ES modules + `EventSource` | Zero-build SSE-driven DOM updates with no framework runtime |
+| UI reactivity | htmx 4 + `hx-sse` + thin ES module bridge | Zero-build ERB partials for discrete UI updates; single `hx-sse:connect` stream with a minimal JS bridge for token streaming |
 | Diff viewer | diff2html | Renders `Buffer::Manager#diff_all` in unified / side-by-side views |
 | Markdown | marked + highlight.js | Client-side rendering and syntax highlighting of streamed output |
 | Styling | Modern CSS custom properties | Dark/light theme tokens; no CSS preprocessor |
@@ -53,9 +53,13 @@ Turn worker thread -> Rubik::Orchestrator::Loop -- on_step(event) -->+
 - **`Session` / `SessionManager`** — each session owns a `Rubik::Runtime::Manager` child (`ctx.extend`), `Rubik::Config`,
   `Rubik::Buffer::Manager` with `SnapshotStore`, `Rubik::Context::Index`, `Rubik::Tools::Registry.build_default`,
   `Rubik::LLM::Router`, a minimal explicit `Shell` facade, and a `Mutex` guarding turns and buffer mutations.
-- **SSE bridge** — `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` plus `EventBus` subscriptions feed a
-  session broadcaster. Each browser `EventSource` gets a bounded per-client `Thread::Queue` formatted as JSON SSE
-  frames, with 15s keepalive comments and clean disconnect handling (`IOError` / `Errno::EPIPE`).
+- **SSE bridge & multi-workspace addressing** — `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` plus
+  `EventBus` subscriptions feed a session broadcaster. Each tab opens a single `#sse-bridge` `hx-sse:connect` stream
+  (`fetch()` ReadableStream) backed by a bounded per-client `Thread::Queue` with 15s keepalive comments and clean
+  disconnect handling (`IOError` / `Errno::EPIPE`). Discrete events (`buffer_updated`, `goal_*`, `subagent_*`,
+  `unit_state_changed`) trigger declarative htmx partial refreshes, while a thin JS bridge (`public/js/events.js`) feeds
+  `chunk` / `chunk_end` frames directly into `timeline.js`. Workspaces and sessions are addressed at `/sessions/:id` and
+  `/workspaces/:workspace_id/sessions/:id` using a deterministic 12-char SHA-256 `workspace_id`.
 - **Session boot, coeffects & execution modules** — `SessionBoot`, `SessionCoeffects`, `WorkspaceWarmup`,
   `SessionContextWindow`, `SessionTurnExecution`, `SessionGoals`, `SessionResourceRoutes`, `ToolPolicy`,
   `QualityActionService`, `DiagnosticsService`, `ApprovalBroker`, `SubagentTracker`, `SubagentNoticeRouter` and
@@ -95,6 +99,7 @@ All browser libraries are pinned, self-contained files in `public/vendor/` (see 
 
 | Library | Version |
 | :--- | :--- |
+| htmx | `4.0.2` (with `hx-sse`) |
 | diff2html | `3.4.52` |
 | marked | `15.0.12` |
 | highlight.js | `11.11.1` |

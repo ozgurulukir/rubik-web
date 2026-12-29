@@ -9,6 +9,7 @@ module Rubik
     module SessionPartialRoutes
       include SessionPartialHistoryRoutes
       include SessionPartialPanelRoutes
+      include SessionPartialTimelineRoutes
 
       private
 
@@ -49,6 +50,34 @@ module Rubik
 
         req.on "buffer" do
           route_buffer_panel_partial(req, session)
+        end
+
+        req.on "tool_card" do
+          route_tool_card_partial(req, session)
+        end
+
+        req.on "message" do
+          route_message_partial(req, session)
+        end
+
+        req.on "transcript" do
+          route_transcript_partial(req, session)
+        end
+
+        req.on "models" do
+          route_models_partial(req, session)
+        end
+
+        req.on "model" do
+          route_model_switch_partial(req, session)
+        end
+
+        req.on "turns" do
+          route_turns_partial(req, session)
+        end
+
+        req.on "cancel" do
+          route_cancel_partial(req, session)
         end
 
         req.is String do |partial_name|

@@ -15,7 +15,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 - **Zero-build frontend:** No Node.js, npm, or asset bundler. All frontend libraries are vendored as static files in
   `public/vendor/`.
 - **SSE-first reactivity:** Stream LLM tokens, tool calls, retries, and buffer changes directly from Ruby to the browser
-  over Rack 3 `text/event-stream` (`EventSource`) and native ES modules.
+  over Rack 3 `text/event-stream`, consumed through a single htmx 4 `hx-sse:connect` bridge plus minimal native ES modules.
 - **Local-first security:** Loopback-only by default, DNS rebinding protection, CSRF protection, and strict workspace
   confinement via `Rubik::Buffer::Manager`.
 - **Clean lifecycle:** Every session owns an isolated `Rubik::Runtime::Context` child (`ctx.extend`) with deterministic
@@ -32,7 +32,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
 | **Streaming** | **Rack 3 SSE** (`text/event-stream`) | Native streaming body (`Roda` `:streaming` plugin) bridged from `Orchestrator::Loop#on_step` |
-| **UI Reactivity** | **Native ES modules + `EventSource`** | Zero-build SSE-driven DOM updates with no framework runtime |
+| **UI Reactivity** | **htmx 4 + `hx-sse` + thin ES module bridge** | Zero-build server-rendered ERB partials for discrete UI updates; single `hx-sse:connect` stream with a minimal JS bridge for high-frequency token streaming |
 | **Diff Viewer** | **diff2html** (vendored JS + CSS) | Renders `Buffer::Manager#diff_all` unified diffs in GitHub-style side-by-side / unified views |
 | **Markdown & Code** | **marked** + **highlight.js** (vendored) | Fast client-side Markdown rendering and syntax highlighting for streamed assistant output |
 | **Styling** | Modern CSS (custom properties + Grid/Flexbox) | Clean dark/light theme tokens, zero CSS preprocessor required |
@@ -89,7 +89,7 @@ flowchart LR
 - Middleware: `Rack::Protection::HostAuthorization` allowing `localhost`, `127.0.0.1`, `[::1]`, `::1` (plus local
   interface hosts when `--allow-remote` is used).
 - Route groups (full reference in [docs/api.md](api.md)):
-  - `GET /`, `GET /health` — Main workspace UI shell (ERB) and health check.
+  - `GET /`, `GET /sessions/:id`, `GET /workspaces/:workspace_id/sessions/:id`, `GET /health` — Main workspace UI shell (ERB) with explicit URL addressing and health check.
   - `GET /sessions`, `POST /sessions`, `GET /sessions/:id/status`, `GET /sessions/:id/transcript`,
     `POST /sessions/:id/resume`, `DELETE /sessions/:id` — Session history listing, creating/activating a fresh session,
     JSON status snapshot, transcript viewing, session resume, and deletion.
@@ -207,13 +207,23 @@ partial endpoints.
 - **Session disposal & CSRF:** Every `GET` partial returns `404` for unknown sessions and `410` for disposed sessions.
   Every `POST` partial action runs behind Roda `check_csrf!` (`403` on missing/invalid token) and returns `410` for
   disposed sessions.
-- **SSE connection limit (Phase 1 vs Phase 3):** Browsers cap HTTP/1.1 connections per origin (typically 6). Do **not**
-  attach a second permanent `hx-sse:connect` stream to `/sessions/:id/events` alongside `EventSource` in `events.js`.
-  In Phase 1, `events.js` remains the single SSE connection and dispatches custom DOM events (`rubik:refresh-status`,
-  `rubik:refresh-buffer-recovery`) consumed by `hx-trigger="... from:document"`; Phase 1 status panels pair those with
-  `hx-trigger="load, every 3s, rubik:refresh-status from:document"`. Phase 3 consolidates discrete events onto a single
-  active `hx-sse:connect` container (auto-reconnecting with exponential backoff, jitter, and `pauseOnBackground: true`
-  when `hx-sse:connect` is present).
+- **SSE connection limit (Phase 3 hybrid architecture):** Browsers cap HTTP/1.1 connections per origin (typically 6).
+  Every workspace page renders exactly **one** `#sse-bridge` element inside `#app` carrying
+  `hx-sse:connect="/sessions/:id/events"` (`fetch()` ReadableStream under the hood, with built-in exponential backoff,
+  jitter, and `pauseOnBackground: true`). Zero `window.EventSource` instances are opened.
+  - Discrete UI events (`buffer_updated`, `goal_*`, `subagent_*`, `unit_state_changed`) trigger declarative htmx partial
+    refreshes via `hx-trigger="<event> from:document"` (guarded by `hx-sync="this:queue last"`).
+  - `public/js/events.js` listens on `#sse-bridge` via `htmx:sse:after:message` strictly as a thin bridge:
+    high-frequency `chunk` / `chunk_end` frames feed `timeline.js`'s `rAF`-throttled Markdown renderer directly, while
+    tool cards, messages, transcripts, approvals, and model menus render through ERB partials under
+    `/sessions/:id/partials/*`.
+  - Switching workspaces/sessions updates `#app[data-workspace-id][data-session-id]` (using a deterministic 12-char
+    SHA-256 prefix of `File.realpath(root_dir)` as `workspace_id`). When `#app` is replaced via htmx swap,
+    `htmx:before:cleanup` cancels and aborts the previous `#sse-bridge` stream and poll timers before opening the new
+    one, while `registerSwapHandler` resets transient state and re-binds DOM widgets cleanly.
+  - **Follow-up for multi-tab concurrency:** If many browser tabs or workspaces remain open concurrently against a single
+    Puma process, consider multiplexing SSE across sessions over one shared stream and/or increasing Puma's thread pool
+    sizing (each open SSE tab holds one Puma request thread).
 
 ---
 

@@ -39,8 +39,8 @@ module Rubik
         return error_response(410, "Session disposed") if session.disposed?
 
         with_partial_action_errors do
-          self.class.session_manager.create_and_activate
-          response["hx-refresh"] = "true"
+          created = self.class.session_manager.create_and_activate
+          response["hx-redirect"] = "/sessions/#{created.id}"
           write_html_headers
           ""
         end
@@ -50,8 +50,8 @@ module Rubik
         return error_response(410, "Session disposed") if session.disposed?
 
         with_partial_action_errors do
-          handle_activate_resume(target_id)
-          response["hx-redirect"] = "/"
+          result = handle_activate_resume(target_id)
+          response["hx-redirect"] = "/sessions/#{result[:session_id]}"
           write_html_headers
           ""
         end

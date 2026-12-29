@@ -111,6 +111,23 @@ module Rubik
         r.on "sessions" do
           route_sessions(r)
         end
+
+        r.on "workspaces", String, "sessions", String do |workspace_id, session_id|
+          r.get do
+            render_workspace_session(workspace_id, session_id)
+          end
+        end
+      end
+
+      def render_workspace_session(workspace_id, session_id)
+        session = self.class.session_manager[session_id]
+        return error_response(404, "Session not found") unless session
+        return error_response(410, "Session disposed") if session.disposed?
+        return error_response(404, "Workspace not found") unless SessionManager.workspace_id_for(session.root_dir) == workspace_id
+
+        response["content-type"] = "text/html; charset=utf-8"
+        response["cache-control"] = "no-store"
+        self.class.view_renderer.render_index(session: session, csrf_token: csrf_token)
       end
     end
   end

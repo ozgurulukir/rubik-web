@@ -1,0 +1,18 @@
+<div id="tool-card-<%= h(dom_key) %>" class="tool-card" data-tool-key="<%= h(dom_key) %>" data-tool-name="<%= h(name) %>" data-tool-status="<%= h(status_kind) %>" data-hydrated="true">
+  <details class="tool-card-inner">
+    <summary>
+      <svg class="tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      <span class="tool-label"><%= h(label) %></span>
+      <span class="tool-target"><%= h(target) %></span>
+      <span class="tool-status-icon is-<%= h(status_kind) %>" title="<%= h(status_title) %>"><% if status_kind == "done" -%><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><% elsif status_kind == "error" -%><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><% end -%></span>
+    </summary>
+    <div class="tool-section tool-args-section">
+      <div class="tool-section-label">Details</div>
+      <pre class="tool-pre tool-args"><%= h(args_text) %></pre>
+    </div>
+    <div class="tool-section tool-output-section<%= has_output ? "" : " hidden" %>">
+      <div class="tool-section-label">Output</div>
+      <pre class="tool-pre tool-output"><%= h(output_text) %></pre>
+    </div>
+  </details>
+</div>

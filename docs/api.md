@@ -27,7 +27,9 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` | Render the three-pane workspace HTML shell |
+| `GET` | `/` | Render the three-pane workspace HTML shell for the default session |
+| `GET` | `/sessions/:id` | Render the workspace HTML shell addressed directly to session `:id` (`Cache-Control: no-store`, `404` unknown, `410` disposed) |
+| `GET` | `/workspaces/:workspace_id/sessions/:id` | Render the workspace HTML shell validating the deterministic 12-char SHA-256 `workspace_id` (`404` mismatch/unknown, `410` disposed) |
 | `GET` | `/health` | Return JSON status (`ok`) and `rubik-web` version |
 
 ### Sessions & History
@@ -128,6 +130,28 @@ Output is stripped of ANSI escape sequences and control characters, redacted wit
 | `GET` | `/sessions/:id/models` | List configured models/roles and active selection (secrets stripped) |
 | `POST` | `/sessions/:id/model` | Switch active model/role for the session |
 | `GET` | `/sessions/:id/subagents` | Return snapshot of recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status, and result (`live`) |
+
+### HTML Partials (htmx 4)
+
+Server-rendered HTML fragments live under `/sessions/:id/partials/*` (`Content-Type: text/html; charset=utf-8`,
+`Cache-Control: no-store`), leaving all JSON API endpoints above unchanged. Every `POST`/`DELETE` partial action
+requires CSRF (`403`), unknown sessions return `404`, and disposed sessions return `410`.
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/sessions/:id/partials/tool_card` | Render a sanitized tool-call / tool-result card (morphed in place via `outerMorph`) |
+| `POST` | `/sessions/:id/partials/message` | Render a sanitized user, assistant, or notice message fragment |
+| `GET` | `/sessions/:id/partials/transcript` | Render session history (optional `?target=<id>` read-only preview) with OOB title update |
+| `GET` | `/sessions/:id/partials/models` | Render accessible model/role listbox options (`role="option"`) |
+| `POST` | `/sessions/:id/partials/model` | Switch active model/role and emit OOB label updates + `rubik:model-switched` |
+| `POST` | `/sessions/:id/partials/turns` | Start a turn or goal run (`goal_mode=true`) from `#composer-form` (`202` / `409` / `422`) |
+| `POST` | `/sessions/:id/partials/cancel` | Cancel the active turn or goal run (`rubik:turn-cancel-result`) |
+| `GET` / `POST` | `/sessions/:id/partials/buffer`, `/apply`, `/discard` | Staged files strip, conflict banner, and OOB toolbar/sidebar counts |
+| `GET` / `POST` | `/sessions/:id/partials/buffer_recovery`, `/undo`, `/rollback`, `/auto_apply` | Snapshot list, undo/rollback, and in-memory auto-apply controls |
+| `GET` / `POST` | `/sessions/:id/partials/history`, `/:target_id/resume`, `DELETE /:target_id`, `POST /sessions/new` | History list with search, OOB count announcement, and `HX-Redirect` to `/sessions/:id` |
+| `GET` / `POST` | `/sessions/:id/partials/approvals/:approval_id` | Inline approval and `ask_user` card rendering/resolution |
+| `GET` / `POST` | `/sessions/:id/partials/quality_actions`, `/goal`, `/goal/cancel` | Quality status, goal banner, and cancellation |
+| `GET` | `/sessions/:id/partials/subagents`, `/tasks`, `/dmesg` | Review drawer live status and diagnostics panels |
 
 ## Bang Commands
 

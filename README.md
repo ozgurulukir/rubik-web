@@ -73,8 +73,12 @@ Open `http://127.0.0.1:4567` in your browser.
 - **Pure-Ruby Embed:** Consumes `rubik` programmatically via its public Ruby API (`Rubik::Config`,
   `Rubik::Buffer::Manager`, `Rubik::Tools::Registry`, `Rubik::LLM::Router`, `Rubik::Orchestrator::Loop`,
   `Rubik::EventBus`) — no CLI subprocesses or TTY scraping.
-- **Real-Time SSE Streaming:** Streams assistant output, tool calls and results, LLM retries, approval prompts, buffer
-  updates, and subagent lifecycle events over Rack 3 SSE (`text/event-stream`).
+- **Hybrid htmx 4 + SSE Architecture:** Uses a single `hx-sse:connect` stream per workspace tab (`fetch()` ReadableStream,
+  zero `EventSource` duplication) with server-rendered ERB partials for discrete UI events (`buffer_updated`,
+  `approval_*`, `subagent_*`, `goal_*`, `quality_action_*`, tool cards, transcripts, history, and model switching) and
+  a minimal ES-module bridge for `rAF`-throttled token streaming (`chunk` / `chunk_end`) and `diff2html` previews.
+  Sessions and workspaces are addressable via `/sessions/:id` and `/workspaces/:workspace_id/sessions/:id` (using a
+  deterministic, path-safe `workspace_id` hash).
 - **Virtual Buffer Safety & Quality Actions:** Agent file edits stage in `Rubik::Buffer::Manager` with unified and
   side-by-side `diff2html` previews, snapshot listing, undo/rollback, and per-session in-memory `auto_apply` opt-in
   (default `manual`). Nothing writes to disk until you explicitly click **Apply All** (with baseline conflict detection

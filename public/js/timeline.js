@@ -1,30 +1,34 @@
-// Conversation timeline: messages, streaming render, thinking indicator, notices.
+// Conversation timeline: rAF streaming render, auto-scroll, thinking indicator, ERB messages/notices.
 
-import { els, state } from "./context.js";
-import { COPY_ICON, X_ICON } from "./util.js";
+import { els, state, getActiveSessionId, getCsrfToken } from "./context.js";
+import { COPY_ICON } from "./util.js";
 import { showToast } from "./toast.js";
 import { renderMarkdown } from "./markdown.js";
+import { enhanceMarkdownBlocks } from "./transcript.js";
 
 export function setConversationTitle(text) {
   if (!els.conversationTitle || !text) return;
   const clean = String(text).replace(/\s+/g, " ").trim();
   if (!clean) return;
   els.conversationTitle.textContent = clean.length > 64 ? `${clean.slice(0, 64)}…` : clean;
+  els.conversationTitle.dataset.hasCustomTitle = "true";
   state.hasCustomTitle = true;
 }
 
 export function isNearBottom() {
+  if (!els.timeline) return true;
   const gap = els.timeline.scrollHeight - els.timeline.scrollTop - els.timeline.clientHeight;
   return gap < 110;
 }
 
 export function updateScrollButton() {
-  if (!els.btnScrollBottom) return;
+  if (!els.btnScrollBottom || !els.timeline) return;
   const show = !isNearBottom() && els.timeline.scrollHeight > els.timeline.clientHeight + 120;
   els.btnScrollBottom.classList.toggle("hidden", !show);
 }
 
 export function scrollTimeline(force = false) {
+  if (!els.timeline) return;
   if (force || state.stickToBottom) {
     els.timeline.scrollTop = els.timeline.scrollHeight;
     state.stickToBottom = true;
@@ -33,6 +37,7 @@ export function scrollTimeline(force = false) {
 }
 
 export function clearTimelineEmpty() {
+  if (!els.timeline) return;
   const empty = els.timeline.querySelector(".timeline-empty");
   if (empty) empty.remove();
 }
@@ -51,7 +56,7 @@ export function setTurnBusy(busy) {
   updateSendState();
   const sendWasFocused = els.btnSend && document.activeElement === els.btnSend;
   const stopWasFocused = els.btnStop && document.activeElement === els.btnStop;
-  els.btnSend.classList.toggle("hidden", busy);
+  if (els.btnSend) els.btnSend.classList.toggle("hidden", busy);
   if (els.btnStop) {
     els.btnStop.disabled = !busy;
     els.btnStop.classList.toggle("hidden", !busy);
@@ -71,6 +76,7 @@ export function setTurnBusy(busy) {
 export function showThinking(label) {
   hideThinking();
   clearTimelineEmpty();
+  if (!els.timeline) return;
   const row = document.createElement("div");
   row.className = "thinking-row";
   // No nested aria-live: the timeline (role="log") already announces additions.
@@ -98,6 +104,7 @@ export function hideTranscriptLoading() {
 export function showTranscriptLoading() {
   hideTranscriptLoading();
   clearTimelineEmpty();
+  if (!els.timeline) return;
   const row = document.createElement("div");
   row.className = "thinking-row transcript-loading-row";
   // No nested aria-live: the timeline (role="log") already announces additions.
@@ -129,17 +136,49 @@ export function addMessageActions(card, rawText) {
   card.appendChild(actions);
 }
 
+async function hydrateMessagePartial(placeholder, payload, forceScroll = false) {
+  const activeSessionId = getActiveSessionId();
+  if (!activeSessionId || !placeholder || !placeholder.isConnected) return;
+  try {
+    const res = await fetch(`/sessions/${encodeURIComponent(activeSessionId)}/partials/message`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": getCsrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok || !placeholder.isConnected) return;
+    const html = await res.text();
+    if (!placeholder.isConnected) return;
+    const template = document.createElement("template");
+    template.innerHTML = html.trim();
+    const next = template.content.firstElementChild;
+    if (!next) return;
+    placeholder.replaceWith(next);
+    enhanceMarkdownBlocks(next.parentElement || next);
+    if (window.htmx && typeof window.htmx.process === "function") {
+      window.htmx.process(next);
+    }
+    scrollTimeline(forceScroll);
+  } catch (_err) {
+    // Keep placeholder text visible if partial fetch fails transiently.
+  }
+}
+
 export function appendUserMessage(prompt, forceScroll = true) {
   clearTimelineEmpty();
   if (!state.hasCustomTitle) setConversationTitle(prompt);
-  const card = document.createElement("article");
-  card.className = "message message-user";
-  card.innerHTML = `<div class="message-role">You</div><div class="message-body"></div>`;
-  card.querySelector(".message-body").innerHTML = renderMarkdown(prompt);
-  els.timeline.appendChild(card);
-  addMessageActions(card, prompt);
+  const placeholder = document.createElement("article");
+  placeholder.className = "message message-user";
+  const body = document.createElement("div");
+  body.className = "message-body";
+  body.textContent = prompt;
+  placeholder.appendChild(body);
+  if (els.timeline) els.timeline.appendChild(placeholder);
   scrollTimeline(forceScroll);
-  return card;
+  hydrateMessagePartial(placeholder, { role: "user", content: prompt }, forceScroll);
+  return placeholder;
 }
 
 export function ensureAssistantMessage() {
@@ -152,7 +191,7 @@ export function ensureAssistantMessage() {
   // Streaming body lives outside the timeline live region until finalize:
   // mutations here must not make role="log" re-announce partial text.
   card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body" aria-live="off"></div>`;
-  els.timeline.appendChild(card);
+  if (els.timeline) els.timeline.appendChild(card);
   state.currentAssistantEl = card;
   state.currentAssistantText = "";
   return card;
@@ -235,22 +274,15 @@ export function scheduleStreamingRender() {
 
 export function appendNotice(text, kind) {
   clearTimelineEmpty();
-  const div = document.createElement("div");
-  div.className = `notice notice-${kind}`;
+  const placeholder = document.createElement("div");
+  placeholder.className = `notice notice-${kind || "info"}`;
   const span = document.createElement("span");
   span.textContent = text;
-  div.appendChild(span);
-  if (kind === "error" || kind === "warning") {
-    const dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.className = "btn-icon btn-icon-xs notice-dismiss";
-    dismiss.setAttribute("aria-label", "Dismiss notification");
-    dismiss.innerHTML = X_ICON;
-    dismiss.addEventListener("click", () => div.remove());
-    div.appendChild(dismiss);
-  }
-  els.timeline.appendChild(div);
+  placeholder.appendChild(span);
+  if (els.timeline) els.timeline.appendChild(placeholder);
   scrollTimeline();
+  hydrateMessagePartial(placeholder, { role: "notice", content: text, kind: kind || "info" }, false);
+  return placeholder;
 }
 
 export function setGreeting() {
@@ -262,48 +294,54 @@ export function setGreeting() {
 }
 
 export function bindTimeline() {
-  if (bindTimeline._bound) return;
-  bindTimeline._bound = true;
-  els.timeline.addEventListener("scroll", () => {
-    state.stickToBottom = isNearBottom();
-    updateScrollButton();
-  });
+  if (els.timeline && els.timeline.dataset.rubikTimelineBound !== "true") {
+    els.timeline.dataset.rubikTimelineBound = "true";
+    els.timeline.addEventListener("scroll", () => {
+      state.stickToBottom = isNearBottom();
+      updateScrollButton();
+    });
 
-  if (els.btnScrollBottom) {
-    els.btnScrollBottom.addEventListener("click", () => scrollTimeline(true));
+    // Event delegation for Copy buttons on code blocks
+    els.timeline.addEventListener("click", async (ev) => {
+      const dismissBtn = ev.target.closest(".notice-dismiss");
+      if (dismissBtn) {
+        const notice = dismissBtn.closest(".notice");
+        if (notice) notice.remove();
+        return;
+      }
+
+      const btn = ev.target.closest('button[data-copy-code="true"]');
+      if (btn) {
+        const block = btn.closest(".code-block");
+        const codeEl = block ? block.querySelector("pre code") : null;
+        if (!codeEl) return;
+        try {
+          await navigator.clipboard.writeText(codeEl.textContent || "");
+          btn.textContent = "Copied";
+          btn.classList.add("copied");
+          window.setTimeout(() => {
+            btn.textContent = "Copy";
+            btn.classList.remove("copied");
+          }, 1600);
+        } catch (_err) {
+          showToast("Clipboard unavailable", "error");
+        }
+        return;
+      }
+
+      const card = ev.target.closest(".suggestion-card");
+      if (!card || !els.promptInput) return;
+      const prompt = card.getAttribute("data-prompt") || "";
+      els.promptInput.value = prompt;
+      els.promptInput.dispatchEvent(new Event("input"));
+      els.promptInput.focus();
+      const end = els.promptInput.value.length;
+      els.promptInput.setSelectionRange(end, end);
+    });
   }
 
-  // Event delegation for Copy buttons on code blocks
-  els.timeline.addEventListener("click", async (ev) => {
-    const btn = ev.target.closest('button[data-copy-code="true"]');
-    if (!btn) return;
-    const block = btn.closest(".code-block");
-    const codeEl = block ? block.querySelector("pre code") : null;
-    if (!codeEl) return;
-
-    try {
-      await navigator.clipboard.writeText(codeEl.textContent || "");
-      btn.textContent = "Copied";
-      btn.classList.add("copied");
-      window.setTimeout(() => {
-        btn.textContent = "Copy";
-        btn.classList.remove("copied");
-      }, 1600);
-    } catch (_err) {
-      showToast("Clipboard unavailable", "error");
-    }
-  });
-
-  // Event delegation for suggestion cards (static hero and JS-injected empty hero)
-  els.timeline.addEventListener("click", (ev) => {
-    const card = ev.target.closest(".suggestion-card");
-    if (!card) return;
-    const prompt = card.getAttribute("data-prompt") || "";
-    if (!els.promptInput) return;
-    els.promptInput.value = prompt;
-    els.promptInput.dispatchEvent(new Event("input"));
-    els.promptInput.focus();
-    const end = els.promptInput.value.length;
-    els.promptInput.setSelectionRange(end, end);
-  });
+  if (els.btnScrollBottom && els.btnScrollBottom.dataset.rubikBound !== "true") {
+    els.btnScrollBottom.dataset.rubikBound = "true";
+    els.btnScrollBottom.addEventListener("click", () => scrollTimeline(true));
+  }
 }

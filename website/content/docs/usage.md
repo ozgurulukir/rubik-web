@@ -70,11 +70,15 @@ the workspace.
 
 ## Sessions, transcripts and models
 
-- **New conversation** calls `POST /sessions` and activates an isolated `Runtime::Context` child (`ctx.extend`).
-- The sidebar lists active and persisted historical sessions; transcripts can be inspected, resumed
-  (`POST /sessions/:id/resume`) or deleted (`DELETE /sessions/:id`).
-- `GET /sessions/:id/models` lists configured models/roles using an allowlist of `role`, `provider` and `name`;
-  `POST /sessions/:id/model` switches the active selection for the session.
+- **New conversation** posts to `/sessions/:id/partials/sessions/new`, activates an isolated `Runtime::Context` child
+  (`ctx.extend`), and redirects to `/sessions/:id`.
+- Sessions and workspaces are addressable via `/sessions/:id` and `/workspaces/:workspace_id/sessions/:id`. Switching
+  replaces the single `#sse-bridge` `hx-sse:connect` stream cleanly so only one SSE connection stays open per tab.
+- The sidebar lists active and persisted historical sessions; transcripts render as ERB partials with post-swap
+  `marked` / `highlight.js` highlighting and can be resumed (`POST /sessions/:id/resume` or partial action) or deleted.
+- The composer submits prompts, cancellations, and model switches via `hx-post` while preserving accessible combobox
+  keyboard navigation (`aria-activedescendant`, `Home` / `End`). JSON endpoints (`/models`, `/model`, `/turns`,
+  `/cancel`, `/transcript`) remain available for programmatic callers.
 
 ## Live subagent panel
 

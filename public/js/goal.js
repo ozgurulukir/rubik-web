@@ -11,6 +11,8 @@ const DEFAULT_HINT = els.composerHint ? els.composerHint.textContent : "";
 export function syncComposerMode() {
   if (els.btnGoalMode) els.btnGoalMode.setAttribute("aria-pressed", String(state.goalMode));
   if (els.btnPlanMode) els.btnPlanMode.setAttribute("aria-pressed", String(state.planOnly));
+  if (els.composerPlanOnly) els.composerPlanOnly.value = String(Boolean(state.planOnly));
+  if (els.composerGoalMode) els.composerGoalMode.value = String(Boolean(state.goalMode));
   if (els.composerHint) {
     els.composerHint.textContent = state.goalMode
       ? GOAL_COMPOSER_HINT
@@ -39,11 +41,10 @@ export function cancelGoalRun() {
 export function handleGoalStarted() {
   state.goalActive = true;
   setTurnBusy(true);
-  refreshGoalStatus();
 }
 
 export function handleGoalProgress() {
-  if (state.goalActive) refreshGoalStatus();
+  // #goal-banner refreshes declaratively via hx-trigger="goal_progress from:document".
 }
 
 export function handleGoalLedgerUpdated(data) {
@@ -57,7 +58,6 @@ export function handleGoalCompleted(data) {
   state.goalActive = false;
   state.goalProgress = null;
   setTurnBusy(false);
-  refreshGoalStatus();
   const status = data.status || "completed";
   const notice = status === "completed"
     ? "Goal completed."
@@ -71,7 +71,6 @@ export function handleGoalCancelled(data) {
   state.goalActive = false;
   state.goalProgress = null;
   setTurnBusy(false);
-  refreshGoalStatus();
   appendNotice(data.reason || "Goal cancelled.", "warning");
   refreshBuffer();
 }
@@ -80,22 +79,17 @@ export function handleGoalFailed(data) {
   state.goalActive = false;
   state.goalProgress = null;
   setTurnBusy(false);
-  refreshGoalStatus();
   appendNotice(data.reason || "Goal failed.", "error");
 }
 
-export function handleGoalBusEvent(_data, eventName) {
-  if (!state.goalActive) return;
-  if (eventName === "goal_suspended" || eventName === "goal_finished") {
-    refreshGoalStatus();
-  }
+export function handleGoalBusEvent(_data, _eventName) {
+  // #goal-banner refreshes declaratively via hx-trigger for goal_suspended / goal_finished.
 }
 
 export function bindGoalMode() {
-  if (bindGoalMode._bound) return;
-  bindGoalMode._bound = true;
   syncComposerMode();
-  if (els.btnGoalMode) {
+  if (els.btnGoalMode && els.btnGoalMode.dataset.rubikBound !== "true") {
+    els.btnGoalMode.dataset.rubikBound = "true";
     els.btnGoalMode.addEventListener("click", () => setGoalMode(!state.goalMode));
   }
 }

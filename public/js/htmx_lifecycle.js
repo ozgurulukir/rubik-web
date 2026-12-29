@@ -3,6 +3,7 @@
 import { appEl, els, state, getCsrfToken } from "./context.js";
 import { refreshBuffer, applyBufferState } from "./buffer.js";
 import { captureSubagentViewState, restoreSubagentViewState } from "./subagents.js";
+import { enhanceMarkdownBlocks } from "./transcript.js";
 import { showToast } from "./toast.js";
 
 const ALLOWED_TOAST_KINDS = new Set(["info", "success", "warning", "error"]);
@@ -140,6 +141,12 @@ export function bindHtmxLifecycle() {
         if (target && target.id === "diff-files-strip" && method && method !== "GET" && (status === 403 || status >= 500)) {
           document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
         }
+        const sourceId = ctx && ctx.sourceElement && ctx.sourceElement.id;
+        if (sourceId === "composer-form") {
+          document.dispatchEvent(new CustomEvent("rubik:turn-rejected", {
+            detail: { status, error: status === 403 ? "Security token expired. Reload the page and try again." : `Request failed (HTTP ${status}).` }
+          }));
+        }
         return;
       }
     }
@@ -181,6 +188,7 @@ export function bindHtmxLifecycle() {
 
   registerSwapHandler((target) => {
     if (target && target.id === "subagent-detail") restoreSubagentViewState(target);
+    if (target && target.id === "timeline") enhanceMarkdownBlocks(target);
     if (target && target.id === "session-history-list") {
       target.querySelectorAll(".history-resume, .history-link").forEach((btn) => { btn.disabled = state.busy; });
     }

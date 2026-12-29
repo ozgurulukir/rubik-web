@@ -1,9 +1,19 @@
-// Transcript rendering for hydrated / viewed sessions.
+// Transcript rendering via ERB partials with post-swap marked/highlight.js hook.
 
-import { els, state, emptyHeroTemplate } from "./context.js";
-import { cancelScheduledStreamingRender, hideTranscriptLoading, setConversationTitle, appendUserMessage, addMessageActions, scrollTimeline } from "./timeline.js";
+import { els, state, getActiveSessionId, emptyHeroTemplate } from "./context.js";
+import { cancelScheduledStreamingRender, hideTranscriptLoading, addMessageActions, scrollTimeline } from "./timeline.js";
 import { renderMarkdown } from "./markdown.js";
-import { upsertToolCard } from "./tools.js";
+
+export function enhanceMarkdownBlocks(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll('[data-markdown-raw="true"]').forEach((el) => {
+    const raw = el.textContent || "";
+    el.removeAttribute("data-markdown-raw");
+    el.innerHTML = renderMarkdown(raw);
+    const card = el.closest(".message");
+    if (card) addMessageActions(card, raw);
+  });
+}
 
 export function buildEmptyTranscriptHero(keepTitle = false) {
   const wrap = document.createElement("div");
@@ -37,7 +47,22 @@ export function restoreEmptyHeroIfTimelineEmpty() {
   els.timeline.appendChild(buildEmptyTranscriptHero(true));
 }
 
-export function renderTranscriptMessages(messages) {
+export async function loadTranscriptPartial(targetSessionId, { isStale = () => false, keepEmptyHero = false } = {}) {
+  const activeSessionId = getActiveSessionId();
+  if (!activeSessionId || !els.timeline) return false;
+  const target = targetSessionId || activeSessionId;
+  const url = target === activeSessionId
+    ? `/sessions/${encodeURIComponent(activeSessionId)}/partials/transcript`
+    : `/sessions/${encodeURIComponent(activeSessionId)}/partials/transcript?target=${encodeURIComponent(target)}`;
+
+  const res = await fetch(url, { headers: { Accept: "text/html" } });
+  if (isStale()) return false;
+  if (!res.ok) return false;
+
+  const html = await res.text();
+  if (isStale()) return false;
+  if (keepEmptyHero && html.includes('class="timeline-empty"')) return true;
+
   cancelScheduledStreamingRender();
   hideTranscriptLoading();
   state.currentAssistantEl = null;
@@ -45,42 +70,16 @@ export function renderTranscriptMessages(messages) {
   state.toolCards.clear();
   state.runningTools = [];
   state.approvalCards.clear();
-  els.timeline.innerHTML = "";
 
-  const displayable = messages.filter((m) => (
-    ((m.role === "user" || m.role === "assistant") && (m.content || "").trim()) ||
-    ((m.role === "tool_call" || m.role === "tool_result") && m.tool)
-  ));
-  if (displayable.length === 0) {
-    els.timeline.appendChild(buildEmptyTranscriptHero());
-    els.conversationTitle.textContent = "New conversation";
-    state.hasCustomTitle = false;
-    return;
-  }
-
-  const firstUser = displayable.find((m) => m.role === "user");
-  if (firstUser) {
-    setConversationTitle(firstUser.content);
+  if (window.htmx && typeof window.htmx.swap === "function") {
+    await window.htmx.swap({ target: els.timeline, text: html, swap: "innerHTML" });
   } else {
-    els.conversationTitle.textContent = "New conversation";
-    state.hasCustomTitle = false;
+    els.timeline.innerHTML = html;
   }
 
-  displayable.forEach((msg) => {
-    if (msg.role === "user") {
-      appendUserMessage(msg.content || "", false);
-    } else if (msg.role === "assistant") {
-      const card = document.createElement("article");
-      card.className = "message message-assistant";
-      card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body"></div>`;
-      card.querySelector(".message-body").innerHTML = renderMarkdown(msg.content || "");
-      els.timeline.appendChild(card);
-      addMessageActions(card, msg.content || "");
-    } else if (msg.role === "tool_call") {
-      upsertToolCard({ tool: msg.tool, call_id: msg.call_id, args: msg.args }, false);
-    } else if (msg.role === "tool_result") {
-      upsertToolCard({ tool: msg.tool, call_id: msg.call_id, status: msg.status, output: msg.output }, true);
-    }
-  });
+  const titleEl = document.getElementById("conversation-title");
+  state.hasCustomTitle = Boolean(titleEl && titleEl.dataset.hasCustomTitle === "true");
+  enhanceMarkdownBlocks(els.timeline);
   scrollTimeline(true);
+  return true;
 }

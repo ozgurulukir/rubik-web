@@ -90,7 +90,9 @@ class TestPartialPhase2 < Minitest::Test
 
     post "/sessions/#{@session.id}/partials/sessions/new", {}, headers
     assert_equal 200, last_response.status
-    assert_equal "true", last_response.headers["hx-refresh"]
+    created = @session_manager.default_session
+    refute_equal @session.id, created.id
+    assert_equal "/sessions/#{created.id}", last_response.headers["hx-redirect"]
   end
 
   def test_history_resume_and_delete_active_redirect_cleanly
@@ -99,7 +101,7 @@ class TestPartialPhase2 < Minitest::Test
 
     post "/sessions/#{@session.id}/partials/history/sess_hist_p2/resume", {}, headers
     assert_equal 200, last_response.status
-    assert_equal "/", last_response.headers["hx-redirect"]
+    assert_equal "/sessions/sess_hist_p2", last_response.headers["hx-redirect"]
 
     active = @session_manager.default_session
     delete "/sessions/#{active.id}/partials/history/#{active.id}", {}, headers

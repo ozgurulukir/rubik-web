@@ -118,8 +118,36 @@ function resetDiscardConfirm(btn) {
 }
 
 export function bindBuffer() {
-  if (bindBuffer._bound) return;
-  bindBuffer._bound = true;
+  if (els.btnUnified && els.btnUnified.dataset.rubikBound !== "true") {
+    els.btnUnified.dataset.rubikBound = "true";
+    els.btnUnified.addEventListener("click", () => {
+      state.diffFormat = "line-by-line";
+      els.btnUnified.classList.add("active");
+      els.btnUnified.setAttribute("aria-pressed", "true");
+      if (els.btnSbs) {
+        els.btnSbs.classList.remove("active");
+        els.btnSbs.setAttribute("aria-pressed", "false");
+      }
+      renderDiff(state.lastDiff);
+    });
+  }
+
+  if (els.btnSbs && els.btnSbs.dataset.rubikBound !== "true") {
+    els.btnSbs.dataset.rubikBound = "true";
+    els.btnSbs.addEventListener("click", () => {
+      state.diffFormat = "side-by-side";
+      els.btnSbs.classList.add("active");
+      els.btnSbs.setAttribute("aria-pressed", "true");
+      if (els.btnUnified) {
+        els.btnUnified.classList.remove("active");
+        els.btnUnified.setAttribute("aria-pressed", "false");
+      }
+      renderDiff(state.lastDiff);
+    });
+  }
+
+  if (bindBuffer._docBound) return;
+  bindBuffer._docBound = true;
 
   document.addEventListener("click", (ev) => {
     const jumpBtn = ev.target.closest("[data-jump-path]");
@@ -145,23 +173,5 @@ export function bindBuffer() {
       return;
     }
     resetDiscardConfirm(src);
-  });
-
-  els.btnUnified.addEventListener("click", () => {
-    state.diffFormat = "line-by-line";
-    els.btnUnified.classList.add("active");
-    els.btnUnified.setAttribute("aria-pressed", "true");
-    els.btnSbs.classList.remove("active");
-    els.btnSbs.setAttribute("aria-pressed", "false");
-    renderDiff(state.lastDiff);
-  });
-
-  els.btnSbs.addEventListener("click", () => {
-    state.diffFormat = "side-by-side";
-    els.btnSbs.classList.add("active");
-    els.btnSbs.setAttribute("aria-pressed", "true");
-    els.btnUnified.classList.remove("active");
-    els.btnUnified.setAttribute("aria-pressed", "false");
-    renderDiff(state.lastDiff);
   });
 }
