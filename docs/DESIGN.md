@@ -27,7 +27,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Agent Runtime** | `rubik` (`>= 0.25.0`) | Embedded directly in-process via public Ruby API |
+| **Agent Runtime** | `rubik` (`>= 0.26.0`) | Embedded directly in-process via public Ruby API |
 | **Web Framework** | **Roda 3** (`~> 3.111`) | Minimal footprint, routing tree, built-in `:streaming`, `:json`, `:render`, `:public`, `:route_csrf` plugins |
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
@@ -229,7 +229,7 @@ partial endpoints.
 
 ## 6. Upstream `rubik` API Enhancements
 
-`rubik-web` runs on `rubik >= 0.25.0` without monkey-patching internals. Missing embedder contracts are tracked via the
+`rubik-web` runs on `rubik >= 0.26.0` without monkey-patching internals. Missing embedder contracts are tracked via the
 Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
 
 1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up
@@ -250,5 +250,5 @@ Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
    intercepts `!` input (including multi-line bang blocks) before `Loop#run`, publishing the captured output through
    the normal `turn_completed` SSE path; `BufferService#apply_under_lock` reuses the `buffer_updated` broadcast.
 7. Inherited `REQUIRES` resolution for `BaseTool` subclasses so LSP tools hide when `LSP_MANAGER` is absent —
-   upstream `ozgurulukir/rubik#1293` (OPEN), follow-up `ozgurulukir/rubik-web#22` (tracked; regression test and
-   skipped assertion in `test/test_tool_policy.rb`).
+   upstream `ozgurulukir/rubik#1293` (fixed by `ozgurulukir/rubik#1297` in `rubik 0.26.0`), follow-up
+   `ozgurulukir/rubik-web#22` (resolved; regression tests active in `test/test_tool_policy.rb`).

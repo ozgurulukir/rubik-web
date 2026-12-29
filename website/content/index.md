@@ -87,7 +87,7 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
 
   <div class="stack-list" aria-label="Technology stack">
     <span class="stack-pill"><strong>Ruby</strong> &gt;= 3.4</span>
-    <span class="stack-pill"><strong>rubik</strong> &gt;= 0.25.0</span>
+    <span class="stack-pill"><strong>rubik</strong> &gt;= 0.26.0</span>
     <span class="stack-pill"><strong>Roda</strong> 3</span>
     <span class="stack-pill"><strong>Puma</strong> 8</span>
     <span class="stack-pill"><strong>Rack</strong> 3 SSE</span>

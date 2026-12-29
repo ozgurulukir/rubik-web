@@ -18,7 +18,7 @@ Design principles: **zero-build frontend**, **SSE-first reactivity**, **local-fi
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| Agent runtime | `rubik >= 0.25.0` | Embedded in-process via its public Ruby API |
+| Agent runtime | `rubik >= 0.26.0` | Embedded in-process via its public Ruby API |
 | Web framework | Roda 3 (`~> 3.111`) | Small footprint; `:streaming`, `:json`, `:render`, `:public`, `:route_csrf` plugins |
 | App server | Puma 8 (`~> 8.2`) | Multi-threaded pure Ruby; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | Security | `rack-protection ~> 4.1` | `HostAuthorization` prevents DNS rebinding against `localhost` |

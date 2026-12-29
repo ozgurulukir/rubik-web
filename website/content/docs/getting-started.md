@@ -15,7 +15,7 @@ description: "Install rubik-web, configure a provider, launch the local server a
   `Rubik::Config` (for example `~/.rubik/config.yml` or provider environment variables). Configure at least one provider
   before starting a turn.
 
-Runtime gem dependencies are minimal: `puma ~> 8.2`, `rack-protection ~> 4.1`, `roda ~> 3.111`, and `rubik >= 0.25.0`.
+Runtime gem dependencies are minimal: `puma ~> 8.2`, `rack-protection ~> 4.1`, `roda ~> 3.111`, and `rubik >= 0.26.0`.
 There is no Node.js, npm, yarn, pnpm, esbuild or webpack anywhere in the stack.
 
 ## Install

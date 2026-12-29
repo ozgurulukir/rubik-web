@@ -71,7 +71,8 @@ other value fails closed.
 
 ## Upstream Contract Tracking
 
-- [rubik-web#22](https://github.com/ozgurulukir/rubik-web/issues/22) tracks
-  [rubik#1293](https://github.com/ozgurulukir/rubik/issues/1293): `BaseTool.requires` ignores inherited `REQUIRES`,
-  so the four LSP tools remain advertised when `LSP_MANAGER` is absent. `test/test_tool_policy.rb` pins current
-  visibility and carries a skipped regression test that will activate once the upstream fix ships.
+- [rubik-web#22](https://github.com/ozgurulukir/rubik-web/issues/22) tracked
+  [rubik#1293](https://github.com/ozgurulukir/rubik/issues/1293) (fixed by
+  [rubik#1297](https://github.com/ozgurulukir/rubik/pull/1297) in `rubik 0.26.0`): `BaseTool.requires` now resolves
+  inherited `REQUIRES`, so the four LSP tools are omitted when `LSP_MANAGER` is absent and stay visible when it is
+  provided. Both cases are enforced in `test/test_tool_policy.rb`.

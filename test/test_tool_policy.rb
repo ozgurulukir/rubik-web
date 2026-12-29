@@ -40,7 +40,7 @@ class TestToolPolicy < Minitest::Test
      "storage", "show_file"].each do |tool_name|
       assert_includes names, tool_name, "#{tool_name} should be visible with session coeffects wired"
     end
-    assert_equal 29, names.size
+    assert_equal 25, names.size
   end
 
   def test_disabled_tool_aliases_are_unregistered
@@ -141,20 +141,16 @@ class TestToolPolicy < Minitest::Test
   # whenever LSP_MANAGER is provided.
   def test_lsp_tools_remain_visible_when_lsp_manager_is_provided
     session = build_session
-    session.context.provide(Rubik::Coeffects::LSP_MANAGER, Object.new)
+    session.runtime_manager.context.provide(Rubik::Coeffects::LSP_MANAGER, Object.new)
 
     names = schema_names(session)
     LSP_TOOLS.each { |tool_name| assert_includes names, tool_name }
   end
 
-  # Pending on upstream ozgurulukir/rubik#1293 (tracked in rubik-web#22):
-  # BaseTool.requires uses const_defined?(:REQUIRES, false), so BaseLSPTool's
-  # inherited REQUIRES is ignored and the four LSP tools are advertised even
-  # when LSP_MANAGER is absent. Once upstream ships, remove this skip and bump
-  # the minimum rubik dependency.
+  # Regression guard for rubik-web#22 (upstream ozgurulukir/rubik#1293, fixed
+  # by ozgurulukir/rubik#1297 in rubik 0.26.0): inherited REQUIRES on
+  # BaseLSPTool hides the four LSP tools when LSP_MANAGER is absent.
   def test_lsp_tools_are_omitted_when_lsp_manager_is_absent
-    skip "Pending upstream ozgurulukir/rubik#1293 (tracked in rubik-web#22): inherited REQUIRES is ignored"
-
     session = build_session
     names = schema_names(session)
     LSP_TOOLS.each { |tool_name| refute_includes names, tool_name }
