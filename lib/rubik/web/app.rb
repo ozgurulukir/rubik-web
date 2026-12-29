@@ -84,8 +84,8 @@ module Rubik
       plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=0, must-revalidate" }
       plugin :halt
       plugin :error_handler do |error|
-        backtrace = Array(error.backtrace).first(5).join("\n  ")
-        warn "[rubik-web] Unhandled #{error.class}: #{error.message}\n  #{backtrace}"
+        backtrace = Array(error.backtrace).first(5).map { |line| PayloadSanitizer.redact_text(line.to_s) }.join("\n  ")
+        warn "[rubik-web] Unhandled #{error.class}: #{PayloadSanitizer.redact_error_message(error)}\n  #{backtrace}"
         response.status = 500
         response["content-type"] = "text/plain; charset=utf-8"
         "Internal Server Error"

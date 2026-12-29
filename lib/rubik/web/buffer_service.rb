@@ -75,7 +75,7 @@ module Rubik
         publish_buffer_updated("apply", result) unless target_paths && target_paths.empty?
         result
       rescue Rubik::Buffer::InvalidPathError => e
-        raise ArgumentError, e.message
+        raise ArgumentError, PayloadSanitizer.redact_error_message(e)
       end
 
       def discard(paths: nil)
@@ -101,7 +101,7 @@ module Rubik
             { discarded: discarded, dirty_files: sorted_dirty_files }
           end
         rescue Rubik::Buffer::InvalidPathError => e
-          raise ArgumentError, e.message
+          raise ArgumentError, PayloadSanitizer.redact_error_message(e)
         end
 
         publish_buffer_updated("discard", result) if should_publish
@@ -175,7 +175,7 @@ module Rubik
 
         rel
       rescue Rubik::Buffer::InvalidPathError => e
-        raise ArgumentError, e.message
+        raise ArgumentError, PayloadSanitizer.redact_error_message(e)
       end
 
       def ensure_mutable!
@@ -249,7 +249,7 @@ module Rubik
           conflicts: format_conflicts(e.conflicts),
           skipped: e.skipped,
           failed: e.failed,
-          error: e.message,
+          error: PayloadSanitizer.redact_error_message(e),
           dirty_files: sorted_dirty_files
         }
       end
@@ -259,7 +259,9 @@ module Rubik
       def sync_shell(applied)
         Rubik::ShellSync.call(@session.shell, applied)
       rescue StandardError => e
-        Rubik::Log.warn(:web, "[BufferService] post-apply shell sync failed: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+        if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+          Rubik::Log.warn(:web, "[BufferService] post-apply shell sync failed: #{e.class}: #{PayloadSanitizer.redact_error_message(e)}")
+        end
         nil
       end
 
@@ -288,7 +290,7 @@ module Rubik
       def publish_buffer_updated(action, payload)
         @session.broadcaster.publish(
           event: "buffer_updated",
-          data: payload.merge(session_id: @session.id, action: action)
+          data: PayloadSanitizer.sanitize(payload.merge(session_id: @session.id, action: action))
         )
       end
     end

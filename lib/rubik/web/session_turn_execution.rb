@@ -126,7 +126,9 @@ module Rubik
 
         @subagent_supervisor.cancel_owned(token, timeout: cancel_timeout)
       rescue StandardError => e
-        Rubik::Log.warn(:web, "[SessionTurns] cancel_owned failed: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+        if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+          Rubik::Log.warn(:web, "[SessionTurns] cancel_owned failed: #{e.class}: #{PayloadSanitizer.redact_error_message(e)}")
+        end
       end
 
       # Mirror REPL::TurnCancellation#normalize_cancel_timeout: invalid

@@ -44,12 +44,12 @@ module Rubik
           data = sanitize_payload(event.reject { |k, _| k.to_s == "type" })
           { event: event_type, data: data.merge(session_id: @id) }
         else
-          { event: "step", data: { session_id: @id, value: event.to_s } }
+          { event: "step", data: { session_id: @id, value: PayloadSanitizer.sanitize(event) } }
         end
       end
 
       def normalize_bus_event(event_name, payload)
-        data = payload.is_a?(Hash) ? sanitize_payload(payload) : { value: payload.to_s }
+        data = payload.is_a?(Hash) ? sanitize_payload(payload) : { value: PayloadSanitizer.sanitize(payload) }
         { event: event_name.to_s, data: data.merge(session_id: @id) }
       end
 
@@ -58,8 +58,7 @@ module Rubik
       end
 
       def sanitize_error_message(error)
-        message = error.message.to_s.lines.first.to_s.strip
-        message.empty? ? error.class.name : message[0, 300]
+        PayloadSanitizer.redact_error_message(error)
       end
     end
   end

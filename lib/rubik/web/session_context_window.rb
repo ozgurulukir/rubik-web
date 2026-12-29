@@ -80,7 +80,7 @@ module Rubik
       def log_web_warn(action, error)
         return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
 
-        first_line = PayloadSanitizer.redact_text(error.message.to_s.lines.first.to_s.strip)
+        first_line = PayloadSanitizer.redact_error_message(error)
         Rubik::Log.warn(:web, "[Session] #{action}: #{error.class}: #{first_line}")
       end
     end

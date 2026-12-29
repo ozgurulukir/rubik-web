@@ -176,7 +176,9 @@ module Rubik
         @ast_graph.load_from_cache(@cache_store)
       rescue StandardError => e
         # A malformed cache is a miss, never a reason to fail session boot.
-        Rubik::Log.warn(:web, "[SessionBoot] ignoring corrupt AST cache for session #{@id}: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+        if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+          Rubik::Log.warn(:web, "[SessionBoot] ignoring corrupt AST cache for session #{@id}: #{e.class}: #{PayloadSanitizer.redact_error_message(e)}")
+        end
       end
 
       def session_home_dir

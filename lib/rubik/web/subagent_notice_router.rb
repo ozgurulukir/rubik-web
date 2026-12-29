@@ -185,9 +185,7 @@ module Rubik
       end
 
       def sanitize_error_message(error)
-        message = error.message.to_s.lines.first.to_s.strip
-        message = error.class.name.to_s if message.empty?
-        PayloadSanitizer.redact_text(message).to_s[0, 300]
+        PayloadSanitizer.redact_error_message(error)
       end
     end
   end

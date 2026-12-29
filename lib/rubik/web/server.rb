@@ -87,7 +87,7 @@ module Rubik
         Process.detach(pid)
         true
       rescue SystemCallError => e
-        warn "Warning: could not open browser (#{e.message})"
+        warn "Warning: could not open browser (#{PayloadSanitizer.redact_error_message(e)})"
         false
       end
 

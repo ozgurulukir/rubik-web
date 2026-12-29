@@ -70,7 +70,9 @@ module Rubik
         Rubik::Runtime::ASTService.purge_stale_entries!(@ast_graph, @context_index, @root_dir)
         nil
       rescue StandardError, SystemStackError => e
-        Rubik::Log.warn(:web, "[WorkspaceWarmup] AST warm-up failed: #{e.class}: #{e.message}") if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+        if defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+          Rubik::Log.warn(:web, "[WorkspaceWarmup] AST warm-up failed: #{e.class}: #{PayloadSanitizer.redact_error_message(e)}")
+        end
         nil
       end
 

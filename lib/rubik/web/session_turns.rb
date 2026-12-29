@@ -158,10 +158,10 @@ module Rubik
 
         @broadcaster.publish(
           event: "turn_completed",
-          data: { session_id: @id, output: extract_assistant_text(result) }
+          data: { session_id: @id, output: PayloadSanitizer.redact_text(extract_assistant_text(result)) }
         )
       rescue Rubik::Orchestrator::CancelledError => e
-        @broadcaster.publish(event: "turn_cancelled", data: { session_id: @id, reason: e.reason })
+        @broadcaster.publish(event: "turn_cancelled", data: { session_id: @id, reason: PayloadSanitizer.redact_text(e.reason.to_s) })
       rescue Session::TurnCancelledError
         @broadcaster.publish(event: "turn_cancelled", data: { session_id: @id, reason: CANCEL_REASON })
       rescue => e
