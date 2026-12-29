@@ -4,43 +4,9 @@ require "digest"
 
 module Rubik
   module Web
-    # Approval, virtual-buffer, and HTML-partial sub-routes for /sessions/:id/*.
+    # Approval and virtual-buffer sub-routes for /sessions/:id/*.
     module SessionResourceRoutes
       private
-
-      def route_session_partials(req, session)
-        req.is String do |partial_name|
-          req.get do
-            return error_response(410, "Session disposed") if session.disposed?
-
-            html = render_session_partial(partial_name, session)
-            return error_response(404, "Partial not found") unless html
-
-            response["content-type"] = "text/html; charset=utf-8"
-            response["cache-control"] = "no-store"
-            html
-          end
-        end
-      end
-
-      def render_session_partial(partial_name, session)
-        locals = partial_locals(partial_name, session)
-        return nil unless locals
-
-        self.class.view_renderer.render_partial(partial_name, locals)
-      rescue ViewRenderer::UnknownPartialError
-        nil
-      end
-
-      def partial_locals(partial_name, session)
-        return nil unless partial_name == "session_badge"
-
-        {
-          session_id: session.id,
-          workspace_name: File.basename(session.root_dir.to_s),
-          active_model: self.class.view_renderer.resolve_active_model(session)
-        }
-      end
 
       def route_session_approvals(req, session)
         req.is do

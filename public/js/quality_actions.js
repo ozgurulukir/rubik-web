@@ -4,7 +4,6 @@ import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { refreshBuffer } from "./buffer.js";
-import { refreshSnapshots } from "./buffer_recovery.js";
 
 const MAX_OUTPUT_CHARS = 16000;
 const ACTION_LABELS = { test: "Tests", lint: "Lint", format: "Format" };
@@ -38,7 +37,7 @@ export function handleQualityCompleted(data) {
   }
   if (!data.ok) showToast(`${label} failed (exit ${data.exit_code})`, "error");
   refreshBuffer();
-  refreshSnapshots();
+  document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
 }
 
 export async function runQualityAction(action) {

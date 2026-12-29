@@ -4,6 +4,7 @@ module Rubik
   module Web
     # Cohesive Roda route helpers for /sessions/:id/* endpoints.
     module SessionRoutes
+      include SessionPartialRoutes
       include SessionResourceRoutes
 
       private

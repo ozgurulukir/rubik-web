@@ -1,14 +1,31 @@
 // Command palette (quick actions).
 
-import { appEl, els, state } from "./context.js";
+import { appEl, els, state, getActiveSessionId } from "./context.js";
 import { createNewSession, refreshHistory } from "./sessions.js";
 import { openPaneTab, setDiffPaneOpen, toggleSubagentsPane } from "./pane.js";
 import { toggleTheme } from "./theme.js";
 import { toggleSidebar } from "./sidebar.js";
 import { refreshBuffer } from "./buffer.js";
-import { undoBuffer } from "./buffer_recovery.js";
 import { runQualityAction } from "./quality_actions.js";
 import { setGoalMode, cancelGoalRun } from "./goal.js";
+import { showToast } from "./toast.js";
+
+function triggerUndoBuffer() {
+  if (!window.htmx || typeof window.htmx.ajax !== "function") return;
+  const btn = document.querySelector("#btn-buffer-undo");
+  if (!btn || btn.disabled) {
+    if (btn && !btn.classList.contains("htmx-request")) {
+      showToast(state.busy ? "Wait for the current reply to finish first" : "No snapshots to undo", "warning");
+    }
+    return;
+  }
+  const activeSessionId = encodeURIComponent(getActiveSessionId());
+  window.htmx.ajax("POST", `/sessions/${activeSessionId}/partials/buffer_recovery/undo`, {
+    source: btn,
+    target: "#buffer-recovery",
+    swap: "innerHTML"
+  });
+}
 
 export function paletteActions() {
   return [
@@ -23,7 +40,7 @@ export function paletteActions() {
     { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) { appEl.classList.add("sidebar-open"); if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "true"); } if (els.historySearch) els.historySearch.focus(); } },
     { label: "Refresh conversations", hint: "Reload list", run: () => refreshHistory() },
     { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() },
-    { label: "Undo buffer snapshot", hint: "Revert last edit", run: () => undoBuffer() },
+    { label: "Undo buffer snapshot", hint: "Revert last edit", run: () => triggerUndoBuffer() },
     { label: "Run tests", hint: "Allowlisted suite", run: () => runQualityAction("test") },
     { label: "Lint staged files", hint: "Syntax check", run: () => runQualityAction("lint") },
     { label: "Format staged Ruby files", hint: "In-memory autocorrect", run: () => runQualityAction("format") },

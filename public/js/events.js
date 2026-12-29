@@ -5,13 +5,11 @@ import { showToast } from "./toast.js";
 import { finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
-import { refreshSnapshots } from "./buffer_recovery.js";
 import { appendQualityOutput, handleQualityCompleted } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
 import { openPaneTab } from "./pane.js";
-import { refreshStatusPanels } from "./diagnostics.js";
 import {
   handleGoalStarted, handleGoalProgress, handleGoalLedgerUpdated,
   handleGoalCompleted, handleGoalCancelled, handleGoalFailed,
@@ -46,9 +44,9 @@ async function syncAfterReconnect() {
     if (seq !== state.reconnectSyncSeq || state.turnEventSeq !== turnSeqAtStart) return;
     setTurnBusy(Boolean(statusData.turn_active));
     refreshBuffer();
-    refreshSnapshots();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
     refreshSubagents();
-    refreshStatusPanels();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshGoalStatus();
   } catch (_err) {
     // Ignore transient errors; the next reconnect or poll will resync.
@@ -118,6 +116,8 @@ export function connectEvents() {
     state.diffAutoOpenPending = true;
     state.subagentAutoOpenPending = true;
     setTurnBusy(true);
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     lastChunkEndText = "";
@@ -191,6 +191,8 @@ export function connectEvents() {
     finalizeRunningTools("done");
     setTurnBusy(false);
     refreshBuffer();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshHistory();
   });
 
@@ -204,6 +206,8 @@ export function connectEvents() {
     setTurnBusy(false);
     appendNotice("Turn cancelled.", "warning");
     refreshBuffer();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   });
 
   source.addEventListener("turn_error", (ev) => {
@@ -216,12 +220,14 @@ export function connectEvents() {
     finalizeRunningTools("error");
     setTurnBusy(false);
     appendNotice(data.message || data.error || "Turn failed.", "error");
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   });
 
   source.addEventListener("buffer_updated", (ev) => {
     if (!isActiveSessionEvent(parseData(ev))) return;
     refreshBuffer();
-    refreshSnapshots();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
   });
 
   source.addEventListener("quality_action_started", (ev) => {

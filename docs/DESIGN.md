@@ -167,9 +167,53 @@ Thin entry points only: `app.js` is a native ES module (`<script type="module">`
 `public/js/` (timeline, buffer, events/SSE, sessions, subagents, palette, composer, …), and `app.css` `@import`s themed
 sheets from `public/css/` in cascade order. The browser resolves both graphs directly over HTTP — no bundler,
 transpiler, or Node step — keeping the zero-build invariant. Vendored UMD libraries stay classic scripts ahead of the
-module entry so their globals (`marked`, `hljs`, `Diff2Html`) are ready when modules execute. Because sub-imports cannot
-carry the entry files' `?v=` cache-busting token, static assets are served with
+module entry so their globals (`marked`, `hljs`, `Diff2Html`, `htmx`) are ready when modules execute. Because
+sub-imports cannot carry the entry files' `?v=` cache-busting token, static assets are served with
 `Cache-Control: public, max-age=0, must-revalidate`.
+
+### Partial & htmx 4 Conventions (Phase 1 Pilot)
+
+Server-rendered HTML fragments live under `views/partials/_<name>.erb`, are built through `PartialPresenters` (reusing
+existing services so redaction and path confinement stay SSOT), and are served under `/sessions/:id/partials/*` with
+`Content-Type: text/html; charset=utf-8` and `Cache-Control: no-store`. Existing JSON routes remain unchanged alongside
+partial endpoints.
+
+- **Escaping & redaction:** Every interpolated value in an ERB partial must pass through `h(...)` (`Rack::Utils.escape_html`).
+  Error messages emitted in `HX-Trigger` headers pass through `PayloadSanitizer.redact_text` and control-character
+  stripping, encoded with `JSON.generate(..., ascii_only: true)`.
+- **Strict CSP rules:** Keep `<meta name="htmx-config" content="includeIndicatorCSS:false">` and omit `hx-csp.min.js`
+  (nonce-free CSP has no `'unsafe-eval'` or `'unsafe-inline'`). Templates must never use `hx-on:*`, `js:` expressions
+  in `hx-vals`/`hx-confirm`, `javascript:` URLs, JS filters in `hx-trigger`, inline `style=`, or inline `<script>`.
+- **Verified htmx 4.0.2 attributes:**
+  - Use `hx-disable="this"` (not htmx 2's `hx-disabled-elt`).
+  - Use `hx-sync="this:replace"` or `hx-sync="#container:replace"` to supersede in-flight requests instead of manual
+    `AbortController` + sequence counters; use `hx-sync="this:queue last"` (space-separated in htmx 4) on containers
+    whose child buttons issue mutations (e.g., `#buffer-recovery`) so background SSE refreshes queue behind an
+    in-flight POST instead of aborting it and dropping its `HX-Trigger` toast.
+  - Use `hx-include="#selector"` to send form control values on button actions (e.g., snapshot rollback).
+  - Use `hx-swap-oob="true"` (defaults to `outerHTML` in htmx 4) for sibling summary/badge updates inside list partials.
+  - Use `implicitInheritance: false` (htmx 4 default): declare `hx-*` attributes directly on each issuing element.
+- **Global lifecycle hooks (`public/js/main.js`):**
+  - `htmx:config:request` attaches `X-CSRF-Token` to same-origin requests via `ev.detail.ctx.request.headers`.
+  - `htmx:before:request` skips `every` background polls when `document.hidden`, and skips `#dmesg-list` background
+    refreshes (`load`, `every`, `rubik:refresh-status`) while the diagnostics tab is closed, while `visibilitychange`
+    triggers `rubik:refresh-status`.
+  - `htmx:before:swap` prevents non-HTML error responses (`status >= 400` without `text/html`, such as empty `403` CSRF
+    failures or JSON `404`/`410` errors) from wiping live panels, shows a generic error toast, and refreshes
+    `#buffer-recovery` on non-GET `403`/`5xx` failures so controls revert to server truth. Intentional `404`/`409`/`422`
+    HTML partials still swap so controls revert cleanly to server state.
+  - Server `HX-Trigger` JSON headers bridge side effects to existing modules via `rubik:toast` (allowlisted kinds),
+    `rubik:buffer-refresh`, and `rubik:tasks-updated`.
+- **Session disposal & CSRF:** Every `GET` partial returns `404` for unknown sessions and `410` for disposed sessions.
+  Every `POST` partial action runs behind Roda `check_csrf!` (`403` on missing/invalid token) and returns `410` for
+  disposed sessions.
+- **SSE connection limit (Phase 1 vs Phase 3):** Browsers cap HTTP/1.1 connections per origin (typically 6). Do **not**
+  attach a second permanent `hx-sse:connect` stream to `/sessions/:id/events` alongside `EventSource` in `events.js`.
+  In Phase 1, `events.js` remains the single SSE connection and dispatches custom DOM events (`rubik:refresh-status`,
+  `rubik:refresh-buffer-recovery`) consumed by `hx-trigger="... from:document"`; Phase 1 status panels pair those with
+  `hx-trigger="load, every 3s, rubik:refresh-status from:document"`. Phase 3 consolidates discrete events onto a single
+  active `hx-sse:connect` container (auto-reconnecting with exponential backoff, jitter, and `pauseOnBackground: true`
+  when `hx-sse:connect` is present).
 
 ---
 

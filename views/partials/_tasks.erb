@@ -1,0 +1,21 @@
+<% if tasks.empty? -%>
+<div class="status-empty">No background tasks in this session.</div>
+<% else -%>
+<% tasks.each do |task| -%>
+<div class="status-row">
+  <div class="status-row-head">
+    <span class="status-dot <%= h(task[:status_class]) %>" aria-hidden="true"></span>
+    <span class="status-row-id"><%= h(task[:id]) %></span>
+    <span class="status-badge <%= h(task[:status_class]) %>"><%= h(task[:status_label]) %></span>
+  </div>
+  <div class="status-row-command" title="<%= h(task[:command]) %>"><%= h(task[:command]) %></div>
+  <div class="status-row-meta"><%= h(task[:meta]) %></div>
+<% unless task[:logs].empty? -%>
+  <pre class="status-row-logs"><%= h(task[:logs].join("\n")) %></pre>
+<% end -%>
+</div>
+<% end -%>
+<% end -%>
+<span id="tasks-summary" class="status-live-summary" hx-swap-oob="true"><%= h(summary) %></span>
+<span id="tasks-tab-count" class="<%= h(tab_badge_classes) %>" hx-swap-oob="true"><%= h(total) %></span>
+<span id="status-toggle-count" class="<%= h(toggle_badge_classes) %>" hx-swap-oob="true"><%= h(total) %></span>

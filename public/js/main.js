@@ -9,14 +9,15 @@ import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
 import { bindComposer, refreshModels } from "./composer.js";
 import { bindGoalMode, refreshGoalStatus } from "./goal.js";
 import { refreshBuffer, bindBuffer, hideConflicts } from "./buffer.js";
-import { bindBufferRecovery } from "./buffer_recovery.js";
 import { bindQualityActions } from "./quality_actions.js";
 import { bindPane, setDiffPaneOpen } from "./pane.js";
 import { bindPalette, isPaletteOpen, openPalette, closePalette } from "./palette.js";
 import { hydrateActiveSession, refreshHistory, bindSessions } from "./sessions.js";
 import { refreshSubagents } from "./subagents.js";
-import { refreshStatusPanels } from "./diagnostics.js";
 import { connectEvents, disconnectEvents } from "./events.js";
+import { showToast } from "./toast.js";
+
+const ALLOWED_TOAST_KINDS = new Set(["info", "success", "warning", "error"]);
 
 const swapHandlers = new Set();
 const swapCleanups = new WeakMap();
@@ -107,7 +108,46 @@ function bindHtmxLifecycle() {
     if (token) headers["X-CSRF-Token"] = token;
   });
 
+  document.addEventListener("htmx:before:request", (ev) => {
+    const ctx = ev && ev.detail && ev.detail.ctx;
+    const sourceEventType = ctx && ctx.sourceEvent && ctx.sourceEvent.type;
+    const isEveryPoll = sourceEventType === "every";
+    if (isEveryPoll && document.hidden) {
+      ev.preventDefault();
+      return;
+    }
+    const sourceId = ctx && ctx.sourceElement && ctx.sourceElement.id;
+    const isBackgroundDmesg = isEveryPoll || sourceEventType === "load" || sourceEventType === "rubik:refresh-status";
+    if (sourceId === "dmesg-list" && isBackgroundDmesg && (appEl.classList.contains("diff-collapsed") || state.paneTab !== "diagnostics")) {
+      ev.preventDefault();
+    }
+  });
+
   document.addEventListener("htmx:before:swap", (ev) => {
+    const ctx = ev && ev.detail && ev.detail.ctx;
+    const response = ctx && ctx.response;
+    if (response && response.status >= 400) {
+      const contentType = response.headers && response.headers.get("content-type");
+      if (!contentType || !contentType.includes("text/html")) {
+        ev.preventDefault();
+        const status = response.status;
+        if (status === 403) {
+          showToast("Security token expired. Reload the page and try again.", "error");
+        } else if (status === 404 || status === 410) {
+          showToast("Session is no longer available.", "error");
+        } else {
+          showToast(`Request failed (HTTP ${status}).`, "error");
+        }
+        const target = resolveElement(ctx && ctx.target);
+        const method = ctx && ctx.request && typeof ctx.request.method === "string"
+          ? ctx.request.method.toUpperCase()
+          : "";
+        if (target && target.id === "buffer-recovery" && method && method !== "GET" && (status === 403 || status >= 500)) {
+          document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+        }
+        return;
+      }
+    }
     cleanupBeforeSwap(ev && ev.detail);
   });
 
@@ -122,6 +162,26 @@ function bindHtmxLifecycle() {
 
   document.addEventListener("htmx:before:cleanup", (ev) => {
     runSwapCleanups(ev && ev.target);
+  });
+
+  document.addEventListener("rubik:toast", (ev) => {
+    const detail = ev && ev.detail;
+    if (!detail || typeof detail.message !== "string" || !detail.message) return;
+    const kind = ALLOWED_TOAST_KINDS.has(detail.kind) ? detail.kind : "info";
+    showToast(detail.message, kind);
+  });
+
+  document.addEventListener("rubik:buffer-refresh", () => {
+    refreshBuffer();
+  });
+
+  document.addEventListener("rubik:tasks-updated", (ev) => {
+    const running = ev && ev.detail ? Number(ev.detail.running || 0) : 0;
+    if (els.btnToggleStatus) els.btnToggleStatus.classList.toggle("has-changes", running > 0);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   });
 }
 
@@ -199,7 +259,6 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   bindSessions();
   bindPane();
   bindBuffer();
-  bindBufferRecovery();
   bindQualityActions();
   bindPalette();
   bindHtmxLifecycle();
@@ -219,7 +278,6 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   refreshModels();
   refreshHistory();
   refreshSubagents();
-  refreshStatusPanels();
   refreshGoalStatus();
   updateSendState();
   if (els.promptInput && window.innerWidth > 640) els.promptInput.focus();

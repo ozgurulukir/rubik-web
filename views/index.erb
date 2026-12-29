@@ -262,23 +262,14 @@
       </div>
 
       <div class="buffer-controls" aria-label="Buffer recovery and quality actions">
-        <div class="buffer-control-row">
-          <div class="buffer-control-group" role="group" aria-label="Snapshot recovery">
-            <button type="button" id="btn-buffer-undo" class="btn btn-ghost btn-xs" aria-label="Undo last snapshot" disabled>Undo</button>
-            <select id="buffer-snapshot-select" class="buffer-select" aria-label="Rollback snapshot" disabled>
-              <option value="">No snapshots</option>
-            </select>
-            <button type="button" id="btn-buffer-rollback" class="btn btn-ghost btn-xs" aria-label="Rollback to selected snapshot" disabled>Rollback</button>
-          </div>
-          <div class="buffer-control-group" role="group" aria-label="Auto-apply policy">
-            <label for="buffer-auto-apply" class="buffer-control-label">Auto-apply</label>
-            <select id="buffer-auto-apply" class="buffer-select" aria-label="Buffer auto-apply policy">
-              <option value="manual" selected>Manual</option>
-              <option value="on_test">On test</option>
-              <option value="on_finish">On finish</option>
-              <option value="always">Always</option>
-            </select>
-          </div>
+        <div id="buffer-recovery" class="buffer-control-row"
+             hx-get="/sessions/<%= h(session_id) %>/partials/buffer_recovery"
+             hx-include="#buffer-snapshot-select"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:queue last"
+             hx-trigger="rubik:refresh-buffer-recovery from:document">
+<%= buffer_recovery_html %>
         </div>
         <div class="buffer-control-row">
           <div class="buffer-control-group" role="group" aria-label="Quality actions">
@@ -334,9 +325,18 @@
       <div id="tasks-panel" role="tabpanel" aria-labelledby="tab-tasks" class="hidden">
         <div class="status-toolbar">
           <span id="tasks-summary" class="status-live-summary">No background tasks</span>
-          <button type="button" id="btn-refresh-tasks" class="btn btn-ghost btn-sm" aria-label="Refresh tasks">Refresh</button>
+          <button type="button" id="btn-refresh-tasks" class="btn btn-ghost btn-sm" aria-label="Refresh tasks"
+                  hx-get="/sessions/<%= h(session_id) %>/partials/tasks"
+                  hx-target="#tasks-list"
+                  hx-swap="innerHTML"
+                  hx-sync="#tasks-list:replace">Refresh</button>
         </div>
-        <div id="tasks-list" class="status-list">
+        <div id="tasks-list" class="status-list"
+             hx-get="/sessions/<%= h(session_id) %>/partials/tasks"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:replace"
+             hx-trigger="load, every 3s, rubik:refresh-status from:document">
           <div class="status-empty">No background tasks in this session.</div>
         </div>
       </div>
@@ -344,9 +344,18 @@
       <div id="diagnostics-panel" role="tabpanel" aria-labelledby="tab-diagnostics" class="hidden">
         <div class="status-toolbar">
           <span id="dmesg-summary" class="status-live-summary">No diagnostics yet</span>
-          <button type="button" id="btn-refresh-dmesg" class="btn btn-ghost btn-sm" aria-label="Refresh diagnostics">Refresh</button>
+          <button type="button" id="btn-refresh-dmesg" class="btn btn-ghost btn-sm" aria-label="Refresh diagnostics"
+                  hx-get="/sessions/<%= h(session_id) %>/partials/dmesg"
+                  hx-target="#dmesg-list"
+                  hx-swap="innerHTML"
+                  hx-sync="#dmesg-list:replace">Refresh</button>
         </div>
-        <div id="dmesg-list" class="status-log-list">
+        <div id="dmesg-list" class="status-log-list"
+             hx-get="/sessions/<%= h(session_id) %>/partials/dmesg"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:replace"
+             hx-trigger="load, every 3s, rubik:refresh-status from:document">
           <div class="status-empty">No kernel diagnostics recorded yet.</div>
         </div>
       </div>

@@ -1,0 +1,12 @@
+<% if entries.empty? -%>
+<div class="status-empty">No kernel diagnostics recorded yet.</div>
+<% else -%>
+<% entries.each do |entry| -%>
+<div class="status-log-line">
+  <span class="status-log-level <%= h(entry[:level_class]) %>"><%= h(entry[:level_label]) %></span>
+  <span class="status-log-subsystem">[<%= h(entry[:subsystem]) %>]</span>
+  <span class="status-log-message"><%= h(entry[:message]) %></span>
+</div>
+<% end -%>
+<% end -%>
+<span id="dmesg-summary" class="status-live-summary" hx-swap-oob="true"><%= h(summary) %></span>

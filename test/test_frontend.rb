@@ -110,7 +110,8 @@ class TestFrontend < Minitest::Test
     refute_empty js_files, "Expected split ES modules under public/js/"
     refute_empty css_files, "Expected split stylesheets under public/css/"
     assert_includes js_files.map { |path| File.basename(path) }, "main.js"
-    assert_includes js_files.map { |path| File.basename(path) }, "diagnostics.js"
+    refute_includes js_files.map { |path| File.basename(path) }, "diagnostics.js"
+    refute_includes js_files.map { |path| File.basename(path) }, "buffer_recovery.js"
     assert_includes css_files.map { |path| File.basename(path) }, "tokens.css"
     assert_includes css_files.map { |path| File.basename(path) }, "status.css"
 
@@ -334,5 +335,48 @@ class TestFrontend < Minitest::Test
     assert_includes versions_md, "hx-sse.min.js"
     assert_includes versions_md, "4.0.2"
     assert_includes versions_md, "hx-csp.min.js"
+  end
+
+  def test_phase1_partials_use_csp_safe_htmx4_attributes_without_second_sse_stream
+    views_root = File.expand_path("../views", __dir__)
+    templates = [File.join(views_root, "index.erb")] + Dir.glob(File.join(views_root, "partials", "*.erb"))
+
+    templates.each do |path|
+      content = File.read(path)
+      name = File.basename(path)
+      refute_match(/\bhx-on:/i, content, "#{name} must not use hx-on:* under strict CSP")
+      refute_match(/\bhx-(?:vals|confirm)\s*=\s*["']\s*js:/i, content, "#{name} must not use js: expressions")
+      refute_match(/\sstyle\s*=/i, content, "#{name} must not use inline style attributes")
+      refute_match(/\bhx-disabled-elt\b/i, content, "#{name} must use htmx 4 hx-disable instead of hx-disabled-elt")
+      refute_match(/\bhx-sse:connect\b/i, content, "#{name} must not open a second SSE stream in Phase 1")
+      refute_match(/<script(?![^>]*\bsrc=)[^>]*>/i, content, "#{name} must not contain inline script tags")
+    end
+
+    index_erb = File.read(File.join(views_root, "index.erb"))
+    assert_includes index_erb, 'id="buffer-recovery"'
+    assert_includes index_erb, 'hx-trigger="rubik:refresh-buffer-recovery from:document"'
+    assert_includes index_erb, 'hx-trigger="load, every 3s, rubik:refresh-status from:document"'
+    assert_includes index_erb, 'hx-sync="this:replace"'
+    buffer_recovery_tag = index_erb[/<div id="buffer-recovery".*?hx-trigger="rubik:refresh-buffer-recovery from:document">/m]
+    refute_nil buffer_recovery_tag
+    assert_includes buffer_recovery_tag, 'hx-sync="this:queue last"'
+    refute_includes buffer_recovery_tag, 'hx-sync="this:replace"'
+
+    palette_js = File.read(File.expand_path("../public/js/palette.js", __dir__))
+    assert_includes palette_js, 'document.querySelector("#btn-buffer-undo")'
+    assert_includes palette_js, "source: btn"
+    assert_includes palette_js, "btn.disabled"
+
+    main_js = File.read(File.expand_path("../public/js/main.js", __dir__))
+    assert_includes main_js, '"htmx:before:request"'
+    assert_includes main_js, '"rubik:toast"'
+    assert_includes main_js, '"rubik:buffer-refresh"'
+    assert_includes main_js, '"rubik:tasks-updated"'
+    assert_includes main_js, '"visibilitychange"'
+    assert_includes main_js, "text/html"
+    assert_includes main_js, "Security token expired. Reload the page and try again."
+    assert_includes main_js, "Session is no longer available."
+    assert_includes main_js, 'method !== "GET" && (status === 403 || status >= 500)'
+    assert_includes main_js, 'sourceEventType === "load" || sourceEventType === "rubik:refresh-status"'
   end
 end

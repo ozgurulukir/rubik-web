@@ -46,15 +46,18 @@ module Rubik
       # Explicit template context so only safe, allowlisted values are exposed
       # to ERB templates (never API keys, tokens, or SecretStore objects).
       class TemplateContext
-        attr_reader :session_id, :workspace_root, :workspace_name, :active_model, :csrf_token, :asset_version
+        attr_reader :session_id, :workspace_root, :workspace_name, :active_model, :csrf_token, :asset_version,
+                    :buffer_recovery_html
 
-        def initialize(session_id:, workspace_root:, active_model:, csrf_token:, asset_version:)
+        def initialize(session_id:, workspace_root:, active_model:, csrf_token:, asset_version:,
+                       buffer_recovery_html: "")
           @session_id = session_id.to_s
           @workspace_root = workspace_root.to_s
           @workspace_name = File.basename(@workspace_root)
           @active_model = active_model.to_s
           @csrf_token = csrf_token.to_s
           @asset_version = asset_version.to_s
+          @buffer_recovery_html = buffer_recovery_html.to_s
         end
 
         def h(value)
@@ -73,12 +76,17 @@ module Rubik
       end
 
       def render_index(session:, csrf_token:)
+        buffer_recovery_html = render_partial(
+          "buffer_recovery",
+          PartialPresenters.buffer_recovery_locals(session, tolerate_invalid_snapshots: true)
+        )
         ctx = TemplateContext.new(
           session_id: session.id,
           workspace_root: session.root_dir,
           active_model: resolve_active_model(session),
           csrf_token: csrf_token,
-          asset_version: asset_version
+          asset_version: asset_version,
+          buffer_recovery_html: buffer_recovery_html
         )
         @index_template.result(ctx.template_binding)
       end

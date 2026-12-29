@@ -2,9 +2,6 @@
 
 import { appEl, els, state } from "./context.js";
 import { refreshSubagents, renderSubagents } from "./subagents.js";
-import { refreshStatusPanels } from "./diagnostics.js";
-
-const STATUS_POLL_INTERVAL_MS = 3000;
 
 const TABS = [
   { id: "changes", button: "tabChanges", panel: "changesPanel" },
@@ -35,7 +32,6 @@ export function setDiffPaneOpen(open, refresh = true) {
   syncPaneToggles();
   if (!open) {
     stopSubagentPolling();
-    stopStatusPolling();
     return;
   }
   if (refresh) startPollingForActiveTab();
@@ -46,8 +42,7 @@ function startPollingForActiveTab() {
     refreshSubagents();
     startSubagentPolling();
   } else if (state.paneTab === "tasks" || state.paneTab === "diagnostics") {
-    refreshStatusPanels();
-    startStatusPolling();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   }
 }
 
@@ -68,7 +63,6 @@ export function setPaneTab(tab) {
   if (els.diffViewControls) els.diffViewControls.classList.toggle("hidden", active !== "changes");
   syncPaneToggles();
   stopSubagentPolling();
-  stopStatusPolling();
   if (isPaneOpen()) startPollingForActiveTab();
 }
 
@@ -102,18 +96,6 @@ export function stopSubagentPolling() {
   if (state.subagentPollTimer) {
     window.clearInterval(state.subagentPollTimer);
     state.subagentPollTimer = null;
-  }
-}
-
-export function startStatusPolling() {
-  if (state.statusPollTimer) return;
-  state.statusPollTimer = window.setInterval(() => { refreshStatusPanels(); }, STATUS_POLL_INTERVAL_MS);
-}
-
-export function stopStatusPolling() {
-  if (state.statusPollTimer) {
-    window.clearInterval(state.statusPollTimer);
-    state.statusPollTimer = null;
   }
 }
 
@@ -167,11 +149,5 @@ export function bindPane() {
   }
   if (els.btnRefreshSubagents) {
     els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
-  }
-  if (els.btnRefreshTasks) {
-    els.btnRefreshTasks.addEventListener("click", () => refreshStatusPanels());
-  }
-  if (els.btnRefreshDmesg) {
-    els.btnRefreshDmesg.addEventListener("click", () => refreshStatusPanels());
   }
 }
