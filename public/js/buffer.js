@@ -7,16 +7,72 @@ import { closeMobileSidebar } from "./sidebar.js";
 import { resetNewSessionConfirm } from "./sessions.js";
 
 const DISCARD_CONFIRM_MS = 3000;
+const RENAME_ARROW = " → "; // diff2html filenameDiff separator (U+2192)
+
+function findEnclosingBracePair(headerText, arrowIdx) {
+  let depth = 0;
+  let openIdx = -1;
+  for (let i = 0; i < headerText.length; i += 1) {
+    const ch = headerText[i];
+    if (ch === "{") {
+      if (depth === 0 && (i === 0 || headerText[i - 1] === "/")) openIdx = i;
+      depth += 1;
+    } else if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && openIdx !== -1) {
+        const atSuffixBoundary = i === headerText.length - 1 || headerText[i + 1] === "/";
+        if (openIdx < arrowIdx && i > arrowIdx && atSuffixBoundary) return [openIdx, i];
+        openIdx = -1;
+      }
+    }
+  }
+  return null;
+}
+
+function expandRenameHeader(headerText) {
+  const candidates = [];
+  let arrowIdx = headerText.indexOf(RENAME_ARROW);
+  while (arrowIdx !== -1) {
+    const pair = findEnclosingBracePair(headerText, arrowIdx);
+    if (pair) {
+      const [openIdx, closeIdx] = pair;
+      const prefix = headerText.slice(0, openIdx);
+      const suffix = headerText.slice(closeIdx + 1);
+      const oldPart = headerText.slice(openIdx + 1, arrowIdx);
+      const newPart = headerText.slice(arrowIdx + RENAME_ARROW.length, closeIdx);
+      candidates.push(prefix + oldPart + suffix, prefix + newPart + suffix);
+    } else {
+      candidates.push(
+        headerText.slice(0, arrowIdx),
+        headerText.slice(arrowIdx + RENAME_ARROW.length)
+      );
+    }
+    arrowIdx = headerText.indexOf(RENAME_ARROW, arrowIdx + RENAME_ARROW.length);
+  }
+  return candidates;
+}
+
+export function findDiffFileIndex(texts, relPath) {
+  if (!relPath) return -1;
+  // Match exact paths before suffixes so root "a.rb" never jumps to "sub/a.rb",
+  // and expand diff2html rename headers ("dir/{old → new}", "old → new") without regexes.
+  let idx = texts.findIndex((t) => t === relPath);
+  if (idx !== -1) return idx;
+  idx = texts.findIndex((t) => expandRenameHeader(t).includes(relPath));
+  if (idx !== -1) return idx;
+  idx = texts.findIndex(
+    (t) => t.endsWith(`/${relPath}`) || expandRenameHeader(t).some((p) => p.endsWith(`/${relPath}`))
+  );
+  if (idx !== -1) return idx;
+  return texts.findIndex((t) => t.includes(relPath));
+}
 
 export function scrollToDiffFile(relPath) {
   const viewer = document.getElementById("diff-viewer") || els.diffViewer;
   if (!viewer || !relPath || viewer.getClientRects().length === 0) return;
   const headers = viewer.querySelectorAll(".d2h-file-name");
   const texts = Array.from(headers, (h) => (h.textContent || "").trim());
-  // Prefer an exact path match so "a.rb" never jumps to "data.rb";
-  // fall back to substring only for rename headers ("old → new").
-  let idx = texts.findIndex((t) => t === relPath || t.endsWith(`/${relPath}`));
-  if (idx === -1) idx = texts.findIndex((t) => t.includes(relPath));
+  const idx = findDiffFileIndex(texts, relPath);
   if (idx === -1) return;
   const wrapper = headers[idx].closest(".d2h-file-wrapper") || headers[idx];
   const viewerRect = viewer.getBoundingClientRect();

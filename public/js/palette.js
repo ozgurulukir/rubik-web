@@ -37,7 +37,21 @@ export function paletteActions() {
     { label: "Toggle theme", hint: "Light / dark", run: () => toggleTheme() },
     { label: "Toggle sidebar", hint: "Show / hide", run: () => toggleSidebar() },
     { label: "Focus composer", hint: "Write a message", run: () => { els.promptInput.focus(); } },
-    { label: "Search conversations", hint: "Filter history", run: () => { if (window.innerWidth <= 1024) { appEl.classList.add("sidebar-open"); if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "true"); } if (els.historySearch) els.historySearch.focus(); } },
+    {
+      label: "Search conversations",
+      hint: "Filter history",
+      run: () => {
+        if (window.innerWidth <= 1024) {
+          appEl.classList.add("sidebar-open");
+          if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "true");
+        }
+        if (els.historySearch) {
+          const scroller = els.historySearch.closest(".sidebar-scroll");
+          if (scroller) scroller.scrollTop = 0;
+          els.historySearch.focus({ preventScroll: true });
+        }
+      }
+    },
     { label: "Refresh conversations", hint: "Reload list", run: () => refreshHistory() },
     { label: "Refresh changes", hint: "Reload diffs", run: () => refreshBuffer() },
     { label: "Undo buffer snapshot", hint: "Revert last edit", run: () => triggerUndoBuffer() },

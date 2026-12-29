@@ -496,4 +496,41 @@ class TestFrontend < Minitest::Test
     assert_includes buffer_js, "closeMobileSidebar();"
     refute_includes buffer_js, "scrollIntoView("
   end
+
+  def test_focus_and_scroll_helpers_avoid_ancestor_scrolling
+    public_root = File.expand_path("../public/js", __dir__)
+
+    composer_js = File.read(File.join(public_root, "composer.js"))
+    refute_includes composer_js, "scrollIntoView("
+    assert_includes composer_js, "menu.getClientRects().length === 0"
+    assert_includes composer_js, "menu.scrollTop"
+
+    palette_js = File.read(File.join(public_root, "palette.js"))
+    assert_includes palette_js, "els.historySearch.focus({ preventScroll: true })"
+    assert_includes palette_js, "scroller.scrollTop = 0"
+
+    sidebar_js = File.read(File.join(public_root, "sidebar.js"))
+    assert_includes sidebar_js, "els.btnNewSession.focus({ preventScroll: true })"
+  end
+
+  def test_diff_file_lookup_handles_renames_and_exact_priority
+    buffer_js = File.read(File.expand_path("../public/js/buffer.js", __dir__))
+    assert_includes buffer_js, 'const RENAME_ARROW = " → ";'
+    assert_includes buffer_js, "function findEnclosingBracePair("
+    assert_includes buffer_js, "function expandRenameHeader("
+
+    fn_body = buffer_js[/export function findDiffFileIndex\([^)]*\)\s*\{(.*?)\n\}/m, 1]
+    refute_nil fn_body, "Expected findDiffFileIndex function body in buffer.js"
+    assert_includes fn_body, "if (!relPath) return -1;"
+
+    exact_pos = fn_body.index("t === relPath")
+    rename_pos = fn_body.index("expandRenameHeader(t).includes(relPath)")
+    suffix_pos = fn_body.index("t.endsWith(`/${relPath}`)")
+    rename_suffix_pos = fn_body.index("expandRenameHeader(t).some(")
+    substr_pos = fn_body.index("t.includes(relPath)")
+    [exact_pos, rename_pos, suffix_pos, rename_suffix_pos, substr_pos].each { |pos| refute_nil pos }
+    assert exact_pos < rename_pos && rename_pos < suffix_pos &&
+           suffix_pos < rename_suffix_pos && rename_suffix_pos < substr_pos,
+           "Expected findDiffFileIndex priority: exact < rename < suffix < rename-suffix < substring"
+  end
 end

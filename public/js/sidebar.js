@@ -27,7 +27,7 @@ export function toggleSidebar() {
   if (window.innerWidth <= 1024) {
     const open = appEl.classList.toggle("sidebar-open");
     if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(open));
-    if (open && els.btnNewSession) els.btnNewSession.focus();
+    if (open && els.btnNewSession) els.btnNewSession.focus({ preventScroll: true });
     if (!open && activeElementInSidebar()) returnFocusToMenu();
   } else {
     const collapsed = appEl.classList.toggle("sidebar-collapsed");

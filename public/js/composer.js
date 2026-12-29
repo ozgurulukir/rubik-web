@@ -28,6 +28,23 @@ function closeModelMenu(restoreFocus = false) {
   if (restoreFocus) els.modelSelect.focus();
 }
 
+function scrollModelOptionIntoView(menu, activeEl) {
+  if (menu.getClientRects().length === 0) return;
+  const menuRect = menu.getBoundingClientRect();
+  const itemRect = activeEl.getBoundingClientRect();
+  const style = window.getComputedStyle(menu);
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const padBottom = parseFloat(style.paddingBottom) || 0;
+  const visibleTop = menuRect.top + menu.clientTop + padTop;
+  const visibleBottom = menuRect.top + menu.clientTop + menu.clientHeight - padBottom;
+  // Scroll only #model-menu so keyboard navigation never scrolls .workspace-shell.
+  if (itemRect.top < visibleTop) {
+    menu.scrollTop = Math.max(0, menu.scrollTop - (visibleTop - itemRect.top));
+  } else if (itemRect.bottom > visibleBottom) {
+    menu.scrollTop += itemRect.bottom - visibleBottom;
+  }
+}
+
 function setActiveDescendant(idx) {
   if (!els.modelMenu || !els.modelSelect) return;
   const items = modelOptions();
@@ -38,7 +55,7 @@ function setActiveDescendant(idx) {
   });
   const activeEl = items[activeDescendantIndex];
   if (activeEl.id) els.modelSelect.setAttribute("aria-activedescendant", activeEl.id);
-  activeEl.scrollIntoView({ block: "nearest" });
+  scrollModelOptionIntoView(els.modelMenu, activeEl);
 }
 
 function openModelMenu() {
