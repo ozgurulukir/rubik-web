@@ -637,7 +637,51 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Responsive -------------------------------------------------------------- */
 
+/* Screenshots ------------------------------------------------------------- */
+
+.screenshot-frame {
+  margin: 0;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.screenshot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--radius) - 6px);
+  border: 1px solid var(--border);
+}
+
+.screenshot-frame figcaption {
+  margin: 10px 4px 2px;
+  font-size: 0.86rem;
+  color: var(--fg-secondary);
+}
+
+.screenshot-hero {
+  margin-bottom: 20px;
+}
+
+.screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.docs-main img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
 @media (max-width: 900px) {
+  .screenshot-grid { grid-template-columns: 1fr; }
   .docs-shell { grid-template-columns: 1fr; gap: 0; }
   .menu-toggle { display: inline-grid; }
   .sidebar-backdrop {

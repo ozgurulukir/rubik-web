@@ -91,7 +91,32 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
     <span class="stack-pill"><strong>Roda</strong> 3</span>
     <span class="stack-pill"><strong>Puma</strong> 8</span>
     <span class="stack-pill"><strong>Rack</strong> 3 SSE</span>
+    <span class="stack-pill"><strong>htmx</strong> 4</span>
     <span class="stack-pill"><strong>diff2html</strong></span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <p class="section-kicker">Preview</p>
+    <h2>Inside the three-pane workspace</h2>
+    <p>Stream Markdown replies and tool activity, inspect staged edits in diff2html, and switch cleanly between dark and light themes.</p>
+  </div>
+
+  <figure class="screenshot-frame screenshot-hero">
+    <img src="assets/screenshots/rubik-web-diff.png" alt="rubik-web three-pane workspace showing a streamed conversation, tool card, and staged diff2html changes drawer" loading="lazy">
+    <figcaption>Staged edits in <code>Rubik::Buffer::Manager</code> stay in memory with snapshot undo, allowlisted quality actions, and diff2html preview until applied.</figcaption>
+  </figure>
+
+  <div class="screenshot-grid">
+    <figure class="screenshot-frame">
+      <img src="assets/screenshots/rubik-web-ui.png" alt="rubik-web dark theme workspace start screen with model picker, Plan only, and Goal mode toggles" loading="lazy">
+      <figcaption>Dark theme start screen with workspace identity, model picker, Plan only, and Goal mode controls.</figcaption>
+    </figure>
+    <figure class="screenshot-frame">
+      <img src="assets/screenshots/rubik-web-light.png" alt="rubik-web light theme conversation view with syntax-highlighted Ruby code block" loading="lazy">
+      <figcaption>Light theme conversation layout with syntax-highlighted code blocks and offline vendored assets.</figcaption>
+    </figure>
   </div>
 </section>
 

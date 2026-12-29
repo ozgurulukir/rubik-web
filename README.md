@@ -14,7 +14,11 @@ coding agent runtime.
 Built on **Roda 3 + Puma 8 + Rack 3 SSE + diff2html**, it embeds `rubik` (`>= 0.26.0`) directly in-process
 via its public Ruby API — with no Node.js, no npm, no asset bundler, and no runtime CDN dependencies.
 
-![rubik-web chat workspace UI](docs/assets/rubik-web-ui.png)
+![rubik-web chat workspace UI (dark theme)](website/content/assets/screenshots/rubik-web-ui.png)
+
+![rubik-web conversation with staged diff2html review drawer](website/content/assets/screenshots/rubik-web-diff.png)
+
+![rubik-web conversation view (light theme)](website/content/assets/screenshots/rubik-web-light.png)
 
 ## Quickstart
 

@@ -48,6 +48,8 @@ Agent file edits do **not** touch disk automatically:
 
 > The virtual buffer gates staged file edits. It is **not** an OS sandbox for arbitrary shell commands.
 
+![rubik-web staged diff review drawer with diff2html](../../assets/screenshots/rubik-web-diff.png)
+
 ## Async goal mode
 
 Toggle **Goal** in the composer (mutually exclusive with **Plan**) to run `Rubik::Orchestrator::Loop#run(..., goal_mode: true)`
