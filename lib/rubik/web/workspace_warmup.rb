@@ -49,9 +49,25 @@ module Rubik
         return if thread.nil? || thread == Thread.current
 
         thread.join(JOIN_TIMEOUT)
+        return unless thread.alive?
+        return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+
+        Rubik::Log.warn(
+          :web,
+          "[WorkspaceWarmup] warmup thread #{thread_label(thread)} did not stop within #{JOIN_TIMEOUT}s dispose timeout"
+        )
       end
 
       private
+
+      # Identifies a leaked warmup thread in the timeout warn without
+      # interpolating a raw Thread object (unstable inspect output).
+      def thread_label(thread)
+        name = thread.respond_to?(:name) ? thread.name : nil
+        return name unless name.to_s.empty?
+
+        thread.inspect
+      end
 
       def stopped?
         @mutex.synchronize { @stop_token[:requested] }

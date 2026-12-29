@@ -249,7 +249,57 @@ class TestSessionBootCoeffects < Minitest::Test
     end
   end
 
+  def test_dispose_warns_when_warmup_thread_outlives_join_timeout
+    config = build_config("ast.async_warm" => true)
+    entered = Queue.new
+    release = Queue.new
+    captured = []
+    warm_thread = nil
+
+    slow_sync = lambda do |*|
+      entered << true
+      release.pop
+    end
+
+    Rubik::Runtime::IndexService.stub(:sync_roots, slow_sync) do
+      session = build_session(config: config)
+      warm_thread = session.warmup.thread
+      refute_nil warm_thread
+      assert_equal true, entered.pop(timeout: 2)
+
+      stub_const_value(Rubik::Web::WorkspaceWarmup, :JOIN_TIMEOUT, 0.1) do
+        Rubik::Log.stub(:warn, ->(_subsystem, message) { captured << message }) do
+          session.dispose!
+        end
+      end
+
+      # Disposal proceeded despite the leaked warmup thread (warn-and-proceed,
+      # mirroring the turn-worker path); no unbounded join was introduced.
+      assert_predicate warm_thread, :alive?
+      assert_predicate session.runtime_manager, :disposed?
+      assert_equal 1, captured.size
+      assert_includes captured[0], "[WorkspaceWarmup]"
+      assert_includes captured[0], "did not stop within 0.1s dispose timeout"
+      assert_includes captured[0], "rubik-web-ast-warmup"
+    end
+  ensure
+    release << true
+    warm_thread&.join(5)
+  end
+
   private
+
+  # Temporarily rebinds a constant, restoring the original afterwards.
+  # Minitest's Object#stub covers methods, not constants.
+  def stub_const_value(owner, name, value)
+    original = owner.const_get(name)
+    owner.send(:remove_const, name)
+    owner.const_set(name, value)
+    yield
+  ensure
+    owner.send(:remove_const, name) if owner.const_defined?(name, false)
+    owner.const_set(name, original)
+  end
 
   def build_config(overrides = {})
     config = Rubik::Config.new(root_dir: @workspace_dir, home_dir: @home_dir)

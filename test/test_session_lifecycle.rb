@@ -57,6 +57,41 @@ class TestSessionLifecycle < Minitest::Test
     session&.dispose!
   end
 
+  def test_dispose_warns_and_proceeds_when_worker_outlives_timeout
+    entered = Queue.new
+    release = Queue.new
+    captured = []
+    provider = ScriptedProvider.new([lambda { |_messages, _opts|
+                                       entered << true
+                                       release.pop
+                                       "never recorded"
+                                     }])
+    session = build_session(provider)
+
+    worker = session.start_turn("long task")
+    assert_equal true, entered.pop(timeout: 2)
+    assert_predicate worker, :alive?
+
+    stub_const_value(Rubik::Web::Session, :DISPOSE_WORKER_TIMEOUT, 0.3) do
+      Rubik::Log.stub(:warn, ->(_subsystem, message) { captured << message }) do
+        session.dispose!
+      end
+    end
+
+    # Warn-and-proceed (existing behavior): runtime torn down even though
+    # the worker is still alive and blocked in the provider.
+    assert_predicate worker, :alive?
+    assert_predicate session.runtime_manager, :disposed?
+    timeout_warns = captured.select { |message| message.include?("did not stop within") }
+    assert_equal 1, timeout_warns.size
+    assert_includes timeout_warns[0], "[Session] turn worker for session #{session.id}"
+    assert_includes timeout_warns[0], "did not stop within 0.3s dispose timeout"
+  ensure
+    release << true
+    worker&.join(5)
+    session&.dispose!
+  end
+
   def test_dispose_called_from_worker_thread_does_not_deadlock
     session = nil
     provider = ScriptedProvider.new([lambda { |_messages, _opts|
@@ -207,5 +242,19 @@ class TestSessionLifecycle < Minitest::Test
     assert_includes session.conversation_history.map { |row| row[:content] }.join("\n"), "wake done"
   ensure
     session&.dispose!
+  end
+
+  private
+
+  # Temporarily rebinds a constant, restoring the original afterwards.
+  # Minitest's Object#stub covers methods, not constants.
+  def stub_const_value(owner, name, value)
+    original = owner.const_get(name)
+    owner.send(:remove_const, name)
+    owner.const_set(name, value)
+    yield
+  ensure
+    owner.send(:remove_const, name) if owner.const_defined?(name, false)
+    owner.const_set(name, original)
   end
 end
