@@ -16,7 +16,10 @@ class TestBangCommands < Minitest::Test
     File.write(@file_path, "original\n")
 
     @provider = ScriptedProvider.new(["LLM should not run for bang commands", "Normal LLM reply"])
-    @session_manager = Rubik::Web::SessionManager.new(default_root_dir: @workspace, snapshot_dir: @snapshot_dir)
+    @config = Rubik::Config.new(root_dir: @workspace)
+    @config.set("models.default", { "provider" => "scripted", "name" => "model-one" })
+    @config.set("models.fast", { "provider" => "scripted", "name" => "model-two" })
+    @session_manager = Rubik::Web::SessionManager.new(default_root_dir: @workspace, snapshot_dir: @snapshot_dir, config: @config)
     @session = @session_manager.create(
       id: "bang_session", root_dir: @workspace, snapshot_dir: @snapshot_dir, provider: @provider
     )

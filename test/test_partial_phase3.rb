@@ -209,6 +209,7 @@ class TestPartialPhase3 < Minitest::Test
     post "/sessions/#{@session.id}/partials/model", { "model" => "gpt-4.1" }, HOST_ENV
     assert_equal 403, last_response.status
 
+    @config.set("models.default", { "provider" => "openai", "name" => "gpt-4.1" })
     headers = csrf_headers
     post "/sessions/#{@session.id}/partials/model", { "model" => "gpt-4.1" }, headers
     assert_equal 200, last_response.status
