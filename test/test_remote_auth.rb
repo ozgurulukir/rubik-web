@@ -191,6 +191,77 @@ class TestRemoteAuth < Minitest::Test
     assert_equal 303, session.last_response.status
   end
 
+  # #58: failed login/bearer attempts are throttled per client IP after a
+  # small threshold; a successful login resets the counter for that IP.
+  def csrf_for(session, host_env)
+    session.get "/auth", {}, host_env
+    session.last_response.body[/name="csrf" value="([^"]+)"/, 1]
+  end
+
+  def test_repeated_failed_logins_trigger_429
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.10" }
+
+    Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT.times do
+      csrf = csrf_for(session, host)
+      session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" }, host
+      assert_equal 401, session.last_response.status
+    end
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" }, host
+    assert_equal 429, session.last_response.status
+    assert_includes session.last_response.body, "Too Many Requests"
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN }, host
+    assert_equal 429, session.last_response.status
+  end
+
+  def test_repeated_failed_bearers_trigger_429
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.11" }
+
+    Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT.times do
+      session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer wrong-token")
+      assert_equal 401, session.last_response.status
+    end
+
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer wrong-token")
+    assert_equal 429, session.last_response.status
+
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+    assert_equal 429, session.last_response.status
+  end
+
+  def test_successful_login_resets_failed_counter
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.12" }
+
+    (Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT - 1).times do
+      csrf = csrf_for(session, host)
+      session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" }, host
+      assert_equal 401, session.last_response.status
+    end
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN }, host
+    assert_equal 303, session.last_response.status
+
+    (Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT - 1).times do
+      csrf = csrf_for(session, host)
+      session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" }, host
+      assert_equal 401, session.last_response.status
+    end
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" }, host
+    assert_equal 401, session.last_response.status
+  end
+
   def test_https_sets_secure_cookie
     server = build_server
     env = Rack::MockRequest.env_for("/", "rack.url_scheme" => "https", "HTTP_HOST" => "127.0.0.1:4567",

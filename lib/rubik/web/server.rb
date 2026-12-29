@@ -12,6 +12,10 @@ module Rubik
   module Web
     class Server
       LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"].freeze
+      # #58: a token configured for non-loopback/remote use must meet this
+      # minimum length. Loopback-only mode (no token, or a local token) is
+      # intentionally exempt and unchanged.
+      MIN_REMOTE_TOKEN_LENGTH = 16
       PORT_RANGE = (0..65_535)
       BrowserAuth = Rubik::Web::BrowserAuth
 
@@ -189,6 +193,7 @@ module Rubik
         validate_host!
         validate_root!
         validate_auth_token!
+        validate_token_strength!
         validate_binding!
       end
 
@@ -226,11 +231,32 @@ module Rubik
         return if loopback?
 
         token_present = !@auth_token.to_s.strip.empty?
-        return if @allow_remote && token_present
+        return if @allow_remote && token_present && strong_token?
 
         raise ArgumentError,
               "Cannot bind to non-loopback host '#{@host}' without explicit remote opt-in and authentication token. " \
-              "To fix, pass allow_remote: true with a non-empty auth_token, or bind to 127.0.0.1."
+              "To fix, pass allow_remote: true with an auth_token of at least #{MIN_REMOTE_TOKEN_LENGTH} characters, " \
+              "or bind to 127.0.0.1."
+      end
+
+      # Remote tokens must be long enough to resist online guessing (#58);
+      # short tokens raise a dedicated error before the generic
+      # remote-opt-in check so the operator sees the real problem.
+      def validate_token_strength!
+        return unless @allow_remote
+        return if loopback?
+        return if @auth_token.empty?
+        return if strong_token?
+
+        raise ArgumentError,
+              "Cannot start server because auth_token is too short for non-loopback binding: " \
+              "#{@auth_token.length} characters supplied, at least #{MIN_REMOTE_TOKEN_LENGTH} required. " \
+              "To fix, pass an auth_token of at least #{MIN_REMOTE_TOKEN_LENGTH} characters " \
+              "(or omit it and bind to 127.0.0.1 for loopback-only use)."
+      end
+
+      def strong_token?
+        @auth_token.length >= MIN_REMOTE_TOKEN_LENGTH
       end
 
       def install_signal_traps(write_io)

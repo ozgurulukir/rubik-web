@@ -59,6 +59,43 @@ class TestServer < Minitest::Test
     assert_includes error.message, "authentication token"
   end
 
+  # #58: a token configured for non-loopback/remote use must meet the
+  # minimum length; the message must name the required length without
+  # echoing the weak token itself.
+  def test_rejects_short_auth_token_for_remote_bind
+    ["a", "ab", "password123", "123456789012345"].each do |short|
+      error = assert_raises(ArgumentError) do
+        Rubik::Web::Server.new(host: "0.0.0.0", port: 4567, allow_remote: true, auth_token: short)
+      end
+
+      assert_includes error.message, "auth_token"
+      assert_includes error.message, "too short"
+      assert_includes error.message, Rubik::Web::Server::MIN_REMOTE_TOKEN_LENGTH.to_s
+    end
+  end
+
+  def test_accepts_minimum_length_auth_token_for_remote_bind
+    server = Rubik::Web::Server.new(
+      host: "0.0.0.0", port: 8080, allow_remote: true,
+      auth_token: "1234567890123456"
+    )
+
+    refute_predicate server, :loopback?
+  ensure
+    server&.stop
+  end
+
+  def test_short_auth_token_still_allowed_on_loopback
+    server = Rubik::Web::Server.new(host: "127.0.0.1", port: 4567, auth_token: "short")
+    session = Rack::Test::Session.new(Rack::MockSession.new(server.rack_app))
+
+    session.get "/health", {}, { "HTTP_HOST" => "127.0.0.1:4567",
+                                 "HTTP_AUTHORIZATION" => "Bearer short" }
+    assert_equal 200, session.last_response.status
+  ensure
+    server&.stop
+  end
+
   # #44: an explicitly supplied empty/whitespace token must fail loudly
   # instead of silently degrading to no-auth. Omitted (nil) token remains
   # the documented loopback no-auth mode.

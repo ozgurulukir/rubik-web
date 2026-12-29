@@ -17,6 +17,12 @@ module Rubik
       CSRF_COOKIE_NAME = "rubik_web_login_csrf"
       LOGIN_PATH = "/auth"
       COOKIE_TTL = 12 * 60 * 60
+      # #58: failed credential attempts per client IP are counted in-memory;
+      # reaching the limit blocks further login/bearer attempts with 429
+      # until the window (anchored at the first failure) expires. A
+      # successful login/bearer authentication resets that IP's counter.
+      FAILED_LOGIN_LIMIT = 5
+      FAILED_LOGIN_WINDOW_SECONDS = 60
       BEARER_PATTERN = /\ABearer\s++(.+)\z/i
       HEX_PATTERN = /\A[0-9a-f.]+\z/
       SECURITY_HEADERS = {
@@ -39,15 +45,23 @@ module Rubik
 
         @signing_key = OpenSSL::HMAC.digest("SHA256", @token, "rubik-web-auth-cookie-v1")
         @fingerprint = Digest::SHA256.hexdigest(@token)[0, 16]
+        @failed_attempts = {}
+        @failed_attempts_mutex = Mutex.new
       end
 
       def call(env)
         return handle_login(env) if env["PATH_INFO"].to_s == LOGIN_PATH
 
         bearer = extract_bearer(env)
-        return unauthorized(env) if bearer && !secure_token?(bearer)
+        return too_many_requests(env) if bearer && throttled?(env)
+
+        if bearer && !secure_token?(bearer)
+          record_failed_attempt(env)
+          return unauthorized(env)
+        end
 
         if bearer || valid_cookie?(env)
+          reset_failed_attempts(env) if bearer
           status, headers, body = @app.call(env)
           set_auth_cookie(headers, env) if bearer && !valid_cookie?(env)
           return [status, headers, body]
@@ -65,6 +79,8 @@ module Rubik
       end
 
       def submit_login(env)
+        return too_many_requests(env) if throttled?(env)
+
         body = env["rack.input"]&.read(4096).to_s
         params = Rack::Utils.parse_nested_query(body)
         csrf = params["csrf"].to_s
@@ -73,13 +89,76 @@ module Rubik
 
         unless !csrf.empty? && Rack::Utils.secure_compare(csrf, cookie_csrf) &&
                !token.empty? && secure_token?(token) && origin_allowed?(env)
+          record_failed_attempt(env)
           return login_page(env, error: "Invalid token")
         end
 
+        reset_failed_attempts(env)
         headers = SECURITY_HEADERS.merge("content-type" => "text/plain; charset=utf-8")
         set_auth_cookie(headers, env)
         clear_cookie(headers, CSRF_COOKIE_NAME, path: LOGIN_PATH, secure: secure_request?(env))
         [303, headers.merge("location" => "/"), []]
+      end
+
+      def too_many_requests(env)
+        retry_after = FAILED_LOGIN_WINDOW_SECONDS - (Time.now.to_i - failed_window_start(env).to_i)
+        retry_after = 1 if retry_after < 1
+        [
+          429,
+          SECURITY_HEADERS.merge(
+            "content-type" => "text/plain; charset=utf-8",
+            "retry-after" => retry_after.to_s
+          ),
+          ["Too Many Requests"]
+        ]
+      end
+
+      # Failed-login throttling (#58): per-IP counter anchored at the first
+      # failure of the window; in-memory only, guarded by a Mutex because a
+      # single BrowserAuth instance serves concurrent Puma threads.
+      def client_ip(env)
+        env["REMOTE_ADDR"].to_s.strip
+      end
+
+      def failed_window_start(env)
+        @failed_attempts_mutex.synchronize do
+          entry = @failed_attempts[client_ip(env)]
+          entry ? entry[:window_start] : nil
+        end
+      end
+
+      def throttled?(env)
+        @failed_attempts_mutex.synchronize do
+          entry = @failed_attempts[client_ip(env)]
+          return false unless entry
+
+          if window_expired?(entry)
+            @failed_attempts.delete(client_ip(env))
+            false
+          else
+            entry[:count] >= FAILED_LOGIN_LIMIT
+          end
+        end
+      end
+
+      def record_failed_attempt(env)
+        @failed_attempts_mutex.synchronize do
+          key = client_ip(env)
+          entry = @failed_attempts[key]
+          if entry.nil? || window_expired?(entry)
+            @failed_attempts[key] = { count: 1, window_start: Time.now.to_i }
+          else
+            entry[:count] += 1
+          end
+        end
+      end
+
+      def reset_failed_attempts(env)
+        @failed_attempts_mutex.synchronize { @failed_attempts.delete(client_ip(env)) }
+      end
+
+      def window_expired?(entry)
+        Time.now.to_i - entry[:window_start] >= FAILED_LOGIN_WINDOW_SECONDS
       end
 
       def login_page(env, error: nil)
