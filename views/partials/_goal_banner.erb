@@ -1,0 +1,23 @@
+<div id="goal-banner" class="goal-banner<%= active ? "" : " hidden" %>" role="status" aria-live="polite"
+     hx-get="/sessions/<%= h(session_id) %>/partials/goal"
+     hx-target="this"
+     hx-swap="outerHTML"
+     hx-sync="this:queue last"
+     hx-trigger="rubik:refresh-goal from:document">
+  <div class="goal-banner-main">
+    <span class="goal-banner-dot" aria-hidden="true"></span>
+    <div class="goal-banner-text">
+      <div id="goal-banner-title" class="goal-banner-title"><%= h(title) %></div>
+      <div id="goal-banner-detail" class="goal-banner-detail"><%= h(detail) %></div>
+    </div>
+  </div>
+  <div class="goal-banner-actions">
+    <span id="goal-banner-progress" class="goal-banner-progress"><%= h(progress) %></span>
+    <button type="button" id="btn-goal-cancel" class="btn btn-ghost btn-xs" aria-label="Stop active goal"
+            hx-post="/sessions/<%= h(session_id) %>/partials/goal/cancel"
+            hx-target="#goal-banner"
+            hx-swap="outerHTML"
+            hx-sync="#goal-banner:replace"
+            hx-disable="this">Stop goal</button>
+  </div>
+</div>

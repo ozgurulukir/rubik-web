@@ -8,8 +8,7 @@ import { refreshBuffer } from "./buffer.js";
 import { appendQualityOutput, handleQualityCompleted } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
-import { subagentEventStatus, subagentEventSummary, renderSubagents, refreshSubagents } from "./subagents.js";
-import { openPaneTab } from "./pane.js";
+import { handleSubagentSseEvent, refreshSubagents } from "./subagents.js";
 import {
   handleGoalStarted, handleGoalProgress, handleGoalLedgerUpdated,
   handleGoalCompleted, handleGoalCancelled, handleGoalFailed,
@@ -45,6 +44,7 @@ async function syncAfterReconnect() {
     setTurnBusy(Boolean(statusData.turn_active));
     refreshBuffer();
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
     refreshSubagents();
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshGoalStatus();
@@ -192,6 +192,7 @@ export function connectEvents() {
     setTurnBusy(false);
     refreshBuffer();
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshHistory();
   });
@@ -207,6 +208,7 @@ export function connectEvents() {
     appendNotice("Turn cancelled.", "warning");
     refreshBuffer();
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   });
 
@@ -228,6 +230,7 @@ export function connectEvents() {
     if (!isActiveSessionEvent(parseData(ev))) return;
     refreshBuffer();
     document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+    document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
   });
 
   source.addEventListener("quality_action_started", (ev) => {
@@ -263,30 +266,7 @@ export function connectEvents() {
   const handleSubagentEvent = (eventName) => (ev) => {
     const data = parseData(ev);
     if (!isActiveSessionEvent(data)) return;
-    const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.sender_id || data.name || null;
-    const entry = {
-      id: id ? String(id) : null,
-      event: eventName,
-      status: subagentEventStatus(data, eventName),
-      summary: subagentEventSummary(data, eventName),
-      payload: data,
-      timestamp: new Date().toISOString()
-    };
-    const isNewGroup = entry.id && !state.subagents.some((item) => item.id === entry.id)
-      && !state.liveSubagents.some((item) => String(item.id) === entry.id);
-    state.subagents.push(entry);
-    if (state.subagents.length > 100) {
-      state.subagents.splice(0, state.subagents.length - 100);
-    }
-    renderSubagents();
-    refreshSubagents();
-    const isActivation = eventName === "unit_state_changed"
-      && (entry.status === "active" || entry.status === "running");
-    if (state.subagentAutoOpenPending && state.busy && (isActivation || isNewGroup)) {
-      state.subagentAutoOpenPending = false;
-      if (entry.id) state.selectedSubagentId = entry.id;
-      openPaneTab("subagents");
-    }
+    handleSubagentSseEvent(eventName, data);
   };
 
   source.addEventListener("subagent_completed", handleSubagentEvent("subagent_completed"));

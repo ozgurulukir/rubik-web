@@ -4,7 +4,6 @@ import { els, state } from "./context.js";
 import { COPY_ICON, X_ICON } from "./util.js";
 import { showToast } from "./toast.js";
 import { renderMarkdown } from "./markdown.js";
-import { startSubagentPolling, stopSubagentPolling, isPaneOpen } from "./pane.js";
 
 export function setConversationTitle(text) {
   if (!els.conversationTitle || !text) return;
@@ -67,11 +66,6 @@ export function setTurnBusy(busy) {
     els.promptInput.focus();
   }
   if (!busy) hideThinking();
-  // Keep polling while the Subagents tab is visible: background
-  // subagents outlive the turn and would otherwise show a stale state.
-  const watchingSubagents = isPaneOpen() && state.paneTab === "subagents";
-  if (!busy && !watchingSubagents) stopSubagentPolling();
-  if (busy) startSubagentPolling();
 }
 
 export function showThinking(label) {

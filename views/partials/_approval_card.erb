@@ -1,0 +1,80 @@
+<article id="approval-card-<%= h(id) %>" class="approval-card<%= resolved ? " approval-resolved" : "" %>" data-approval-id="<%= h(id) %>">
+  <div class="approval-header">
+    <span class="badge badge-accent approval-kind"><%= h(kind_label) %></span>
+    <span class="badge <%= h(status_badge_class) %> approval-status"><%= h(status_label) %></span>
+  </div>
+  <div class="approval-title"><%= h(title) %></div>
+<% unless error_message.empty? -%>
+  <div class="notice notice-error" role="alert"><span><%= h(error_message) %></span></div>
+<% end -%>
+<% unless details_json.empty? -%>
+  <details class="approval-details-wrap">
+    <summary>Details</summary>
+    <pre class="tool-pre approval-details"><%= h(details_json) %></pre>
+  </details>
+<% end -%>
+<% if is_ask_user -%>
+  <form class="approval-form"
+        hx-post="/sessions/<%= h(session_id) %>/partials/approvals/<%= h(id) %>"
+        hx-target="#approval-card-<%= h(id) %>"
+        hx-swap="outerHTML"
+        hx-sync="#approval-card-<%= h(id) %>:replace"
+        hx-disable="find button[type=submit]">
+    <input type="hidden" name="decision" value="answer">
+<% unless options.empty? -%>
+    <div class="approval-options">
+<% if is_multi -%>
+<% options.each do |opt| -%>
+      <label class="approval-option-check">
+        <input type="checkbox" name="answer[]" value="<%= h(opt) %>"<%= resolved ? " disabled" : "" %>>
+        <span><%= h(opt) %></span>
+      </label>
+<% end -%>
+<% else -%>
+<% options.each do |opt| -%>
+      <button type="button" class="btn btn-sm"
+              hx-post="/sessions/<%= h(session_id) %>/partials/approvals/<%= h(id) %>"
+              hx-vals='<%= h(JSON.generate({ decision: "answer", answer: opt })) %>'
+              hx-target="#approval-card-<%= h(id) %>"
+              hx-swap="outerHTML"
+              hx-sync="#approval-card-<%= h(id) %>:replace"
+              hx-disable="this"<%= resolved ? " disabled" : "" %>><%= h(opt) %></button>
+<% end -%>
+<% end -%>
+    </div>
+<% end -%>
+    <div class="approval-answer-row">
+<% unless is_multi -%>
+      <input type="text" name="answer" class="approval-input" placeholder="Type your answer…" aria-label="Type your answer" autocomplete="off"<%= resolved ? " disabled" : "" %>>
+<% end -%>
+      <button type="submit" class="btn btn-primary btn-sm approval-submit"<%= resolved ? " disabled" : "" %>>Submit</button>
+    </div>
+  </form>
+  <div class="approval-actions">
+    <button type="button" class="btn btn-danger btn-sm"
+            hx-post="/sessions/<%= h(session_id) %>/partials/approvals/<%= h(id) %>"
+            hx-vals='{"decision":"deny"}'
+            hx-target="#approval-card-<%= h(id) %>"
+            hx-swap="outerHTML"
+            hx-sync="#approval-card-<%= h(id) %>:replace"
+            hx-disable="this"<%= resolved ? " disabled" : "" %>>Cancel</button>
+  </div>
+<% else -%>
+  <div class="approval-actions">
+    <button type="button" class="btn btn-success btn-sm"
+            hx-post="/sessions/<%= h(session_id) %>/partials/approvals/<%= h(id) %>"
+            hx-vals='{"decision":"approve"}'
+            hx-target="#approval-card-<%= h(id) %>"
+            hx-swap="outerHTML"
+            hx-sync="#approval-card-<%= h(id) %>:replace"
+            hx-disable="this"<%= resolved ? " disabled" : "" %>>Approve</button>
+    <button type="button" class="btn btn-danger btn-sm"
+            hx-post="/sessions/<%= h(session_id) %>/partials/approvals/<%= h(id) %>"
+            hx-vals='{"decision":"deny"}'
+            hx-target="#approval-card-<%= h(id) %>"
+            hx-swap="outerHTML"
+            hx-sync="#approval-card-<%= h(id) %>:replace"
+            hx-disable="this"<%= resolved ? " disabled" : "" %>>Deny</button>
+  </div>
+<% end -%>
+</article>

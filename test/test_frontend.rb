@@ -112,6 +112,8 @@ class TestFrontend < Minitest::Test
     assert_includes js_files.map { |path| File.basename(path) }, "main.js"
     refute_includes js_files.map { |path| File.basename(path) }, "diagnostics.js"
     refute_includes js_files.map { |path| File.basename(path) }, "buffer_recovery.js"
+    refute_includes js_files.map { |path| File.basename(path) }, "subagent-detail.js"
+    assert_includes js_files.map { |path| File.basename(path) }, "api.js"
     assert_includes css_files.map { |path| File.basename(path) }, "tokens.css"
     assert_includes css_files.map { |path| File.basename(path) }, "status.css"
 
@@ -259,8 +261,12 @@ class TestFrontend < Minitest::Test
     sessions = read_js.call("sessions.js")
     assert_includes sessions, "CONFIRM_TIMEOUT_MS = 8000"
     assert_includes sessions, "announceConfirmation"
-    assert_includes sessions, "announceHistoryResults"
     refute_includes sessions, "Click again to delete"
+
+    history_partial = File.read(File.expand_path("../views/partials/_history.erb", __dir__))
+    assert_includes history_partial, 'id="history-results-live"'
+    assert_includes history_partial, 'aria-live="polite"'
+    assert_includes history_partial, 'hx-swap-oob="true"'
 
     theme = read_js.call("theme.js")
     assert_includes theme, "prefers-color-scheme: light"
@@ -321,14 +327,19 @@ class TestFrontend < Minitest::Test
     end
 
     main_js = File.read(File.join(public_root, "js", "main.js"))
-    assert_includes main_js, '"htmx:config:request"'
-    assert_includes main_js, 'headers["X-CSRF-Token"] = token'
-    assert_includes main_js, "ev.detail.ctx.request.headers"
-    assert_includes main_js, "window.location.origin"
-    assert_includes main_js, '"htmx:before:swap"'
-    assert_includes main_js, '"htmx:after:swap"'
-    assert_includes main_js, '"htmx:before:cleanup"'
-    assert_includes main_js, "export function registerSwapHandler("
+    assert_includes main_js, 'from "./htmx_lifecycle.js"'
+    assert_includes main_js, "export { registerSwapHandler } from \"./htmx_lifecycle.js\";"
+    assert_includes main_js, "bindHtmxLifecycle();"
+
+    htmx_lifecycle_js = File.read(File.join(public_root, "js", "htmx_lifecycle.js"))
+    assert_includes htmx_lifecycle_js, '"htmx:config:request"'
+    assert_includes htmx_lifecycle_js, 'headers["X-CSRF-Token"] = token'
+    assert_includes htmx_lifecycle_js, "ev.detail.ctx.request.headers"
+    assert_includes htmx_lifecycle_js, "window.location.origin"
+    assert_includes htmx_lifecycle_js, '"htmx:before:swap"'
+    assert_includes htmx_lifecycle_js, '"htmx:after:swap"'
+    assert_includes htmx_lifecycle_js, '"htmx:before:cleanup"'
+    assert_includes htmx_lifecycle_js, "export function registerSwapHandler("
 
     versions_md = File.read(File.join(public_root, "vendor", "VERSIONS.md"))
     assert_includes versions_md, "htmx.min.js"
@@ -367,16 +378,30 @@ class TestFrontend < Minitest::Test
     assert_includes palette_js, "source: btn"
     assert_includes palette_js, "btn.disabled"
 
-    main_js = File.read(File.expand_path("../public/js/main.js", __dir__))
-    assert_includes main_js, '"htmx:before:request"'
-    assert_includes main_js, '"rubik:toast"'
-    assert_includes main_js, '"rubik:buffer-refresh"'
-    assert_includes main_js, '"rubik:tasks-updated"'
-    assert_includes main_js, '"visibilitychange"'
-    assert_includes main_js, "text/html"
-    assert_includes main_js, "Security token expired. Reload the page and try again."
-    assert_includes main_js, "Session is no longer available."
-    assert_includes main_js, 'method !== "GET" && (status === 403 || status >= 500)'
-    assert_includes main_js, 'sourceEventType === "load" || sourceEventType === "rubik:refresh-status"'
+    htmx_lifecycle_js = File.read(File.expand_path("../public/js/htmx_lifecycle.js", __dir__))
+    assert_includes htmx_lifecycle_js, '"htmx:before:request"'
+    assert_includes htmx_lifecycle_js, '"rubik:toast"'
+    assert_includes htmx_lifecycle_js, '"rubik:buffer-refresh"'
+    assert_includes htmx_lifecycle_js, '"rubik:buffer-state"'
+    assert_includes htmx_lifecycle_js, '"rubik:tasks-updated"'
+    assert_includes htmx_lifecycle_js, '"rubik:subagents-updated"'
+    assert_includes htmx_lifecycle_js, '"visibilitychange"'
+    assert_includes htmx_lifecycle_js, "text/html"
+    assert_includes htmx_lifecycle_js, "Security token expired. Reload the page and try again."
+    assert_includes htmx_lifecycle_js, "Session is no longer available."
+    assert_includes htmx_lifecycle_js, 'method !== "GET" && (status === 403 || status >= 500)'
+    assert_includes htmx_lifecycle_js, 'sourceEventType === "load" || sourceEventType === "rubik:refresh-status"'
+
+    assert_includes index_erb, 'hx-trigger="input changed delay:200ms, search"'
+    assert_includes index_erb, 'id="btn-new-session"'
+    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/sessions/new"'
+    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/subagents"'
+    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"'
+    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/goal"'
+    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/buffer"'
+
+    pane_js = File.read(File.expand_path("../public/js/pane.js", __dir__))
+    refute_includes pane_js, "subagentPollTimer"
+    refute_includes pane_js, "setInterval"
   end
 end

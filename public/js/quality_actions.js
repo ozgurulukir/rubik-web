@@ -1,24 +1,29 @@
-// Fixed allowlisted quality actions (test / lint / format) with SSE output.
+// Quality actions (test / lint / format): htmx POST triggers + SSE output bridge.
 
-import { els, state, getActiveSessionId } from "./context.js";
-import { apiPost } from "./api.js";
-import { showToast } from "./toast.js";
+import { state } from "./context.js";
 import { refreshBuffer } from "./buffer.js";
 
 const MAX_OUTPUT_CHARS = 16000;
 const ACTION_LABELS = { test: "Tests", lint: "Lint", format: "Format" };
 
+function qualityButtons() {
+  return [
+    document.getElementById("btn-quality-test"),
+    document.getElementById("btn-quality-lint"),
+    document.getElementById("btn-quality-format")
+  ].filter(Boolean);
+}
+
 function setButtonsDisabled(disabled) {
-  [els.btnQualityTest, els.btnQualityLint, els.btnQualityFormat].forEach((btn) => {
-    if (btn) btn.disabled = disabled;
-  });
+  qualityButtons().forEach((btn) => { btn.disabled = disabled; });
 }
 
 function renderOutput() {
-  if (!els.qualityOutput) return;
-  els.qualityOutput.textContent = state.qualityOutput;
-  els.qualityOutput.classList.toggle("hidden", !state.qualityOutput);
-  els.qualityOutput.scrollTop = els.qualityOutput.scrollHeight;
+  const outputEl = document.getElementById("quality-output");
+  if (!outputEl) return;
+  outputEl.textContent = state.qualityOutput;
+  outputEl.classList.toggle("hidden", !state.qualityOutput);
+  outputEl.scrollTop = outputEl.scrollHeight;
 }
 
 export function appendQualityOutput(text) {
@@ -28,43 +33,48 @@ export function appendQualityOutput(text) {
 }
 
 export function handleQualityCompleted(data) {
-  if (!state.qualityRunning) return;
   state.qualityRunning = false;
   setButtonsDisabled(false);
-  const label = ACTION_LABELS[data.action] || data.action || "Quality action";
-  if (els.qualityStatus) {
-    els.qualityStatus.textContent = data.ok ? `${label} passed` : `${label} failed (exit ${data.exit_code})`;
+  const statusEl = document.getElementById("quality-status");
+  if (statusEl && data && data.action) {
+    const label = ACTION_LABELS[data.action] || data.action || "Quality action";
+    statusEl.textContent = data.ok ? `${label} passed` : `${label} failed (exit ${data.exit_code})`;
   }
-  if (!data.ok) showToast(`${label} failed (exit ${data.exit_code})`, "error");
   refreshBuffer();
   document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
+  document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
 }
 
-export async function runQualityAction(action) {
-  if (state.qualityRunning) return;
-  state.qualityRunning = true;
-  state.qualityOutput = "";
-  setButtonsDisabled(true);
-  renderOutput();
-  if (els.qualityStatus) els.qualityStatus.textContent = `Running ${ACTION_LABELS[action] || action}…`;
-
-  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/quality_actions`, { action });
-  if (!res.ok) {
-    state.qualityRunning = false;
-    setButtonsDisabled(false);
-    if (els.qualityStatus) els.qualityStatus.textContent = "";
-    showToast(res.data.error || `Failed to run ${action}`, "error");
-    return;
-  }
-  // SSE already streamed the output; the HTTP response carries the final status.
-  if (typeof res.data.output === "string" && !state.qualityOutput) appendQualityOutput(res.data.output);
-  handleQualityCompleted(res.data);
+export function runQualityAction(action) {
+  const idMap = { test: "btn-quality-test", lint: "btn-quality-lint", format: "btn-quality-format" };
+  const btn = document.getElementById(idMap[action]);
+  if (btn && !state.qualityRunning) btn.click();
 }
 
 export function bindQualityActions() {
   if (bindQualityActions._bound) return;
   bindQualityActions._bound = true;
-  if (els.btnQualityTest) els.btnQualityTest.addEventListener("click", () => runQualityAction("test"));
-  if (els.btnQualityLint) els.btnQualityLint.addEventListener("click", () => runQualityAction("lint"));
-  if (els.btnQualityFormat) els.btnQualityFormat.addEventListener("click", () => runQualityAction("format"));
+
+  document.addEventListener("htmx:before:request", (ev) => {
+    const src = ev && ev.detail && ev.detail.ctx && ev.detail.ctx.sourceElement;
+    if (!src || !["btn-quality-test", "btn-quality-lint", "btn-quality-format"].includes(src.id)) return;
+    if (state.qualityRunning) {
+      ev.preventDefault();
+      return;
+    }
+    const action = src.id.replace("btn-quality-", "");
+    state.qualityRunning = true;
+    state.qualityOutput = "";
+    setButtonsDisabled(true);
+    renderOutput();
+    const statusEl = document.getElementById("quality-status");
+    if (statusEl) statusEl.textContent = `Running ${ACTION_LABELS[action] || action}…`;
+  });
+
+  document.addEventListener("rubik:quality-completed", () => {
+    state.qualityRunning = false;
+    setButtonsDisabled(false);
+    const outputEl = document.getElementById("quality-output");
+    if (outputEl) state.qualityOutput = outputEl.textContent || "";
+  });
 }

@@ -110,7 +110,6 @@ export const state = {
   selectedSubagentId: null,
   paneTab: "changes",
   subagentAutoOpenPending: false,
-  subagentPollTimer: null,
   eventSource: null,
   currentAssistantEl: null,
   currentAssistantText: "",

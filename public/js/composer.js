@@ -4,7 +4,7 @@ import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { appendUserMessage, setTurnBusy, showThinking, appendNotice, updateSendState } from "./timeline.js";
-import { renderHistoryList } from "./sessions.js";
+import { refreshHistory, setViewingSessionId } from "./sessions.js";
 import { syncComposerMode } from "./goal.js";
 
 let modelEntries = [];
@@ -147,8 +147,8 @@ export function bindComposer() {
     const prompt = els.promptInput.value.trim();
     if (!prompt) return;
 
-    state.viewingSessionId = null;
-    renderHistoryList();
+    setViewingSessionId(null);
+    refreshHistory();
     const hadCustomTitle = state.hasCustomTitle;
     const previousTitle = els.conversationTitle ? els.conversationTitle.textContent : "";
     const userCard = appendUserMessage(prompt, true);

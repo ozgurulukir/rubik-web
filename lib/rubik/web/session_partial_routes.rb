@@ -7,11 +7,48 @@ module Rubik
     # HTML partial endpoints for /sessions/:id/partials/* (htmx 4).
     # Keeps existing JSON endpoints untouched while reusing service logic.
     module SessionPartialRoutes
+      include SessionPartialHistoryRoutes
+      include SessionPartialPanelRoutes
+
       private
 
       def route_session_partials(req, session)
         req.on "buffer_recovery" do
           route_buffer_recovery_partial(req, session)
+        end
+
+        req.on "history" do
+          route_history_partial(req, session)
+        end
+
+        req.on "sessions" do
+          req.on "new" do
+            req.post { handle_partial_new_session(session) }
+          end
+        end
+
+        req.on "subagents" do
+          req.get do
+            return error_response(410, "Session disposed") if session.disposed?
+
+            handle_get_subagents_partial(req, session)
+          end
+        end
+
+        req.on "approvals" do
+          route_approvals_partial(req, session)
+        end
+
+        req.on "quality_actions" do
+          route_quality_actions_partial(req, session)
+        end
+
+        req.on "goal" do
+          route_goal_partial(req, session)
+        end
+
+        req.on "buffer" do
+          route_buffer_panel_partial(req, session)
         end
 
         req.is String do |partial_name|

@@ -1,0 +1,115 @@
+<% if selected.nil? -%>
+<div class="diff-empty">
+  <div class="diff-empty-icon" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+  </div>
+  <div class="diff-empty-title">No subagents yet</div>
+  <div class="diff-empty-sub">When Rubik delegates a task, you'll follow its progress here — live, from the moment it starts.</div>
+</div>
+<% else -%>
+<div class="subagent-detail-header">
+  <div class="subagent-detail-titlewrap">
+    <h3 class="subagent-detail-title"><%= h(selected[:label]) %></h3>
+    <div class="subagent-detail-id"><%= h(selected[:id]) %></div>
+  </div>
+  <span class="badge <%= h(selected[:badge_class]) %>"><%= h(selected[:state_label]) %></span>
+</div>
+<% unless selected[:meta_rows].empty? -%>
+<div class="subagent-meta">
+<% selected[:meta_rows].each do |row| -%>
+  <div class="subagent-meta-row">
+    <span class="subagent-meta-label"><%= h(row[:label]) %></span>
+    <span class="subagent-meta-value<%= row[:extra_class].empty? ? "" : " #{h(row[:extra_class])}" %>"><%= h(row[:value]) %></span>
+  </div>
+<% end -%>
+</div>
+<% end -%>
+<% if selected[:prompt] -%>
+<section class="subagent-section">
+  <h3 class="subagent-section-title">Task</h3>
+<% if selected[:prompt][:truncated] -%>
+  <p class="subagent-prompt"><%= h(selected[:prompt][:preview]) %></p>
+  <details class="subagent-flow-details">
+    <summary>Show full task</summary>
+    <p class="subagent-prompt"><%= h(selected[:prompt][:full]) %></p>
+  </details>
+<% else -%>
+  <p class="subagent-prompt"><%= h(selected[:prompt][:full]) %></p>
+<% end -%>
+<% selected[:prompt][:rows].each do |row| -%>
+  <div class="subagent-meta-row">
+    <span class="subagent-meta-label"><%= h(row[:label]) %></span>
+    <span class="subagent-meta-value"><%= h(row[:value]) %></span>
+  </div>
+<% end -%>
+</section>
+<% end -%>
+<% unless selected[:live_rows].empty? -%>
+<section class="subagent-section">
+  <h3 class="subagent-section-title">Live status</h3>
+<% selected[:live_rows].each do |row| -%>
+  <div class="subagent-meta-row">
+    <span class="subagent-meta-label"><%= h(row[:label]) %></span>
+    <span class="subagent-meta-value<%= row[:extra_class].empty? ? "" : " #{h(row[:extra_class])}" %>"><%= h(row[:value]) %></span>
+  </div>
+<% end -%>
+</section>
+<% end -%>
+<% unless selected[:result_text].empty? -%>
+<section class="subagent-section">
+  <h3 class="subagent-section-title">Result</h3>
+  <div class="subagent-result message-body" data-markdown-raw="true"><%= h(selected[:result_text]) %></div>
+</section>
+<% end -%>
+<% unless selected[:refs].empty? -%>
+<div class="subagent-refs">
+<% selected[:refs].each do |ref| -%>
+  <span class="subagent-ref-chip"><%= h(ref) %></span>
+<% end -%>
+</div>
+<% end -%>
+<% unless selected[:flow].empty? -%>
+<section class="subagent-section">
+  <h3 class="subagent-section-title">Context flow</h3>
+  <ol class="subagent-flow">
+<% selected[:flow].each do |item| -%>
+    <li class="subagent-flow-item">
+      <span class="subagent-flow-time"><%= h(item[:time]) %></span>
+      <span class="badge <%= h(item[:badge_class]) %>"><%= h(item[:label]) %></span>
+<% unless item[:summary].empty? -%>
+      <span class="subagent-flow-summary"><%= h(item[:summary]) %></span>
+<% end -%>
+<% unless item[:details_json].empty? -%>
+      <details class="subagent-flow-details">
+        <summary>Details</summary>
+        <pre class="tool-pre"><%= h(item[:details_json]) %></pre>
+      </details>
+<% end -%>
+    </li>
+<% end -%>
+  </ol>
+</section>
+<% end -%>
+<% end -%>
+<input type="hidden" id="subagent-selected-id" name="selected" value="<%= h(selected_id) %>" hx-swap-oob="true">
+<span id="subagents-live-summary" class="subagents-live-summary" hx-swap-oob="true"><%= h(summary) %></span>
+<span id="subagents-tab-count" class="<%= h(tab_badge_classes) %>" hx-swap-oob="true"><%= h(total) %></span>
+<span id="subagents-toggle-count" class="<%= h(toggle_badge_classes) %>" hx-swap-oob="true"><%= h(total) %></span>
+<div id="subagent-tabs" class="<%= h(tabs_classes) %>" role="group" aria-label="Subagents in this session" hx-swap-oob="true">
+<% groups.each do |group| -%>
+  <button type="button" class="subagent-tab-btn<%= group[:id] == selected_id ? " is-active" : "" %>"
+          data-subagent-id="<%= h(group[:id]) %>"
+          aria-pressed="<%= group[:id] == selected_id ? "true" : "false" %>"
+          aria-label="<%= h(group[:label]) %> (<%= h(group[:state_label]) %>)"
+          title="<%= h(group[:label]) %> · <%= h(group[:state_label]) %>"
+          hx-get="/sessions/<%= h(session_id) %>/partials/subagents"
+          hx-vals='<%= h(JSON.generate({ selected: group[:id] })) %>'
+          hx-target="#subagent-detail"
+          hx-swap="innerHTML"
+          hx-sync="#subagent-detail:replace">
+    <span class="subagent-tab-dot is-<%= h(group[:kind]) %>" aria-hidden="true"></span>
+    <span class="subagent-tab-label"><%= h(group[:label]) %></span>
+    <span class="subagent-tab-state"><%= h(group[:state_label]) %></span>
+  </button>
+<% end -%>
+</div>

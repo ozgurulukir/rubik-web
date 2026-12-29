@@ -1,0 +1,37 @@
+<% if groups.empty? -%>
+<li class="list-empty"><%= h(empty_message) %></li>
+<% else -%>
+<% groups.each do |group| -%>
+<li class="history-group-label"><%= h(group[:label]) %></li>
+<% group[:items].each do |entry| -%>
+<li class="history-item<%= entry[:is_viewing] ? " is-active" : "" %>">
+  <button type="button" class="history-link" data-session-id="<%= h(entry[:id]) %>" title="<%= h(entry[:label]) %>"<%= entry[:is_viewing] ? ' aria-current="page"' : "" %><%= busy ? " disabled" : "" %>>
+    <span class="history-preview"><%= h(entry[:label]) %></span>
+<% unless entry[:meta].empty? -%>
+    <span class="history-meta"><%= h(entry[:meta]) %></span>
+<% end -%>
+  </button>
+  <span class="history-item-actions">
+<% if entry[:is_active] -%>
+    <span class="active-dot" title="Active session"></span>
+<% else -%>
+    <button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation" aria-label="Resume conversation: <%= h(entry[:label]) %>"
+            hx-post="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>/resume"
+            hx-swap="none"
+            hx-disable="this"<%= busy ? " disabled" : "" %>>Resume</button>
+<% end -%>
+    <button type="button" class="btn-icon btn-icon-xs history-delete" title="Delete conversation" aria-label="Delete conversation: <%= h(entry[:label]) %>"
+            data-conversation-label="<%= h(entry[:label]) %>"
+            data-confirm-delete="true"
+            hx-delete="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>"
+            hx-target="#session-history-list"
+            hx-swap="innerHTML"
+            hx-sync="#session-history-list:queue last"
+            hx-include="#history-search, #history-viewing-id"
+            hx-disable="this"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
+  </span>
+</li>
+<% end -%>
+<% end -%>
+<% end -%>
+<span id="history-results-live" class="sr-only" aria-live="polite" hx-swap-oob="true"><%= h(announcement) %></span>

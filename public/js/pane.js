@@ -1,7 +1,6 @@
-// Right review pane: Changes/Subagents/Tasks/Diagnostics tabs and polling.
+// Right review pane: Changes/Subagents/Tasks/Diagnostics tabs (polling via htmx triggers).
 
 import { appEl, els, state } from "./context.js";
-import { refreshSubagents, renderSubagents } from "./subagents.js";
 
 const TABS = [
   { id: "changes", button: "tabChanges", panel: "changesPanel" },
@@ -27,23 +26,18 @@ export function syncPaneToggles() {
   }
 }
 
-export function setDiffPaneOpen(open, refresh = true) {
-  appEl.classList.toggle("diff-collapsed", !open);
-  syncPaneToggles();
-  if (!open) {
-    stopSubagentPolling();
-    return;
-  }
-  if (refresh) startPollingForActiveTab();
-}
-
-function startPollingForActiveTab() {
+function refreshActiveTab() {
   if (state.paneTab === "subagents") {
-    refreshSubagents();
-    startSubagentPolling();
+    document.dispatchEvent(new CustomEvent("rubik:refresh-subagents"));
   } else if (state.paneTab === "tasks" || state.paneTab === "diagnostics") {
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
   }
+}
+
+export function setDiffPaneOpen(open, refresh = true) {
+  appEl.classList.toggle("diff-collapsed", !open);
+  syncPaneToggles();
+  if (open && refresh) refreshActiveTab();
 }
 
 export function setPaneTab(tab) {
@@ -62,8 +56,7 @@ export function setPaneTab(tab) {
   });
   if (els.diffViewControls) els.diffViewControls.classList.toggle("hidden", active !== "changes");
   syncPaneToggles();
-  stopSubagentPolling();
-  if (isPaneOpen()) startPollingForActiveTab();
+  if (isPaneOpen()) refreshActiveTab();
 }
 
 export function openPaneTab(tab) {
@@ -84,18 +77,6 @@ export function toggleStatusPane() {
     setDiffPaneOpen(false);
   } else {
     openPaneTab("tasks");
-  }
-}
-
-export function startSubagentPolling() {
-  if (state.subagentPollTimer) return;
-  state.subagentPollTimer = window.setInterval(() => { refreshSubagents(); }, 3000);
-}
-
-export function stopSubagentPolling() {
-  if (state.subagentPollTimer) {
-    window.clearInterval(state.subagentPollTimer);
-    state.subagentPollTimer = null;
   }
 }
 
@@ -139,15 +120,4 @@ export function bindPane() {
       nextEl.focus();
     });
   });
-  if (els.subagentsTabs) {
-    els.subagentsTabs.addEventListener("click", (ev) => {
-      const btn = ev.target.closest("[data-subagent-id]");
-      if (!btn) return;
-      state.selectedSubagentId = btn.dataset.subagentId;
-      renderSubagents();
-    });
-  }
-  if (els.btnRefreshSubagents) {
-    els.btnRefreshSubagents.addEventListener("click", () => refreshSubagents());
-  }
 }

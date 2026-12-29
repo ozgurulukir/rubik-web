@@ -1,0 +1,85 @@
+<% dirty_files.each do |rel_path| -%>
+<div class="diff-file-row">
+  <button type="button" class="diff-file-jump" data-jump-path="<%= h(rel_path) %>" title="<%= h(rel_path) %>">
+    <span class="badge badge-dirty">M</span>
+    <span class="file-name"><%= h(rel_path) %></span>
+  </button>
+  <div class="diff-file-row-actions">
+    <button type="button" class="btn btn-ghost-danger btn-xs diff-file-discard" aria-label="Discard changes in <%= h(rel_path) %>"
+            hx-post="/sessions/<%= h(session_id) %>/partials/buffer/discard"
+            hx-vals='<%= h(JSON.generate({ path: rel_path })) %>'
+            hx-target="#diff-files-strip"
+            hx-swap="innerHTML"
+            hx-sync="#diff-files-strip:queue last"
+            hx-disable="this">Discard</button>
+    <button type="button" class="btn btn-ghost btn-xs diff-file-apply" aria-label="Apply changes in <%= h(rel_path) %>"
+            hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+            hx-vals='<%= h(JSON.generate({ path: rel_path, force: "false" })) %>'
+            hx-target="#diff-files-strip"
+            hx-swap="innerHTML"
+            hx-sync="#diff-files-strip:queue last"
+            hx-disable="this">Apply</button>
+  </div>
+</div>
+<% end -%>
+<div id="diff-stats" class="diff-toolbar-meta" hx-swap-oob="true"><% if has_line_stats -%><span class="stat-add">+<%= h(additions) %></span> <span class="stat-del">−<%= h(deletions) %></span> · <%= h(file_label) %> · not saved yet<% elsif has_dirty -%>Not saved yet — review before applying<% else -%>Nothing staged in buffer — review before applying<% end -%></div>
+<button type="button" id="btn-discard-all" class="btn btn-ghost-danger btn-sm" aria-label="Discard all staged changes"
+        data-confirm-discard="true"
+        hx-post="/sessions/<%= h(session_id) %>/partials/buffer/discard"
+        hx-target="#diff-files-strip"
+        hx-swap="innerHTML"
+        hx-sync="#diff-files-strip:queue last"
+        hx-disable="this"
+        hx-swap-oob="true"<%= has_dirty ? "" : " disabled" %>>Discard all</button>
+<button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Save all staged changes"
+        hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+        hx-vals='{"force":"false"}'
+        hx-target="#diff-files-strip"
+        hx-swap="innerHTML"
+        hx-sync="#diff-files-strip:queue last"
+        hx-disable="this"
+        hx-swap-oob="true"<%= has_dirty ? "" : " disabled" %>>Save all</button>
+<span id="diff-file-count" class="<%= h(dirty_count_classes) %>" hx-swap-oob="true"><%= h(count) %></span>
+<span id="diff-toggle-count" class="<%= h(diff_toggle_count_classes) %>" hx-swap-oob="true"><%= h(count) %></span>
+<section id="sidebar-staged-group" class="<%= h(staged_group_classes) %>" hx-swap-oob="true">
+  <div class="section-header">
+    <h2 class="section-title">Ready to review <span id="dirty-count" class="<%= h(dirty_count_classes) %>"><%= h(count) %></span></h2>
+  </div>
+  <ul id="dirty-files-list" class="nav-list">
+<% if dirty_files.empty? -%>
+    <li class="list-empty">Clean working buffer</li>
+<% else -%>
+<% dirty_files.each do |rel_path| -%>
+    <li class="file-item">
+      <button type="button" class="file-item-btn" data-jump-path="<%= h(rel_path) %>" title="<%= h(rel_path) %>" aria-label="<%= h(rel_path) %>">
+        <span class="file-name"><%= h(rel_path) %></span>
+        <span class="badge badge-dirty">M</span>
+      </button>
+    </li>
+<% end -%>
+<% end -%>
+  </ul>
+</section>
+<div id="conflict-banner" class="conflict-banner<%= has_conflicts ? "" : " hidden" %>" role="alert" hx-swap-oob="true">
+  <div class="conflict-title">This file changed on disk</div>
+  <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
+  <ul id="conflict-list" class="conflict-list">
+<% conflicts.each do |item| -%>
+    <li><%= h(item[:path]) %> (<%= h(item[:reason]) %>)</li>
+<% end -%>
+  </ul>
+  <div class="conflict-actions">
+    <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+          hx-target="#diff-files-strip"
+          hx-swap="innerHTML"
+          hx-sync="#diff-files-strip:queue last"
+          hx-disable="find button[type=submit]">
+      <input type="hidden" name="force" value="true">
+<% conflict_paths.each do |rel_path| -%>
+      <input type="hidden" name="paths[]" value="<%= h(rel_path) %>">
+<% end -%>
+      <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
+    </form>
+    <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+  </div>
+</div>
