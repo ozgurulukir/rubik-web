@@ -182,15 +182,24 @@ module Rubik
         raise ArgumentError, "Invalid decision '#{value}'. Expected one of: #{VALID_DECISIONS.join(', ')}."
       end
 
+      # Wire-facing pending summary shared by the REST GET /approvals
+      # listing, the approval_requested SSE event, and the HTML partial
+      # presenter. Sanitize here (single source) so secret-shaped text
+      # in title/options and sensitive keys/values in details are masked
+      # identically on every path instead of relying on the SSE publish
+      # hook in SessionBoot alone. HTML-looking text stays literal JSON
+      # text; HTML escaping remains the partials' job via h(...).
       def entry_summary(entry)
-        {
-          id: entry.id,
-          kind: entry.kind,
-          title: entry.title,
-          details: entry.details,
-          options: entry.options,
-          created_at: entry.created_at
-        }
+        PayloadSanitizer.sanitize(
+          {
+            id: entry.id,
+            kind: entry.kind,
+            title: entry.title,
+            details: entry.details,
+            options: entry.options,
+            created_at: entry.created_at
+          }
+        )
       end
 
       def resolution_payload(entry)

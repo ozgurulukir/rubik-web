@@ -217,6 +217,64 @@ class TestApprovals < Minitest::Test
     join_or_kill(worker)
   end
 
+  def test_get_approvals_returns_sanitized_pending_summary_consistent_with_sse
+    secret = "sk-ant-secretvalue1234567890"
+    queue = @session.broadcaster.subscribe
+    worker = Thread.new do
+      @session.request_approval(
+        kind: "shell_command",
+        title: "<script>alert(1)</script> Deploy with Authorization: Bearer #{secret}",
+        details: {
+          "command" => "run deploy",
+          "apiKey" => secret,
+          "nested" => { "password" => secret, "label" => "visible" }
+        },
+        options: ["approve #{secret}", "deny"],
+        timeout: 5
+      )
+    rescue Rubik::Web::ApprovalBroker::CancelledError
+      nil
+    end
+
+    pending = wait_for_pending_approval(@session)
+    # Broker summary is the single wire-facing source: already sanitized.
+    refute_includes pending[:title].to_s, secret
+    assert_includes pending[:title].to_s, Rubik::Redactor::MASK_STRING
+    refute_includes JSON.generate(pending), secret
+    refute pending[:details].key?("apiKey")
+    refute pending[:details]["nested"].key?("password")
+    assert_equal "visible", pending[:details]["nested"]["label"]
+    refute_includes pending[:options].join(" "), secret
+
+    get "/sessions/sess_approval/approvals", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    refute_includes last_response.body, secret
+    refute_includes last_response.body, "apiKey"
+    refute_includes last_response.body, "password"
+
+    rest = JSON.parse(last_response.body)["approvals"].first
+    refute_nil rest
+    assert_equal pending[:id], rest["id"]
+    assert_equal pending[:title], rest["title"]
+    assert_equal({ "command" => "run deploy", "nested" => { "label" => "visible" } }, rest["details"])
+    assert_equal pending[:options], rest["options"]
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    requested = events.find { |ev| ev[:event] == "approval_requested" }
+    refute_nil requested
+    sse_data = requested[:data]
+    refute_includes JSON.generate(sse_data), secret
+    # REST and SSE representations are consistent.
+    assert_equal rest["id"], sse_data["id"] || sse_data[:id]
+    assert_equal rest["title"], sse_data["title"] || sse_data[:title]
+    assert_equal rest["details"], sse_data["details"] || sse_data[:details]
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
   def test_broker_dispose_cancels_pending_and_rejects_new_requests
     broker = Rubik::Web::ApprovalBroker.new
     error = nil

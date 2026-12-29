@@ -11,9 +11,9 @@ module Rubik
 end
 
 require_relative "web/broadcaster"
+require_relative "web/payload_sanitizer"
 require_relative "web/approval_broker"
 require_relative "web/web_dialog"
-require_relative "web/payload_sanitizer"
 require_relative "web/subagent_tracker"
 require_relative "web/subagent_notice_router"
 require_relative "web/session_events"
