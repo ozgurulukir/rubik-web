@@ -109,26 +109,78 @@ module Rubik
           return [] unless File.directory?(@sessions_dir)
 
           Dir.glob(File.join(@sessions_dir, "*.jsonl")).filter_map do |file|
+            # Skip entries whose realpath escapes the sessions dir (e.g. a
+            # symlinked transcript pointing outside) before parsing, so
+            # list_sessions cannot disclose their metadata.
+            next unless confined?(file, [@sessions_dir])
+
             Rubik::Session::Manager.parse_session_file(file, :project)
           end
         else
           root = @root_dir || @session_manager.default_root_dir
-          Rubik::Session::Manager.list_sessions(root, @home_dir || Dir.home, config: @config)
+          base_dirs = persisted_session_base_dirs
+          Rubik::Session::Manager.list_sessions(root, @home_dir || Dir.home, config: @config).select do |meta|
+            confined?(meta[:path], base_dirs)
+          end
         end
       end
 
+      # Confines persisted transcripts to their session directories after
+      # resolving symlinks (#49): a lexical expand_path prefix check does
+      # not stop a symlinked file (or directory) inside the sessions dir
+      # from pointing outside the workspace, so the realpath of both the
+      # candidate and the base dir must agree. Missing files and realpath
+      # failures fail closed instead of raising.
+      # Returns the lexical candidate/meta path once its realpath is
+      # confined, so delete_session unlinks the alias itself (not the
+      # inside-alias target) while read_transcript still follows the
+      # confined alias to its target.
       def find_persisted_file(id)
         if @sessions_dir
           candidate = File.join(@sessions_dir, "#{id}.jsonl")
-          expanded_dir = File.expand_path(@sessions_dir)
-          expanded_file = File.expand_path(candidate)
-          return expanded_file if expanded_file.start_with?("#{expanded_dir}/") && File.file?(expanded_file)
+          return candidate if confined?(candidate, [@sessions_dir])
 
           return nil
         end
 
         meta = persisted_sessions.find { |s| s[:id].to_s == id }
-        meta ? meta[:path] : nil
+        return nil unless meta && confined?(meta[:path], persisted_session_base_dirs)
+
+        meta[:path]
+      end
+
+      # Fail closed when no search dirs resolve: an empty list makes
+      # confined? return false (e.g. a relative meta path must not widen
+      # the base to its dirname, which could be ".").
+      def persisted_session_base_dirs
+        session_search_dirs
+      end
+
+      def session_search_dirs
+        root = @root_dir || @session_manager.default_root_dir
+        Rubik::Session::Manager.session_search_dirs(root, @home_dir || Dir.home, config: @config).map(&:first)
+      rescue StandardError
+        []
+      end
+
+      def confined?(path, base_dirs)
+        return false if path.nil? || path.to_s.empty? || Array(base_dirs).empty?
+
+        real_file = File.realpath(path.to_s)
+        return false unless File.file?(real_file)
+
+        Array(base_dirs).any? { |dir| within_real_dir?(real_file, dir) }
+      rescue SystemCallError
+        false
+      end
+
+      def within_real_dir?(real_file, dir)
+        return false if dir.nil? || dir.to_s.empty?
+
+        real_dir = File.realpath(dir.to_s)
+        real_file.start_with?("#{real_dir}#{File::SEPARATOR}")
+      rescue SystemCallError
+        false
       end
 
       def delete_persisted_file(file)

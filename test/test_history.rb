@@ -38,6 +38,7 @@ class TestHistory < Minitest::Test
   def teardown
     @session_manager&.dispose_all!
     FileUtils.rm_rf(@tmpdir) if @tmpdir
+    (@outside_dirs || []).each { |dir| FileUtils.rm_rf(dir) }
   end
 
   attr_reader :app
@@ -152,6 +153,131 @@ class TestHistory < Minitest::Test
     assert_equal 404, last_response.status
   end
 
+  def test_symlink_escape_outside_sessions_dir_is_not_read
+    outside = create_outside_transcript("symlink-secret-leak")
+    File.symlink(outside, File.join(@sessions_dir, "leak_sess_1.jsonl"))
+
+    get "/sessions/leak_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 404, last_response.status
+    refute_includes last_response.body, "symlink-secret-leak"
+  end
+
+  def test_symlink_dangling_inside_sessions_dir_is_not_found
+    File.symlink(File.join(@tmpdir, "does_not_exist.jsonl"), File.join(@sessions_dir, "dangling_sess_1.jsonl"))
+
+    get "/sessions/dangling_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 404, last_response.status
+  end
+
+  def test_symlink_target_inside_sessions_dir_is_read
+    write_persisted_session("real_target_1", [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Inside target prompt" } }
+                            ])
+    File.symlink(File.join(@sessions_dir, "real_target_1.jsonl"), File.join(@sessions_dir, "alias_sess_1.jsonl"))
+
+    get "/sessions/alias_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Inside target prompt"
+  end
+
+  def test_symlink_escape_outside_project_sessions_dir_is_not_read_via_service
+    project_sessions = File.join(@tmpdir, ".rubik", "sessions")
+    FileUtils.mkdir_p(project_sessions)
+    outside = create_outside_transcript("fallback-secret-leak")
+    File.symlink(outside, File.join(project_sessions, "fallback_leak_1.jsonl"))
+
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, home_dir: @tmpdir)
+
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("fallback_leak_1") }
+  end
+
+  def test_escaping_symlink_absent_from_sessions_listing
+    outside = create_outside_transcript("listing-secret-leak")
+    File.symlink(outside, File.join(@sessions_dir, "leak_sess_1.jsonl"))
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    ids = JSON.parse(last_response.body)["sessions"].map { |s| s["id"] }
+    refute_includes ids, "leak_sess_1"
+    refute_includes last_response.body, "leak_sess_1"
+    refute_includes last_response.body, "listing-secret-leak"
+  end
+
+  def test_escaping_symlink_absent_from_fallback_sessions_listing_via_service
+    project_sessions = File.join(@tmpdir, ".rubik", "sessions")
+    FileUtils.mkdir_p(project_sessions)
+    outside = create_outside_transcript("fallback-listing-secret-leak")
+    File.symlink(outside, File.join(project_sessions, "fallback_leak_1.jsonl"))
+
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, home_dir: @tmpdir)
+
+    listed = service.list_sessions
+    refute_includes listed.map { |s| s[:id] }, "fallback_leak_1"
+    refute_includes listed.map { |s| s[:last_prompt] }.join("\n"), "fallback-listing-secret-leak"
+  end
+
+  def test_delete_inside_alias_removes_link_not_target
+    write_persisted_session("real_target_1", [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Inside target prompt" } }
+                            ])
+    alias_path = File.join(@sessions_dir, "alias_sess_1.jsonl")
+    target_path = File.join(@sessions_dir, "real_target_1.jsonl")
+    File.symlink(target_path, alias_path)
+
+    csrf = fetch_csrf_token
+    delete "/sessions/alias_sess_1", {}, json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    assert_equal true, JSON.parse(last_response.body)["deleted"]
+    refute File.symlink?(alias_path)
+    assert File.exist?(target_path)
+    assert_includes File.read(target_path), "Inside target prompt"
+
+    get "/sessions/real_target_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Inside target prompt"
+  end
+
+  def test_delete_fallback_alias_removes_link_not_target_via_service
+    project_sessions = File.join(@tmpdir, ".rubik", "sessions")
+    FileUtils.mkdir_p(project_sessions)
+    target_path = File.join(project_sessions, "real_fb_1.jsonl")
+    File.open(target_path, "w") do |f|
+      f.puts(JSON.generate(
+               { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Fallback target prompt" } }
+             ))
+    end
+    alias_path = File.join(project_sessions, "alias_fb_1.jsonl")
+    File.symlink(target_path, alias_path)
+
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, home_dir: @tmpdir)
+    service.delete_session("alias_fb_1")
+
+    refute File.symlink?(alias_path)
+    assert File.exist?(target_path)
+    assert_includes File.read(target_path), "Fallback target prompt"
+  end
+
+  def test_fallback_with_empty_search_dirs_fails_closed
+    project_sessions = File.join(@tmpdir, ".rubik", "sessions")
+    FileUtils.mkdir_p(project_sessions)
+    File.open(File.join(project_sessions, "fail_closed_1.jsonl"), "w") do |f|
+      f.puts(JSON.generate(
+               { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Should stay hidden" } }
+             ))
+    end
+
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, home_dir: @tmpdir)
+    service.define_singleton_method(:session_search_dirs) { [] }
+
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("fail_closed_1") }
+    refute_includes service.list_sessions.map { |s| s[:id] }, "fail_closed_1"
+  end
+
   def test_resumes_persisted_session_into_active_session
     csrf = fetch_csrf_token
     post "/sessions/past_sess_42/resume",
@@ -241,5 +367,18 @@ class TestHistory < Minitest::Test
     File.open(path, "w") do |f|
       events.each { |ev| f.puts(JSON.generate(ev)) }
     end
+  end
+
+  def create_outside_transcript(secret)
+    outside_dir = Dir.mktmpdir("rubik_web_outside_")
+    @outside_dirs ||= []
+    @outside_dirs << outside_dir
+    path = File.join(outside_dir, "outside_secret.jsonl")
+    File.open(path, "w") do |f|
+      f.puts(JSON.generate(
+               { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => secret } }
+             ))
+    end
+    path
   end
 end
