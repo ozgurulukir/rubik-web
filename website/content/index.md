@@ -115,8 +115,8 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
         <figcaption>Dark theme start screen with workspace identity, model picker, Plan only, and Goal mode controls.</figcaption>
       </figure>
       <figure class="screenshot-frame">
-        <img src="assets/screenshots/rubik-web-light.png" alt="rubik-web light theme conversation view with syntax-highlighted Ruby code block" loading="lazy">
-        <figcaption>Light theme conversation layout with syntax-highlighted code blocks and offline vendored assets.</figcaption>
+        <img src="assets/screenshots/rubik-web-light.png" alt="rubik-web light theme conversation view with tool cards, staged review badges, and summary response" loading="lazy">
+        <figcaption>Light theme conversation layout with tool activity cards, staged review badges, and offline vendored assets.</figcaption>
       </figure>
     </div>
   </div>
