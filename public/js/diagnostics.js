@@ -29,9 +29,7 @@ export function renderTasks() {
   if (!els.tasksList) return;
   const tasks = Array.isArray(state.tasks) ? state.tasks : [];
   const running = tasks.filter((task) => task.status === "running").length;
-  const doneCount = tasks.filter((task) =>
-    ["done", "completed", "exited"].includes(String(task.status || "").toLowerCase())
-  ).length;
+  const doneCount = tasks.filter((task) => statusClass(task.status) === "is-done").length;
 
   if (els.tasksSummary) {
     els.tasksSummary.textContent = tasks.length === 0
