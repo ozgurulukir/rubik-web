@@ -94,7 +94,9 @@ export const els = {
   btnQualityLint: document.getElementById("btn-quality-lint"),
   btnQualityFormat: document.getElementById("btn-quality-format"),
   qualityStatus: document.getElementById("quality-status"),
-  qualityOutput: document.getElementById("quality-output")
+  qualityOutput: document.getElementById("quality-output"),
+  historyResults: document.getElementById("history-results-live"),
+  confirmLiveRegion: document.getElementById("confirm-live-region")
 };
 
 export const state = {
