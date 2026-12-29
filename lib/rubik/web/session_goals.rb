@@ -87,7 +87,6 @@ module Rubik
         goal_state.start!(goal_text, steps)
         @state_mutex.synchronize { @active_goal_state = goal_state }
         goal_ledger = nil
-        terminal_emitted = false
 
         begin
           goal_ledger = install_goal_coeffects!(goal_text, goal_state)
@@ -102,24 +101,17 @@ module Rubik
 
           result = execute_goal_loop(goal_text, model: model, steps: steps, goal_state: goal_state)
           finish_goal_run!(result, goal_state: goal_state, goal_ledger: goal_ledger)
-          terminal_emitted = true
         rescue Rubik::Orchestrator::CancelledError => e
-          unless terminal_emitted
-            finalize_goal_terminal!(goal_state, goal_ledger, :stopped, e.reason)
-            publish_goal_cancelled!(e.reason)
-          end
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, e.reason)
+          publish_goal_cancelled!(e.reason)
         rescue Session::TurnCancelledError
-          unless terminal_emitted
-            reason = SessionTurns::CANCEL_REASON
-            finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
-            publish_goal_cancelled!(reason)
-          end
+          reason = SessionTurns::CANCEL_REASON
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
+          publish_goal_cancelled!(reason)
         rescue => e
-          unless terminal_emitted
-            message = sanitize_error_message(e)
-            finalize_goal_terminal!(goal_state, goal_ledger, :failed, message)
-            publish_goal_failed!(message)
-          end
+          message = sanitize_error_message(e)
+          finalize_goal_terminal!(goal_state, goal_ledger, :failed, message)
+          publish_goal_failed!(message)
         ensure
           revoke_goal_ledger!(goal_ledger)
         end
