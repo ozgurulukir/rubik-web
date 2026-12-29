@@ -249,4 +249,89 @@ class TestTurnCancellation < Minitest::Test
     refute_predicate session, :cancel_requested?
     assert_equal Rubik::Web::Session::TurnCancelledError, outcome.pop(true)
   end
+
+  # Issue #54: the TASK_CANCELLATION coeffect is per-turn. After a turn
+  # completes, errors, or is cancelled, no stale token may remain visible
+  # to the next turn's readers.
+  def test_cancel_coeffect_removed_after_completed_turn_and_next_turn_gets_own_token
+    observed = []
+    session_ctx = nil
+    responses = [
+      lambda { |_messages, _opts|
+        observed << Rubik::Coeffects.get(session_ctx, Rubik::Coeffects::TASK_CANCELLATION)
+        "First ok"
+      },
+      lambda { |_messages, _opts|
+        observed << Rubik::Coeffects.get(session_ctx, Rubik::Coeffects::TASK_CANCELLATION)
+        "Second ok"
+      }
+    ]
+    provider = ScriptedProvider.new(responses)
+    session = @session_manager.create(id: "sess_cancel_fresh", provider: provider)
+    session_ctx = session.context
+
+    session.run_turn("first task")
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after a completed turn"
+
+    session.run_turn("second task")
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after the second turn"
+
+    assert_equal 2, observed.size
+    assert_instance_of Rubik::Orchestrator::TaskCancellation, observed[0]
+    assert_instance_of Rubik::Orchestrator::TaskCancellation, observed[1]
+    refute_same observed[0], observed[1], "second turn must observe its own token, not a stale one"
+    refute_predicate observed[0], :cancelled?
+    refute_predicate observed[1], :cancelled?
+  end
+
+  def test_cancel_coeffect_removed_after_provider_error
+    provider = ScriptedProvider.new([->(_messages, _opts) { raise "provider exploded" }])
+    session = @session_manager.create(id: "sess_cancel_error", provider: provider)
+
+    assert_raises(RuntimeError) { session.run_turn("boom task") }
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after a failed turn"
+  end
+
+  def test_cancel_coeffect_removed_when_turn_setup_fails_before_loop
+    provider = ScriptedProvider.new(["never used"])
+    session = @session_manager.create(id: "sess_cancel_setup", provider: provider)
+    session.define_singleton_method(:run_loop_with_cleanup) { |*_args, **_kw| raise "setup exploded" }
+
+    assert_raises(RuntimeError) { session.run_turn("setup task") }
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked when setup failed before the loop"
+  end
+
+  def test_cancel_coeffect_visible_mid_turn_cancelled_and_removed_after_cancel
+    started = Queue.new
+    slow_provider = SlowStreamProvider.new(started: started)
+    session = @session_manager.create(id: "sess_cancel_mid", provider: slow_provider)
+
+    worker = session.start_turn("long running task")
+    assert_equal true, started.pop(timeout: 2)
+
+    mid_turn_token = cancel_coeffect_for(session)
+    assert_instance_of Rubik::Orchestrator::TaskCancellation, mid_turn_token
+
+    assert_equal true, session.cancel_turn
+    assert_predicate mid_turn_token, :cancelled?
+    assert_equal "Turn cancelled by user", mid_turn_token.reason
+
+    worker.join(5)
+    refute_predicate worker, :alive?
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after a cancelled turn"
+  end
+
+  def test_cancel_coeffect_removed_after_bang_turn
+    session = @session_manager.create(id: "sess_cancel_bang")
+
+    session.run_turn("!status")
+
+    assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after a bang turn"
+  end
+
+  private
+
+  def cancel_coeffect_for(session)
+    Rubik::Coeffects.get(session.context, Rubik::Coeffects::TASK_CANCELLATION)
+  end
 end

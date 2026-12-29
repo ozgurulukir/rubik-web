@@ -33,6 +33,7 @@ module Rubik
           @broadcaster.publish(normalize_step_event(ev))
         end
         history_snapshot = begin_pre_loop_notice_capture!
+        loop_started = false
         begin
           loop_runner = build_loop_runner(
             active_provider, active_model, wrapped_on_step,
@@ -42,6 +43,7 @@ module Rubik
           )
           activate_loop = once_activate_loop_callback(loop_runner)
           merge_pre_loop_notices_into!(history_snapshot)
+          loop_started = true
           run_loop_with_cleanup(
             loop_runner, goal_text,
             model: active_model, plan_only: false,
@@ -49,6 +51,9 @@ module Rubik
             autonomous: false, goal_mode: true
           )
         ensure
+          # run_loop_with_cleanup revokes the token itself; only mop up when
+          # setup failed before it ran (issue #54).
+          revoke_cancel_token!(token) unless loop_started
           flush_pre_loop_notices!(arm_wake: true)
         end
       end

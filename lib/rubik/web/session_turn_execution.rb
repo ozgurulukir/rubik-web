@@ -16,6 +16,7 @@ module Rubik
           # history passed to Loop#run never duplicates the prompt.
           compact_history_window!(apply_plan: true)
           history_snapshot = begin_pre_loop_notice_capture!
+          token = nil
           result = begin
             # Record the user prompt up front so a refresh, cancel, or failure
             # mid-turn still shows the prompt in the transcript.
@@ -38,6 +39,7 @@ module Rubik
               history: history_snapshot, token: token, autonomous: autonomous
             )
           ensure
+            revoke_cancel_token!(token) if token
             flush_pre_loop_notices!(arm_wake: !autonomous)
           end
 
@@ -115,7 +117,11 @@ module Rubik
       ensure
         # Clear @active_loop and drain the loop inbox under the same lock so
         # concurrent notices either appear here or take the idle history path.
+        # The TASK_CANCELLATION coeffect is revoked immediately after the
+        # drain — before stranded delivery can wake an autonomous turn that
+        # registers its own token — so no stale token leaks to the next reader.
         stranded = finish_active_loop_and_drain(loop_runner, token)
+        revoke_cancel_token!(token)
         @subagent_notice_router.deliver_notices(stranded, arm_wake: !autonomous)
       end
 
@@ -148,6 +154,18 @@ module Rubik
         # Session disposed concurrently: the token still reaches the loop
         # via the cancellation_token: keyword; only subagent inheritance
         # through the context is unavailable.
+        nil
+      end
+
+      # Identity-guarded inverse of provide_cancel_token, mirroring
+      # revoke_goal_ledger!: only unprovide when the context still holds
+      # this turn's token, so a newer turn's coeffect is never clobbered.
+      def revoke_cancel_token!(token)
+        return unless token
+
+        current = Rubik::Coeffects.get(@runtime_manager.context, Rubik::Coeffects::TASK_CANCELLATION)
+        @runtime_manager.unprovide(Rubik::Coeffects::TASK_CANCELLATION) if current.equal?(token)
+      rescue Rubik::Runtime::ContextDisposedError
         nil
       end
 

@@ -22,14 +22,20 @@ module Rubik
         raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON if cancel_requested?
 
         token = register_turn_cancel_token
-        record_user_prompt!(prompt)
-        output, cleared = run_bang_input(prompt, token)
-        result = { output: PayloadSanitizer.redact_text(output) }
-        record_assistant_reply!(result)
-        # The confirmation belongs in the recorder/UI transcript, but must not
-        # seed the next LLM turn with an assistant message after !clear.
-        clear_conversation! if cleared
-        result
+        begin
+          record_user_prompt!(prompt)
+          output, cleared = run_bang_input(prompt, token)
+          result = { output: PayloadSanitizer.redact_text(output) }
+          record_assistant_reply!(result)
+          # The confirmation belongs in the recorder/UI transcript, but must not
+          # seed the next LLM turn with an assistant message after !clear.
+          clear_conversation! if cleared
+          result
+        ensure
+          # Bang turns bypass run_loop_with_cleanup, so revoke their
+          # TASK_CANCELLATION coeffect here (issue #54).
+          revoke_cancel_token!(token)
+        end
       end
 
       def run_bang_input(prompt, token)
