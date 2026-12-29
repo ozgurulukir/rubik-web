@@ -2,7 +2,7 @@
 
 import { els, state, sessionId } from "./context.js";
 import { showToast } from "./toast.js";
-import { flushStreamingRender, finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
+import { finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
 import { refreshSnapshots } from "./buffer_recovery.js";

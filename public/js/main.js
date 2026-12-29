@@ -18,8 +18,6 @@ import { refreshSubagents } from "./subagents.js";
 import { refreshStatusPanels } from "./diagnostics.js";
 import { connectEvents, disconnectEvents } from "./events.js";
 
-let mainBootstrapped = false;
-
 function bindGlobalKeys() {
   if (bindGlobalKeys._bound) return;
   bindGlobalKeys._bound = true;
@@ -84,8 +82,8 @@ function bindGlobalKeys() {
   });
 }
 
-if (appEl && !mainBootstrapped) {
-  mainBootstrapped = true;
+if (appEl && appEl.dataset.rubikBooted !== "true") {
+  appEl.dataset.rubikBooted = "true";
   bindTheme();
   bindSidebar();
   bindTimeline();

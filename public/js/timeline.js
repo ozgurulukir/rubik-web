@@ -178,9 +178,9 @@ export function renderStreamingMessage() {
 // region and renders the final markdown once. Call before detaching
 // state.currentAssistantEl (chunk_end / turn_completed / cancelled / error).
 export function finalizeStreamingMessage() {
+  cancelScheduledStreamingRender();
   const card = state.currentAssistantEl;
   if (!card || !card.isConnected) return;
-  cancelScheduledStreamingRender();
   const body = card.querySelector(".message-body");
   if (body) body.removeAttribute("aria-live");
   renderStreamingMessage();
