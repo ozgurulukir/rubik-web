@@ -67,14 +67,12 @@ module Rubik
 
       def handle_run_quality_action_partial(req, session)
         result = QualityActionService.new(session).run(req.params["action"])
-        label = PartialPresenters::Panels::ACTION_LABELS.fetch(result[:action].to_s, "Quality action")
         triggers = {
           "rubik:buffer-refresh" => {},
           "rubik:refresh-buffer-recovery" => {},
           "rubik:refresh-buffer-panel" => {},
           "rubik:quality-completed" => { action: result[:action].to_s, ok: result[:ok] == true, exit_code: result[:exit_code] }
         }
-        triggers["rubik:toast"] = toast_payload("#{label} failed (exit #{result[:exit_code]})", "error") unless result[:ok]
         write_hx_trigger(triggers)
         html_partial_response("quality_actions", PartialPresenters::Panels.quality_actions_locals(result))
       rescue Session::DisposedError

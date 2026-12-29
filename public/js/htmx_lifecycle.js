@@ -107,6 +107,10 @@ export function bindHtmxLifecycle() {
     }
     const sourceId = ctx && ctx.sourceElement && ctx.sourceElement.id;
     const isBackgroundDmesg = isEveryPoll || sourceEventType === "load" || sourceEventType === "rubik:refresh-status";
+    // #tasks-list intentionally keeps polling while the drawer is closed (paused
+    // only when document.hidden): SessionCoeffects builds TaskManager without
+    // Kernel::Init, so no SSE event fires on task transitions and polling is what
+    // keeps the Status toggle badge live.
     if (sourceId === "dmesg-list" && isBackgroundDmesg && (appEl.classList.contains("diff-collapsed") || state.paneTab !== "diagnostics")) {
       ev.preventDefault();
       return;

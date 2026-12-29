@@ -430,9 +430,31 @@ class TestFrontend < Minitest::Test
     assert_includes composer_js, '"htmx:finally:request"'
     assert_includes composer_js, "if (state.busy) updateSendState();"
     assert_includes composer_js, "export function resetComposerState()"
+    assert_includes composer_js, '!(target instanceof Element) || target.id !== "model-menu"'
+
+    quality_js = File.read(File.expand_path("../public/js/quality_actions.js", __dir__))
+    assert_includes quality_js, 'import { showToast } from "./toast.js";'
+    assert_includes quality_js, "const FAILURE_DEDUP_MS = 2000;"
+    assert_includes quality_js, "function formatExitCode(data)"
+    assert_includes quality_js, "export function resetQualityFailureDedup()"
+    assert_includes quality_js, "statusEl.textContent = data.ok ? `${label} passed` : `${label} failed (exit ${formatExitCode(data)})`;"
+    assert_includes quality_js, "notifyQualityFailure(data);"
+    assert_includes quality_js, "notifyQualityFailure(ev && ev.detail);"
+    assert_includes quality_js, "Running ${formatQualityLabel(action)}…"
+    assert_includes quality_js, "Object.prototype.hasOwnProperty.call(ACTION_LABELS, action)"
+    refute_includes quality_js, "wasRunning"
+    assert_includes main_js, "resetQualityFailureDedup();"
+
+    buffer_js = File.read(File.expand_path("../public/js/buffer.js", __dir__))
+    assert_includes buffer_js, "export function resetDiscardAllConfirm()"
+    assert_includes buffer_js, "resetDiscardAllConfirm();"
+    assert_includes main_js, "resetDiscardAllConfirm();"
+
+    assert_includes htmx_lifecycle_js, "#tasks-list intentionally keeps polling while the drawer is closed"
 
     events_js = File.read(File.expand_path("../public/js/events.js", __dir__))
     assert_includes events_js, "export function resetEventBridgeState()"
+    assert_includes events_js, "resetQualityFailureDedup();"
 
     subagents_js = File.read(File.expand_path("../public/js/subagents.js", __dir__))
     assert_includes subagents_js, "export function resetSubagentUiState()"

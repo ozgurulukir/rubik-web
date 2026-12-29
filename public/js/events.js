@@ -8,7 +8,7 @@ import {
 } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
-import { appendQualityOutput, handleQualityCompleted } from "./quality_actions.js";
+import { appendQualityOutput, handleQualityCompleted, resetQualityFailureDedup } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { handleSubagentSseEvent, refreshSubagents } from "./subagents.js";
@@ -190,6 +190,7 @@ function dispatchSseMessage(eventName, data) {
     // ERB panels (#buffer-recovery, #diff-files-strip) refresh declaratively via hx-trigger.
     refreshBuffer();
   } else if (eventName === "quality_action_started") {
+    resetQualityFailureDedup();
     state.qualityRunning = true;
   } else if (eventName === "quality_action_output") {
     appendQualityOutput(data.text);

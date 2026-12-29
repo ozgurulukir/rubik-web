@@ -222,6 +222,16 @@ class TestPartialPhase2 < Minitest::Test
     triggers = JSON.parse(last_response.headers["hx-trigger"])
     assert_equal true, triggers.dig("rubik:quality-completed", "ok")
 
+    @session.buffer_manager.write("broken.rb", "def broken(\n")
+    post "/sessions/#{@session.id}/partials/quality_actions", { "action" => "lint" }, headers
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Lint failed"
+    fail_triggers = JSON.parse(last_response.headers["hx-trigger"])
+    assert_equal false, fail_triggers.dig("rubik:quality-completed", "ok")
+    assert_equal "lint", fail_triggers.dig("rubik:quality-completed", "action")
+    refute fail_triggers.key?("rubik:toast"), "Expected failure toast to be driven once by quality_actions.js, not duplicated in HX-Trigger"
+    @session.buffer_manager.discard("broken.rb")
+
     post "/sessions/#{@session.id}/partials/quality_actions", { "action" => "rm -rf /" }, headers
     assert_equal 422, last_response.status
     assert_equal "none", last_response.headers["hx-reswap"]

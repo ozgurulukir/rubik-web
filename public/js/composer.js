@@ -176,8 +176,8 @@ function bindDocumentComposerHooks() {
   });
 
   document.addEventListener("htmx:after:swap", (ev) => {
-    const target = ev && ev.detail && ev.detail.ctx && ev.detail.ctx.target;
-    if (!target || target.id !== "model-menu") return;
+    const target = ev?.detail?.ctx?.target;
+    if (!(target instanceof Element) || target.id !== "model-menu") return;
     if (els.modelMenu && !els.modelMenu.classList.contains("hidden")) {
       const items = modelOptions();
       if (items.length === 0) closeModelMenu();

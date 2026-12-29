@@ -8,8 +8,8 @@ import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sid
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
 import { bindComposer, resetComposerState } from "./composer.js";
 import { bindGoalMode, refreshGoalStatus } from "./goal.js";
-import { refreshBuffer, bindBuffer, hideConflicts } from "./buffer.js";
-import { bindQualityActions } from "./quality_actions.js";
+import { refreshBuffer, bindBuffer, hideConflicts, resetDiscardAllConfirm } from "./buffer.js";
+import { bindQualityActions, resetQualityFailureDedup } from "./quality_actions.js";
 import { bindPane, setDiffPaneOpen } from "./pane.js";
 import { bindPalette, isPaletteOpen, openPalette, closePalette } from "./palette.js";
 import { hydrateActiveSession, bindSessions, resetConfirmTimers } from "./sessions.js";
@@ -86,6 +86,8 @@ function bindGlobalKeys() {
 
 function teardownWorkspace() {
   resetConfirmTimers();
+  resetDiscardAllConfirm();
+  resetQualityFailureDedup();
   resetComposerState();
   resetEventBridgeState();
   resetSubagentUiState();

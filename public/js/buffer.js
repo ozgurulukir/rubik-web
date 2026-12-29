@@ -32,7 +32,10 @@ export function applyBufferState(dirtyFiles) {
     setDiffPaneOpen(true);
   }
   if (count === 0 && !state.busy) state.diffAutoOpenPending = false;
-  if (!hasDirty) resetNewSessionConfirm();
+  if (!hasDirty) {
+    resetNewSessionConfirm();
+    resetDiscardAllConfirm();
+  }
 
   const strip = document.getElementById("diff-files-strip");
   if (strip) strip.classList.toggle("hidden", !hasDirty);
@@ -115,6 +118,10 @@ function resetDiscardConfirm(btn) {
   btn.textContent = "Discard all";
   btn.classList.remove("confirming");
   delete btn.dataset.confirming;
+}
+
+export function resetDiscardAllConfirm() {
+  resetDiscardConfirm(document.getElementById("btn-discard-all") || els.btnDiscardAll);
 }
 
 export function bindBuffer() {

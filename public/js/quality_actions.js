@@ -2,9 +2,19 @@
 
 import { state } from "./context.js";
 import { refreshBuffer } from "./buffer.js";
+import { showToast } from "./toast.js";
 
 const MAX_OUTPUT_CHARS = 16000;
+const FAILURE_DEDUP_MS = 2000;
 const ACTION_LABELS = { test: "Tests", lint: "Lint", format: "Format" };
+
+let lastFailureKey = "";
+let lastFailureAt = 0;
+
+export function resetQualityFailureDedup() {
+  lastFailureKey = "";
+  lastFailureAt = 0;
+}
 
 function qualityButtons() {
   return [
@@ -32,14 +42,36 @@ export function appendQualityOutput(text) {
   renderOutput();
 }
 
+function formatQualityLabel(action) {
+  return Object.prototype.hasOwnProperty.call(ACTION_LABELS, action)
+    ? ACTION_LABELS[action]
+    : String(action || "Quality action");
+}
+
+function formatExitCode(data) {
+  return data.exit_code !== undefined && data.exit_code !== null ? data.exit_code : "?";
+}
+
+function notifyQualityFailure(data) {
+  if (!data || data.ok !== false || !data.action) return;
+  const exitCode = formatExitCode(data);
+  const key = `${data.action}:${exitCode}`;
+  const now = Date.now();
+  if (key === lastFailureKey && now - lastFailureAt < FAILURE_DEDUP_MS) return;
+  lastFailureKey = key;
+  lastFailureAt = now;
+  showToast(`${formatQualityLabel(data.action)} failed (exit ${exitCode})`, "error");
+}
+
 export function handleQualityCompleted(data) {
   state.qualityRunning = false;
   setButtonsDisabled(false);
   const statusEl = document.getElementById("quality-status");
   if (statusEl && data && data.action) {
-    const label = ACTION_LABELS[data.action] || data.action || "Quality action";
-    statusEl.textContent = data.ok ? `${label} passed` : `${label} failed (exit ${data.exit_code})`;
+    const label = formatQualityLabel(data.action);
+    statusEl.textContent = data.ok ? `${label} passed` : `${label} failed (exit ${formatExitCode(data)})`;
   }
+  notifyQualityFailure(data);
   refreshBuffer();
   document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-recovery"));
   document.dispatchEvent(new CustomEvent("rubik:refresh-buffer-panel"));
@@ -63,18 +95,20 @@ export function bindQualityActions() {
       return;
     }
     const action = src.id.replace("btn-quality-", "");
+    resetQualityFailureDedup();
     state.qualityRunning = true;
     state.qualityOutput = "";
     setButtonsDisabled(true);
     renderOutput();
     const statusEl = document.getElementById("quality-status");
-    if (statusEl) statusEl.textContent = `Running ${ACTION_LABELS[action] || action}…`;
+    if (statusEl) statusEl.textContent = `Running ${formatQualityLabel(action)}…`;
   });
 
-  document.addEventListener("rubik:quality-completed", () => {
+  document.addEventListener("rubik:quality-completed", (ev) => {
     state.qualityRunning = false;
     setButtonsDisabled(false);
     const outputEl = document.getElementById("quality-output");
     if (outputEl) state.qualityOutput = outputEl.textContent || "";
+    notifyQualityFailure(ev && ev.detail);
   });
 }
