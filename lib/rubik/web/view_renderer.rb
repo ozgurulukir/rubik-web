@@ -16,19 +16,30 @@ module Rubik
 
       # Explicit context for HTML partial fragments with strict HTML escaping.
       class PartialContext
-        def initialize(locals = {})
+        RESERVED_LOCAL_NAMES = [:h, :partial].freeze
+
+        def initialize(locals = {}, partial_renderer: nil)
           @locals = locals.transform_keys(&:to_sym).freeze
+          @partial_renderer = partial_renderer
         end
 
         def h(value)
           Rack::Utils.escape_html(value.to_s)
         end
 
+        # Render a nested partial (e.g. transcript embedding _tool_card)
+        # instead of duplicating its markup inline in the parent template.
+        def partial(name, locals = {})
+          raise "Nested partial rendering is unavailable" unless @partial_renderer
+
+          @partial_renderer.render_partial(name, locals)
+        end
+
         def template_binding
           ctx_binding = empty_binding
           @locals.each do |key, value|
             raise ArgumentError, "Invalid partial local name: #{key}" unless LOCAL_NAME_REGEX.match?(key.to_s)
-            raise ArgumentError, "Reserved partial local name: #{key}" if key == :h
+            raise ArgumentError, "Reserved partial local name: #{key}" if RESERVED_LOCAL_NAMES.include?(key)
 
             ctx_binding.local_variable_set(key, value)
           end
@@ -96,7 +107,7 @@ module Rubik
       def render_partial(name, locals = {})
         path = resolve_partial_path(name)
         template = ERB.new(File.read(path), trim_mode: "-")
-        ctx = PartialContext.new(locals)
+        ctx = PartialContext.new(locals, partial_renderer: self)
         template.result(ctx.template_binding)
       end
 

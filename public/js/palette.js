@@ -63,6 +63,13 @@ export function paletteActions() {
   ];
 }
 
+function focusPaletteInput() {
+  // Exactly one focus call per open: skip if the input already holds focus
+  // (e.g. a redundant openPalette call on an already-open palette).
+  if (document.activeElement === els.paletteInput) return;
+  els.paletteInput.focus();
+}
+
 export function isPaletteOpen() {
   return els.palette && !els.palette.classList.contains("hidden");
 }
@@ -138,7 +145,7 @@ export function openPalette() {
   els.paletteInput.value = "";
   state.paletteIndex = 0;
   renderPalette();
-  els.paletteInput.focus();
+  focusPaletteInput();
 }
 
 export function closePalette() {

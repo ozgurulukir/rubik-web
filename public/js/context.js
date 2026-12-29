@@ -120,7 +120,6 @@ export const state = {
   selectedSubagentId: null,
   paneTab: "changes",
   subagentAutoOpenPending: false,
-  eventSource: null,
   currentAssistantEl: null,
   currentAssistantText: "",
   toolCards: new Map(),
@@ -154,8 +153,6 @@ export const state = {
   bufferEtag: null,
   bufferRequestSeq: 0,
   bufferAbort: null,
-  subagentsRequestSeq: 0,
-  subagentsAbort: null,
   reconnectSyncSeq: 0,
   turnEventSeq: 0,
   qualityOutput: "",
@@ -168,7 +165,6 @@ export function resetWorkspaceState() {
   }
   if (state.streamTimerId !== null) window.clearTimeout(state.streamTimerId);
   if (state.bufferAbort) state.bufferAbort.abort();
-  if (state.subagentsAbort) state.subagentsAbort.abort();
   if (state.historySearchTimer !== null) window.clearTimeout(state.historySearchTimer);
 
   Object.assign(state, {
@@ -206,8 +202,6 @@ export function resetWorkspaceState() {
     bufferEtag: null,
     bufferRequestSeq: state.bufferRequestSeq + 1,
     bufferAbort: null,
-    subagentsRequestSeq: state.subagentsRequestSeq + 1,
-    subagentsAbort: null,
     reconnectSyncSeq: state.reconnectSyncSeq + 1,
     turnEventSeq: 0,
     qualityOutput: "",

@@ -20,25 +20,7 @@
   <div class="message-body" data-markdown-raw="true"><%= h(msg[:content]) %></div>
 </article>
 <% elsif item[:kind] == "tool_card" -%>
-<% tc = item[:locals] -%>
-<div id="tool-card-<%= h(tc[:dom_key]) %>" class="tool-card" data-tool-key="<%= h(tc[:dom_key]) %>" data-tool-name="<%= h(tc[:name]) %>" data-tool-status="<%= h(tc[:status_kind]) %>">
-  <details class="tool-card-inner">
-    <summary>
-      <svg class="tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-      <span class="tool-label"><%= h(tc[:label]) %></span>
-      <span class="tool-target"><%= h(tc[:target]) %></span>
-      <span class="tool-status-icon is-<%= h(tc[:status_kind]) %>" title="<%= h(tc[:status_title]) %>"><% if tc[:status_kind] == "done" -%><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><% elsif tc[:status_kind] == "error" -%><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><% end -%></span>
-    </summary>
-    <div class="tool-section tool-args-section">
-      <div class="tool-section-label">Details</div>
-      <pre class="tool-pre tool-args"><%= h(tc[:args_text]) %></pre>
-    </div>
-    <div class="tool-section tool-output-section<%= tc[:has_output] ? "" : " hidden" %>">
-      <div class="tool-section-label">Output</div>
-      <pre class="tool-pre tool-output"><%= h(tc[:output_text]) %></pre>
-    </div>
-  </details>
-</div>
+<%= partial("tool_card", item[:locals]) -%>
 <% end -%>
 <% end -%>
 <% end -%>

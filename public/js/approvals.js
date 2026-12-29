@@ -50,6 +50,10 @@ export async function renderApprovalCard(data) {
 export function resolveApprovalCard(data) {
   const id = data && data.id ? String(data.id) : "";
   const card = (id && document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`)) || state.approvalCards.get(id);
+  // Drop the reservation/entry on resolve so resolved cards cannot leak or
+  // block a future render with the same id (also covers the placeholder
+  // `true` reserved while the partial fetch is still in flight).
+  if (id) state.approvalCards.delete(id);
   if (!card || typeof card.querySelectorAll !== "function") return;
 
   card.classList.add("approval-resolved");

@@ -127,6 +127,9 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   bindHtmxLifecycle();
   bindGlobalKeys();
   window.addEventListener("beforeunload", disconnectEvents);
+  // pagehide is the reliable unload signal on mobile/bfcache (beforeunload
+  // is often skipped); disconnectEvents is idempotent, so firing twice is safe.
+  window.addEventListener("pagehide", disconnectEvents);
 
   registerSwapHandler((target) => {
     if (!target || target.id !== "app") return undefined;

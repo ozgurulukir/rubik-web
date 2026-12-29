@@ -36,7 +36,7 @@ module Rubik
 
         module_function
 
-        def tool_card_locals(data, is_result: false)
+        def tool_card_locals(data, is_result: false, hydrated: true)
           payload = PayloadSanitizer.sanitize(normalize_hash(data))
           name = (fetch(payload, :name) || fetch(payload, :tool) || "tool").to_s
           raw_key = fetch(payload, :tool_call_id) || fetch(payload, :call_id) || fetch(payload, :id)
@@ -64,7 +64,8 @@ module Rubik
             has_output: has_output,
             output_text: output_text,
             status_kind: status_kind,
-            status_title: TOOL_STATUS_TITLES.fetch(status_kind, "Failed")
+            status_title: TOOL_STATUS_TITLES.fetch(status_kind, "Failed"),
+            hydrated: hydrated
           }
         end
 
@@ -144,7 +145,9 @@ module Rubik
             when "user", "assistant"
               items << { kind: "message", locals: message_locals(role: role, content: fetch(msg, :content)) }
             when "tool_call"
-              locals = tool_card_locals(msg, is_result: false)
+              # Transcript cards were never hydrated (no data-hydrated attr);
+              # keep that output byte-identical now that they share _tool_card.
+              locals = tool_card_locals(msg, is_result: false, hydrated: false)
               items << { kind: "tool_card", locals: locals }
               key = fetch(msg, :call_id) || fetch(msg, :tool_call_id)
               tool_index[key.to_s] = locals if key
@@ -153,7 +156,7 @@ module Rubik
               key = fetch(msg, :call_id) || fetch(msg, :tool_call_id)
               existing = key ? tool_index[key.to_s] : nil
               existing ||= running_by_name[fetch(msg, :tool).to_s].shift
-              result_locals = tool_card_locals(msg, is_result: true)
+              result_locals = tool_card_locals(msg, is_result: true, hydrated: false)
               if existing
                 existing[:has_output] = true
                 existing[:output_text] = result_locals[:output_text]
