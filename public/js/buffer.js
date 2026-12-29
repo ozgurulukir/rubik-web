@@ -2,14 +2,15 @@
 
 import { els, state, getActiveSessionId } from "./context.js";
 import { escapeHtml, prefersReducedMotion } from "./util.js";
-import { setDiffPaneOpen } from "./pane.js";
+import { setDiffPaneOpen, openPaneTab } from "./pane.js";
+import { closeMobileSidebar } from "./sidebar.js";
 import { resetNewSessionConfirm } from "./sessions.js";
 
 const DISCARD_CONFIRM_MS = 3000;
 
 export function scrollToDiffFile(relPath) {
   const viewer = document.getElementById("diff-viewer") || els.diffViewer;
-  if (!viewer || !relPath) return;
+  if (!viewer || !relPath || viewer.getClientRects().length === 0) return;
   const headers = viewer.querySelectorAll(".d2h-file-name");
   const texts = Array.from(headers, (h) => (h.textContent || "").trim());
   // Prefer an exact path match so "a.rb" never jumps to "data.rb";
@@ -18,7 +19,16 @@ export function scrollToDiffFile(relPath) {
   if (idx === -1) idx = texts.findIndex((t) => t.includes(relPath));
   if (idx === -1) return;
   const wrapper = headers[idx].closest(".d2h-file-wrapper") || headers[idx];
-  wrapper.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+  const viewerRect = viewer.getBoundingClientRect();
+  const wrapperRect = wrapper.getBoundingClientRect();
+  const padTop = parseFloat(window.getComputedStyle(viewer).paddingTop) || 0;
+  // Scroll only #diff-viewer so jumping to a file can never scroll ancestor
+  // containers such as .workspace-shell (even when overflow: hidden).
+  const targetTop = Math.max(0, viewer.scrollTop + (wrapperRect.top - viewerRect.top) - viewer.clientTop - padTop);
+  viewer.scrollTo({
+    top: targetTop,
+    behavior: prefersReducedMotion() ? "auto" : "smooth"
+  });
 }
 
 export function applyBufferState(dirtyFiles) {
@@ -160,7 +170,10 @@ export function bindBuffer() {
     const jumpBtn = ev.target.closest("[data-jump-path]");
     if (jumpBtn) {
       const path = jumpBtn.getAttribute("data-jump-path");
-      if (jumpBtn.classList.contains("file-item-btn")) setDiffPaneOpen(true);
+      if (jumpBtn.classList.contains("file-item-btn")) {
+        openPaneTab("changes");
+        closeMobileSidebar();
+      }
       scrollToDiffFile(path);
       return;
     }

@@ -479,4 +479,21 @@ class TestFrontend < Minitest::Test
     refute_includes pane_js, "subagentPollTimer"
     refute_includes pane_js, "setInterval"
   end
+
+  def test_diff_viewer_contains_line_numbers_and_scrolls_internally
+    diff_css = File.read(File.expand_path("../public/css/diff.css", __dir__))
+    relative_rules = diff_css.scan(/([^{}]*)\{[^}]*position:\s*relative;[^}]*\}/m).flatten.join("\n")
+    assert_includes relative_rules, ".diff-viewer .d2h-file-diff",
+                    "Expected .d2h-file-diff to establish a positioning context"
+    assert_includes relative_rules, ".diff-viewer .d2h-file-side-diff",
+                    "Expected .d2h-file-side-diff to establish a positioning context"
+
+    buffer_js = File.read(File.expand_path("../public/js/buffer.js", __dir__))
+    assert_includes buffer_js, "viewer.getClientRects().length === 0"
+    assert_includes buffer_js, "viewer.clientTop"
+    assert_includes buffer_js, "viewer.scrollTo("
+    assert_includes buffer_js, 'openPaneTab("changes")'
+    assert_includes buffer_js, "closeMobileSidebar();"
+    refute_includes buffer_js, "scrollIntoView("
+  end
 end

@@ -244,6 +244,13 @@
   font-size: 10.5px;
 }
 
+.diff-viewer .d2h-file-diff,
+.diff-viewer .d2h-file-side-diff {
+  /* Contain diff2html's position:absolute line numbers so they scroll with
+     each file table instead of escaping their file container. */
+  position: relative;
+}
+
 .diff-viewer .d2h-diff-table {
   font-family: var(--font-mono);
   font-size: 12px;
