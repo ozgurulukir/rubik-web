@@ -5,6 +5,7 @@ require "rack/utils"
 require "roda"
 require "securerandom"
 require_relative "content_security_policy"
+require_relative "request_size_limit"
 
 module Rubik
   module Web
@@ -19,20 +20,26 @@ module Rubik
       opts[:sse_keepalive_interval] = DEFAULT_SSE_KEEPALIVE_INTERVAL
       opts[:view_renderer] = ViewRenderer.new
       opts[:sessions_dir] = nil
+      opts[:max_request_bytes] = RequestSizeLimit::DEFAULT_LIMIT
 
       def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL,
-                     sessions_dir: nil, permitted_hosts: PERMITTED_LOOPBACK_HOSTS)
+                     sessions_dir: nil, permitted_hosts: PERMITTED_LOOPBACK_HOSTS,
+                     max_request_bytes: RequestSizeLimit::DEFAULT_LIMIT)
         hosts = Array(permitted_hosts).map { |host| host.to_s.strip }.reject(&:empty?).uniq.freeze
         if hosts.empty?
           raise ArgumentError,
                 "Cannot build app because permitted_hosts is empty. " \
                 "To fix, pass a non-empty permitted_hosts list such as #{PERMITTED_LOOPBACK_HOSTS.inspect}."
         end
+        RequestSizeLimit.validate_max_bytes!(max_request_bytes)
         Class.new(self) do
           opts[:session_manager] = session_manager
           opts[:sse_keepalive_interval] = sse_keepalive_interval
           opts[:sessions_dir] = sessions_dir
+          opts[:max_request_bytes] = max_request_bytes
           @middleware = @middleware.reject { |entry| entry.first.first == Rack::Protection::HostAuthorization }
+          @middleware = @middleware.reject { |entry| entry.first.first == RequestSizeLimit }
+          use RequestSizeLimit, max_bytes: max_request_bytes
           use Rack::Protection::HostAuthorization, permitted_hosts: hosts, logging: false
         end
       end
@@ -52,6 +59,7 @@ module Rubik
         opts[:view_renderer] ||= ViewRenderer.new
       end
 
+      use RequestSizeLimit, max_bytes: RequestSizeLimit::DEFAULT_LIMIT
       use Rack::Protection::HostAuthorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS, logging: false
 
       plugin :default_headers,

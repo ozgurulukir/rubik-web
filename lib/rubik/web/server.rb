@@ -7,6 +7,7 @@ require "rbconfig"
 require "socket"
 
 require_relative "browser_auth"
+require_relative "request_size_limit"
 
 module Rubik
   module Web
@@ -19,7 +20,8 @@ module Rubik
       PORT_RANGE = (0..65_535)
       BrowserAuth = Rubik::Web::BrowserAuth
 
-      attr_reader :host, :port, :root, :allow_remote, :allow_unsafe_tools, :rack_app, :session_manager
+      attr_reader :host, :port, :root, :allow_remote, :allow_unsafe_tools, :rack_app, :session_manager,
+                  :max_request_bytes
 
       def self.browser_command(target_url, host_os: RbConfig::CONFIG["host_os"].to_s)
         case host_os
@@ -34,7 +36,8 @@ module Rubik
 
       def initialize(app: nil, session_manager: nil, host: "127.0.0.1", port: 4567, root: Dir.pwd,
                      allow_remote: false, auth_token: nil, on_shutdown: nil,
-                     open_browser: false, browser_opener: nil, allow_unsafe_tools: false)
+                     open_browser: false, browser_opener: nil, allow_unsafe_tools: false,
+                     max_request_bytes: RequestSizeLimit::DEFAULT_LIMIT)
         @host = host.to_s.strip
         @port = parse_port(port)
         @root = File.expand_path(root.to_s)
@@ -48,6 +51,7 @@ module Rubik
         @on_shutdown = on_shutdown
         @open_browser = open_browser == true
         @browser_opener = browser_opener
+        @max_request_bytes = max_request_bytes
         @shutdown_mutex = Mutex.new
         @shutdown_called = false
         @puma_server = nil
@@ -64,7 +68,8 @@ module Rubik
           )
           @app = App.build(
             session_manager: @session_manager,
-            permitted_hosts: @permitted_hosts
+            permitted_hosts: @permitted_hosts,
+            max_request_bytes: @max_request_bytes
           ).freeze.app
         end
         @rack_app = build_rack_app
@@ -141,11 +146,23 @@ module Rubik
       end
 
       def build_rack_app
-        return @app if @auth_token.empty?
+        inner = if @auth_token.empty?
+                  @app
+                else
+                  auth = BrowserAuth.new(@app, token: @auth_token)
+                  # HostAuthorization must also cover the unauthenticated /auth login page.
+                  Rack::Protection::HostAuthorization.new(auth, permitted_hosts: @permitted_hosts, logging: false)
+                end
+        capped(inner)
+      end
 
-        auth = BrowserAuth.new(@app, token: @auth_token)
-        # HostAuthorization must also cover the unauthenticated /auth login page.
-        Rack::Protection::HostAuthorization.new(auth, permitted_hosts: @permitted_hosts, logging: false)
+      # Outermost wrap so every entry path is capped before Host/Auth/
+      # CSRF handling reads the body: App.build apps (already capped
+      # internally, same limit — the outer pass is a cheap no-content
+      # re-read), custom apps via Server.new(app:) that never saw
+      # App.build, and BrowserAuth's login POST.
+      def capped(inner)
+        RequestSizeLimit.new(inner, max_bytes: @max_request_bytes)
       end
 
       def permitted_hosts
@@ -195,6 +212,11 @@ module Rubik
         validate_auth_token!
         validate_token_strength!
         validate_binding!
+        validate_request_size!
+      end
+
+      def validate_request_size!
+        RequestSizeLimit.validate_max_bytes!(@max_request_bytes)
       end
 
       # Fail closed when a token was explicitly supplied (via --token,

@@ -13,6 +13,13 @@ Back to [Documentation Index](index.md) | [README](../README.md)
   `403 Forbidden`.
 - **CSRF protection:** All state-mutating requests (`POST`, `DELETE`) require a valid CSRF token (`X-CSRF-Token` header
   or form parameter) issued by Roda `route_csrf`. Missing or invalid tokens return `403 Forbidden`.
+- **Request-size cap:** Entity-bearing requests (`POST`, `PUT`, `PATCH`, `DELETE`) are capped at 1 MiB
+  (1,048,576 bytes) by default. Oversized bodies — whether declared via `Content-Length` or actually streamed —
+  are rejected with `413 Payload Too Large` before routing or CSRF handling, so prompt, goal, approval-answer,
+  and history-resume/partial endpoints cannot be abused for memory/CPU exhaustion. Configure the cap with
+  `Rubik::Web::App.build(..., max_request_bytes:)`, `Rubik::Web::Server.new(..., max_request_bytes:)`, or the
+  `bin/rubik-web --max-request-bytes BYTES` flag; the value must be a positive integer. Body-less requests
+  (`GET`, including the SSE stream) are unaffected.
 - **Remote authentication:** Loopback mode has no auth middleware. When `--allow-remote` is set with `--token <TOKEN>`
   (or `RUBIK_WEB_TOKEN`), `BrowserAuth` accepts either `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring
   `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS). A browser gets the cookie
@@ -218,4 +225,5 @@ Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
 | `404` | Unknown session, approval, snapshot, or transcript |
 | `409` | Overlapping turn, active-turn conflict, apply conflict, or already-resolved approval |
 | `410` | Session has been disposed |
+| `413` | Request body exceeds the configured `max_request_bytes` cap (default 1 MiB) |
 | `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, or path outside workspace) |
