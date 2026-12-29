@@ -94,7 +94,7 @@ class TestSecurityApproval < Minitest::Test
     assert_equal "approve", JSON.parse(last_response.body)["approval"]["decision"]
 
     wait_until(timeout: 5.0, message: "Timed out waiting for turn_completed SSE frame") do
-      frames.join.include?("event: turn_completed")
+      sse_text(frames).include?("event: turn_completed")
     end
 
     events = parse_sse_events(frames)
@@ -137,7 +137,7 @@ class TestSecurityApproval < Minitest::Test
     assert_equal "deny", JSON.parse(last_response.body)["approval"]["decision"]
 
     wait_until(timeout: 5.0, message: "Timed out waiting for turn_completed SSE frame") do
-      frames.join.include?("event: turn_completed")
+      sse_text(frames).include?("event: turn_completed")
     end
 
     events = parse_sse_events(frames)
@@ -181,13 +181,13 @@ class TestSecurityApproval < Minitest::Test
     refute_includes last_response.body, secret
 
     wait_until(timeout: 5.0, message: "Timed out waiting for approval_requested SSE frame") do
-      frames.join.include?("event: approval_requested")
+      sse_text(frames).include?("event: approval_requested")
     end
     requested = parse_sse_events(frames).find { |ev| ev[:event] == "approval_requested" }
     refute_nil requested
     assert_equal pending[:id], requested[:data]["id"]
     refute_includes requested[:data]["title"], secret
-    refute_includes frames.join, secret
+    refute_includes sse_text(frames), secret
 
     post "/sessions/#{SESSION_ID}/approvals/#{pending[:id]}",
          JSON.generate(decision: "deny"),
@@ -223,7 +223,8 @@ class TestSecurityApproval < Minitest::Test
     }
   end
 
-  def wait_for_pending(timeout: 5.0)
+  # Allow headroom for first-time tree-sitter grammar download on cold caches.
+  def wait_for_pending(timeout: 15.0)
     wait_until(timeout: timeout, message: "Timed out waiting for approval_requested") do
       @session.approval_broker.pending.first
     end
@@ -239,15 +240,22 @@ class TestSecurityApproval < Minitest::Test
     assert_equal "text/event-stream; charset=utf-8", headers["content-type"]
 
     frames = []
-    @sse_thread = Thread.new { body.each { |chunk| frames << chunk } }
+    @frames_mutex = Mutex.new
+    @sse_thread = Thread.new do
+      body.each { |chunk| @frames_mutex.synchronize { frames << chunk } }
+    end
     wait_until(timeout: 2.0, message: "Timed out waiting for SSE subscriber") do
       @session.broadcaster.subscriber_count == 1
     end
     frames
   end
 
+  def sse_text(frames)
+    @frames_mutex.synchronize { frames.join }
+  end
+
   def parse_sse_events(frames)
-    frames.join.scan(/event: (\w+)\ndata: (.+)\n\n/).map do |name, json|
+    sse_text(frames).scan(/event: (\w+)\ndata: (.+)\n\n/).map do |name, json|
       { event: name, data: JSON.parse(json) }
     end
   end
