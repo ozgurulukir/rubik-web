@@ -10,20 +10,33 @@ import { renderApprovalCard } from "./approvals.js";
 import { closeMobileSidebar } from "./sidebar.js";
 
 export async function hydrateActiveSession() {
+  // Same sequence guard as syncAfterReconnect: if an SSE turn/chunk
+  // arrived while the fetches were in flight, this snapshot is stale
+  // and must not overwrite the live DOM (renderTranscriptMessages
+  // clears the timeline, which would drop those chunks).
+  const requestId = ++state.hydrateRequestId;
+  const turnSeqAtStart = state.turnEventSeq;
+  const chunkSeqAtStart = state.streamChunkSeq;
+  const isStale = () => requestId !== state.hydrateRequestId
+    || state.turnEventSeq !== turnSeqAtStart
+    || state.streamChunkSeq !== chunkSeqAtStart;
   try {
     const [statusRes, transcriptRes, approvalsRes] = await Promise.all([
       fetch(`/sessions/${encodeURIComponent(sessionId)}/status`),
       fetch(`/sessions/${encodeURIComponent(sessionId)}/transcript`),
       fetch(`/sessions/${encodeURIComponent(sessionId)}/approvals`)
     ]);
+    if (isStale()) return;
 
     if (statusRes.ok) {
       const statusData = await statusRes.json();
+      if (isStale()) return;
       if (statusData.turn_active) setTurnBusy(true);
     }
 
     if (transcriptRes.ok) {
       const tData = await transcriptRes.json();
+      if (isStale()) return;
       const msgs = Array.isArray(tData.messages) ? tData.messages : [];
       if (msgs.some((m) => (m.role === "user" || m.role === "assistant") && (m.content || "").trim())) {
         renderTranscriptMessages(msgs);
@@ -32,6 +45,7 @@ export async function hydrateActiveSession() {
 
     if (approvalsRes.ok) {
       const aData = await approvalsRes.json();
+      if (isStale()) return;
       const pending = Array.isArray(aData.approvals) ? aData.approvals : [];
       pending.forEach((item) => renderApprovalCard(item));
     }
@@ -298,6 +312,8 @@ export async function refreshHistory() {
 }
 
 export function bindSessions() {
+  if (bindSessions._bound) return;
+  bindSessions._bound = true;
   if (els.historySearch) {
     els.historySearch.addEventListener("input", () => {
       state.historyQuery = els.historySearch.value;

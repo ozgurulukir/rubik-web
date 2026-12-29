@@ -124,6 +124,8 @@ export function closePalette() {
 }
 
 export function bindPalette() {
+  if (bindPalette._bound) return;
+  bindPalette._bound = true;
   if (els.btnOpenPalette) els.btnOpenPalette.addEventListener("click", openPalette);
   if (els.palette) {
     els.palette.addEventListener("click", (ev) => {

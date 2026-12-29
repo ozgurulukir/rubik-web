@@ -56,6 +56,8 @@ export function restoreSidebarPreference() {
 }
 
 export function bindSidebar() {
+  if (bindSidebar._bound) return;
+  bindSidebar._bound = true;
   if (els.btnMenu) els.btnMenu.addEventListener("click", toggleSidebar);
   if (els.btnCollapseSidebar) els.btnCollapseSidebar.addEventListener("click", toggleSidebar);
   if (els.sidebarBackdrop) {

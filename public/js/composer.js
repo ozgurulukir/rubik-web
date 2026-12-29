@@ -130,6 +130,8 @@ export async function refreshModels() {
 }
 
 export function bindComposer() {
+  if (bindComposer._bound) return;
+  bindComposer._bound = true;
   if (els.btnPlanMode) {
     els.btnPlanMode.addEventListener("click", () => {
       state.planOnly = !state.planOnly;

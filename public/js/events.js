@@ -2,7 +2,7 @@
 
 import { els, state, sessionId } from "./context.js";
 import { showToast } from "./toast.js";
-import { flushStreamingRender, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
+import { finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
 import { refreshSnapshots } from "./buffer_recovery.js";
@@ -114,7 +114,7 @@ export function connectEvents() {
     const started = parseData(ev);
     if (!isActiveSessionEvent(started)) return;
     state.turnEventSeq += 1;
-    flushStreamingRender();
+    finalizeStreamingMessage();
     state.diffAutoOpenPending = true;
     state.subagentAutoOpenPending = true;
     setTurnBusy(true);
@@ -135,6 +135,8 @@ export function connectEvents() {
     if (!isActiveSessionEvent(data)) return;
     const text = data.text || data.content || data.delta || "";
     if (!text) return;
+    // Bumped on every live chunk so a late hydrate snapshot is detectably stale.
+    state.streamChunkSeq += 1;
     ensureAssistantMessage();
     state.currentAssistantText += text;
     scheduleStreamingRender();
@@ -142,7 +144,7 @@ export function connectEvents() {
 
   source.addEventListener("chunk_end", (ev) => {
     if (!isActiveSessionEvent(parseData(ev))) return;
-    flushStreamingRender();
+    finalizeStreamingMessage();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
       lastChunkEndText = state.currentAssistantText;
@@ -179,7 +181,7 @@ export function connectEvents() {
       ensureAssistantMessage();
       state.currentAssistantText = data.output;
     }
-    flushStreamingRender();
+    finalizeStreamingMessage();
     if (state.currentAssistantEl) {
       addMessageActions(state.currentAssistantEl, state.currentAssistantText);
     }
@@ -195,7 +197,7 @@ export function connectEvents() {
   source.addEventListener("turn_cancelled", (ev) => {
     if (!isActiveSessionEvent(parseData(ev))) return;
     state.turnEventSeq += 1;
-    flushStreamingRender();
+    finalizeStreamingMessage();
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     finalizeRunningTools("cancelled");
@@ -208,7 +210,7 @@ export function connectEvents() {
     const data = parseData(ev);
     if (!isActiveSessionEvent(data)) return;
     state.turnEventSeq += 1;
-    flushStreamingRender();
+    finalizeStreamingMessage();
     state.currentAssistantEl = null;
     state.currentAssistantText = "";
     finalizeRunningTools("error");

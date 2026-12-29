@@ -8,7 +8,9 @@ import { isPaletteOpen } from "./palette.js";
 
 export function renderApprovalCard(data) {
   const id = data.id;
-  if (!id || state.approvalCards.has(id)) return;
+  // De-dupe across hydrate + SSE: a card already in the DOM (or already
+  // queued in the map) must not render twice.
+  if (!id || state.approvalCards.has(id) || document.querySelector(`[data-approval-id="${CSS.escape(String(id))}"]`)) return;
   clearTimelineEmpty();
 
   const kind = data.kind || "approval";
