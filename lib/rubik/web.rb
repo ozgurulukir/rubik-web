@@ -2,6 +2,7 @@
 
 require "rubik"
 require_relative "web/version"
+require_relative "web/content_security_policy"
 
 module Rubik
   module Web

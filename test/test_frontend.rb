@@ -305,6 +305,8 @@ class TestFrontend < Minitest::Test
     assert_includes csp, "default-src 'self'"
     assert_includes csp, "script-src 'self'"
     assert_includes csp, "style-src 'self'"
+    assert_includes csp, "form-action 'self'"
+    assert_includes csp, "worker-src 'self'"
     refute_includes csp, "unsafe-eval"
     refute_includes csp, "unsafe-inline"
 

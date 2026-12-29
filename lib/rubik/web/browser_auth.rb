@@ -4,6 +4,7 @@ require "digest"
 require "openssl"
 require "rack/utils"
 require "securerandom"
+require_relative "content_security_policy"
 
 module Rubik
   module Web
@@ -19,9 +20,7 @@ module Rubik
       BEARER_PATTERN = /\ABearer\s++(.+)\z/i
       HEX_PATTERN = /\A[0-9a-f.]+\z/
       SECURITY_HEADERS = {
-        "content-security-policy" => "default-src 'self'; script-src 'self'; style-src 'self'; " \
-                                     "img-src 'self' data:; font-src 'self'; connect-src 'self'; " \
-                                     "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        "content-security-policy" => ContentSecurityPolicy::VALUE,
         "x-content-type-options" => "nosniff",
         "x-frame-options" => "DENY",
         "referrer-policy" => "no-referrer",

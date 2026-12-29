@@ -4,6 +4,7 @@ require "rack/protection/host_authorization"
 require "rack/utils"
 require "roda"
 require "securerandom"
+require_relative "content_security_policy"
 
 module Rubik
   module Web
@@ -57,9 +58,7 @@ module Rubik
              "x-content-type-options" => "nosniff",
              "x-frame-options" => "DENY",
              "referrer-policy" => "no-referrer",
-             "content-security-policy" => "default-src 'self'; script-src 'self'; style-src 'self'; " \
-                                          "img-src 'self' data:; font-src 'self'; connect-src 'self'; " \
-                                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+             "content-security-policy" => ContentSecurityPolicy::VALUE
       plugin :sessions,
              secret: SecureRandom.hex(64),
              cookie_options: { httponly: true, same_site: :lax }

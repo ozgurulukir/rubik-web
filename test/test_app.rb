@@ -155,9 +155,12 @@ class TestApp < Minitest::Test
     assert_includes csp, "img-src 'self' data:"
     refute_includes csp, "https:"
     assert_includes csp, "connect-src 'self'"
+    assert_includes csp, "form-action 'self'"
+    assert_includes csp, "worker-src 'self'"
     assert_includes csp, "object-src 'none'"
     assert_includes csp, "base-uri 'self'"
     assert_includes csp, "frame-ancestors 'none'"
+    assert_equal Rubik::Web::ContentSecurityPolicy::VALUE, csp
   end
 
   def test_static_assets_have_cache_control_but_html_does_not
