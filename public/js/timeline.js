@@ -50,10 +50,21 @@ export function setTurnBusy(busy) {
   document.querySelectorAll(".history-link").forEach((btn) => { btn.disabled = busy; });
   if (els.btnNewSession) els.btnNewSession.disabled = busy;
   updateSendState();
+  const sendWasFocused = els.btnSend && document.activeElement === els.btnSend;
+  const stopWasFocused = els.btnStop && document.activeElement === els.btnStop;
   els.btnSend.classList.toggle("hidden", busy);
   if (els.btnStop) {
     els.btnStop.disabled = !busy;
     els.btnStop.classList.toggle("hidden", !busy);
+  }
+  // Hiding the focused Send button would drop focus to <body>; move it to
+  // the Stop button that replaces it while busy, and back to the prompt
+  // input when the turn ends and Send is hidden no more.
+  if (busy && sendWasFocused && els.btnStop && !els.btnStop.disabled) {
+    els.btnStop.focus();
+  } else if (!busy && stopWasFocused && els.btnStop && document.contains(els.btnStop) &&
+             els.promptInput) {
+    els.promptInput.focus();
   }
   if (!busy) hideThinking();
   // Keep polling while the Subagents tab is visible: background
@@ -68,7 +79,7 @@ export function showThinking(label) {
   clearTimelineEmpty();
   const row = document.createElement("div");
   row.className = "thinking-row";
-  row.setAttribute("aria-live", "polite");
+  // No nested aria-live: the timeline (role="log") already announces additions.
   row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
   row.querySelector(".thinking-label").textContent = label || "Rubik is thinking";
   els.timeline.appendChild(row);
@@ -95,7 +106,7 @@ export function showTranscriptLoading() {
   clearTimelineEmpty();
   const row = document.createElement("div");
   row.className = "thinking-row transcript-loading-row";
-  row.setAttribute("aria-live", "polite");
+  // No nested aria-live: the timeline (role="log") already announces additions.
   row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
   row.querySelector(".thinking-label").textContent = "Loading conversation…";
   els.timeline.appendChild(row);
@@ -144,11 +155,24 @@ export function ensureAssistantMessage() {
 
   const card = document.createElement("article");
   card.className = "message message-assistant";
-  card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body"></div>`;
+  // Streaming body lives outside the timeline live region until finalize:
+  // mutations here must not make role="log" re-announce partial text.
+  card.innerHTML = `<div class="message-role">Rubik</div><div class="message-body" aria-live="off"></div>`;
   els.timeline.appendChild(card);
   state.currentAssistantEl = card;
   state.currentAssistantText = "";
   return card;
+}
+
+// Full re-parse is O(n^2) over a long stream. Keep short replies at
+// every animation frame, but throttle long ones to ~8 renders/sec.
+const STREAM_SHORT_LIMIT = 4000;
+const STREAM_LONG_INTERVAL_MS = 120;
+
+function streamRenderIntervalMs() {
+  return String(state.currentAssistantText || "").length > STREAM_SHORT_LIMIT
+    ? STREAM_LONG_INTERVAL_MS
+    : 0;
 }
 
 export function renderStreamingMessage() {
@@ -157,7 +181,20 @@ export function renderStreamingMessage() {
   const body = card.querySelector(".message-body");
   if (!body) return;
   body.innerHTML = renderMarkdown(state.currentAssistantText);
+  state.streamLastRenderAt = Date.now();
   scrollTimeline();
+}
+
+// Single announcement point: restores the body to the timeline live
+// region and renders the final markdown once. Call before detaching
+// state.currentAssistantEl (chunk_end / turn_completed / cancelled / error).
+export function finalizeStreamingMessage() {
+  cancelScheduledStreamingRender();
+  const card = state.currentAssistantEl;
+  if (!card || !card.isConnected) return;
+  const body = card.querySelector(".message-body");
+  if (body) body.removeAttribute("aria-live");
+  renderStreamingMessage();
 }
 
 export function cancelScheduledStreamingRender() {
@@ -166,6 +203,10 @@ export function cancelScheduledStreamingRender() {
       window.cancelAnimationFrame(state.streamRafId);
     }
     state.streamRafId = null;
+  }
+  if (state.streamTimerId !== null) {
+    window.clearTimeout(state.streamTimerId);
+    state.streamTimerId = null;
   }
 }
 
@@ -179,7 +220,18 @@ export function scheduleStreamingRender() {
     renderStreamingMessage();
     return;
   }
-  if (state.streamRafId !== null) return;
+  if (state.streamRafId !== null || state.streamTimerId !== null) return;
+  const intervalMs = streamRenderIntervalMs();
+  const waitMs = intervalMs - (Date.now() - state.streamLastRenderAt);
+  if (waitMs > 0) {
+    // Long output: coalesce chunks for up to STREAM_LONG_INTERVAL_MS
+    // instead of a full markdown re-parse on every frame.
+    state.streamTimerId = window.setTimeout(() => {
+      state.streamTimerId = null;
+      scheduleStreamingRender();
+    }, waitMs);
+    return;
+  }
   const rafId = window.requestAnimationFrame(() => {
     if (state.streamRafId === rafId) state.streamRafId = null;
     renderStreamingMessage();
@@ -216,6 +268,8 @@ export function setGreeting() {
 }
 
 export function bindTimeline() {
+  if (bindTimeline._bound) return;
+  bindTimeline._bound = true;
   els.timeline.addEventListener("scroll", () => {
     state.stickToBottom = isNearBottom();
     updateScrollButton();

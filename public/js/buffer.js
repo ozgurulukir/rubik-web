@@ -230,6 +230,8 @@ export async function discardBuffer(paths = null) {
 }
 
 export function bindBuffer() {
+  if (bindBuffer._bound) return;
+  bindBuffer._bound = true;
   els.btnApplyAll.addEventListener("click", () => applyBuffer(false));
   els.btnDiscardAll.addEventListener("click", () => {
     if (els.btnDiscardAll._confirmTimer) {

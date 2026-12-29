@@ -19,6 +19,8 @@ import { refreshStatusPanels } from "./diagnostics.js";
 import { connectEvents, disconnectEvents } from "./events.js";
 
 function bindGlobalKeys() {
+  if (bindGlobalKeys._bound) return;
+  bindGlobalKeys._bound = true;
   document.addEventListener("keydown", (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
@@ -80,7 +82,8 @@ function bindGlobalKeys() {
   });
 }
 
-if (appEl) {
+if (appEl && appEl.dataset.rubikBooted !== "true") {
+  appEl.dataset.rubikBooted = "true";
   bindTheme();
   bindSidebar();
   bindTimeline();
@@ -99,6 +102,9 @@ if (appEl) {
   applyTheme(readStoredTheme());
   restoreSidebarPreference();
   setGreeting();
+  // connectEvents closes any existing source first; disconnect here too
+  // so a duplicate boot can never leave two EventSources feeding chunks.
+  disconnectEvents();
   connectEvents();
   hydrateActiveSession();
   refreshBuffer();

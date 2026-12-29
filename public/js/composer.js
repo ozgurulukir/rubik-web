@@ -9,31 +9,37 @@ import { syncComposerMode } from "./goal.js";
 
 let modelEntries = [];
 let activeModelIndex = 0;
-let focusedModelIndex = -1;
+let activeDescendantIndex = -1;
 
 function closeModelMenu(restoreFocus = false) {
   if (!els.modelMenu || !els.modelSelect) return;
   if (els.modelMenu.classList.contains("hidden")) return;
   els.modelMenu.classList.add("hidden");
   els.modelSelect.setAttribute("aria-expanded", "false");
-  focusedModelIndex = -1;
+  els.modelSelect.removeAttribute("aria-activedescendant");
+  activeDescendantIndex = -1;
   if (restoreFocus) els.modelSelect.focus();
 }
 
-function setFocusedOption(idx) {
-  if (!els.modelMenu) return;
+function setActiveDescendant(idx) {
+  if (!els.modelMenu || !els.modelSelect) return;
   const items = els.modelMenu.querySelectorAll(".composer-select-option");
   if (items.length === 0) return;
-  focusedModelIndex = ((idx % items.length) + items.length) % items.length;
-  items.forEach((btn, i) => btn.classList.toggle("is-active", i === focusedModelIndex));
-  items[focusedModelIndex].scrollIntoView({ block: "nearest" });
+  activeDescendantIndex = ((idx % items.length) + items.length) % items.length;
+  items.forEach((btn, i) => {
+    btn.classList.toggle("is-active", i === activeDescendantIndex);
+    btn.setAttribute("aria-selected", String(i === activeModelIndex));
+  });
+  const activeEl = items[activeDescendantIndex];
+  if (activeEl.id) els.modelSelect.setAttribute("aria-activedescendant", activeEl.id);
+  activeEl.scrollIntoView({ block: "nearest" });
 }
 
 function openModelMenu() {
   if (!els.modelMenu || !els.modelSelect || modelEntries.length === 0) return;
   els.modelMenu.classList.remove("hidden");
   els.modelSelect.setAttribute("aria-expanded", "true");
-  setFocusedOption(activeModelIndex >= 0 ? activeModelIndex : 0);
+  setActiveDescendant(activeModelIndex >= 0 ? activeModelIndex : 0);
 }
 
 async function selectModelEntry(index) {
@@ -65,6 +71,8 @@ function renderModelMenu() {
     li.setAttribute("role", "presentation");
     const btn = document.createElement("button");
     btn.type = "button";
+    btn.id = `model-option-${index}`;
+    btn.tabIndex = -1;
     btn.className = "composer-select-option";
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(index === activeModelIndex));
@@ -87,6 +95,13 @@ function renderModelMenu() {
   const active = modelEntries[activeModelIndex];
   if (active && els.modelSelectLabel) {
     els.modelSelectLabel.textContent = `${active.name} (${active.role})`;
+  }
+  if (!els.modelMenu.classList.contains("hidden") && els.modelSelect) {
+    if (modelEntries.length === 0) {
+      closeModelMenu();
+    } else {
+      setActiveDescendant(activeDescendantIndex >= 0 ? activeDescendantIndex : activeModelIndex);
+    }
   }
 }
 
@@ -115,6 +130,8 @@ export async function refreshModels() {
 }
 
 export function bindComposer() {
+  if (bindComposer._bound) return;
+  bindComposer._bound = true;
   if (els.btnPlanMode) {
     els.btnPlanMode.addEventListener("click", () => {
       state.planOnly = !state.planOnly;
@@ -191,15 +208,27 @@ export function bindComposer() {
       if (ev.key === "ArrowDown") {
         ev.preventDefault();
         if (!isOpen) openModelMenu();
-        else setFocusedOption(focusedModelIndex + 1);
+        else setActiveDescendant(activeDescendantIndex + 1);
       } else if (ev.key === "ArrowUp") {
         ev.preventDefault();
+        if (!isOpen) {
+          openModelMenu();
+          setActiveDescendant(modelEntries.length - 1);
+        } else {
+          setActiveDescendant(activeDescendantIndex - 1);
+        }
+      } else if (ev.key === "Home") {
+        ev.preventDefault();
         if (!isOpen) openModelMenu();
-        else setFocusedOption(focusedModelIndex - 1);
+        setActiveDescendant(0);
+      } else if (ev.key === "End") {
+        ev.preventDefault();
+        if (!isOpen) openModelMenu();
+        setActiveDescendant(modelEntries.length - 1);
       } else if (ev.key === "Enter" || ev.key === " ") {
-        if (isOpen && focusedModelIndex >= 0) {
+        if (isOpen && activeDescendantIndex >= 0) {
           ev.preventDefault();
-          selectModelEntry(focusedModelIndex);
+          selectModelEntry(activeDescendantIndex);
         }
       } else if (ev.key === "Escape" && isOpen) {
         ev.preventDefault();

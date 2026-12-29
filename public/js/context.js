@@ -94,7 +94,9 @@ export const els = {
   btnQualityLint: document.getElementById("btn-quality-lint"),
   btnQualityFormat: document.getElementById("btn-quality-format"),
   qualityStatus: document.getElementById("quality-status"),
-  qualityOutput: document.getElementById("quality-output")
+  qualityOutput: document.getElementById("quality-output"),
+  historyResults: document.getElementById("history-results-live"),
+  confirmLiveRegion: document.getElementById("confirm-live-region")
 };
 
 export const state = {
@@ -129,6 +131,10 @@ export const state = {
   thinkingEl: null,
   diffAutoOpenPending: false,
   streamRafId: null,
+  streamTimerId: null,
+  streamLastRenderAt: 0,
+  streamChunkSeq: 0,
+  hydrateRequestId: 0,
   lastDiffFormat: null,
   sseDisconnected: false,
   sseReconnectTimer: null,

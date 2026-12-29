@@ -4,9 +4,24 @@ import { appEl, els } from "./context.js";
 import { SIDEBAR_STORAGE_KEY } from "./util.js";
 import { createNewSession } from "./sessions.js";
 
-export function closeMobileSidebar() {
+function activeElementInSidebar() {
+  const active = document.activeElement;
+  return Boolean(active && active.closest && active.closest("#sidebar"));
+}
+
+function returnFocusToMenu() {
+  if (els.btnMenu) els.btnMenu.focus();
+}
+
+// Every mobile close path (backdrop click, transcript selection, Escape,
+// toggle button) returns focus to the menu button instead of dropping it
+// on <body> when the focused sidebar content is hidden.
+export function closeMobileSidebar({ restoreFocus = false } = {}) {
+  if (!appEl.classList.contains("sidebar-open")) return;
+  const focusWasInSidebar = activeElementInSidebar();
   appEl.classList.remove("sidebar-open");
   if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", "false");
+  if (restoreFocus || focusWasInSidebar) returnFocusToMenu();
 }
 
 export function toggleSidebar() {
@@ -14,6 +29,7 @@ export function toggleSidebar() {
     const open = appEl.classList.toggle("sidebar-open");
     if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(open));
     if (open && els.btnNewSession) els.btnNewSession.focus();
+    if (!open && activeElementInSidebar()) returnFocusToMenu();
   } else {
     const collapsed = appEl.classList.toggle("sidebar-collapsed");
     if (els.btnMenu) els.btnMenu.setAttribute("aria-expanded", String(!collapsed));
@@ -22,6 +38,9 @@ export function toggleSidebar() {
     } catch (_err) {
       // Ignore storage errors in restricted browsing contexts.
     }
+    // Collapsing hides the sidebar (including the collapse button itself),
+    // so move focus back to the always-visible menu toggle.
+    if (collapsed && activeElementInSidebar()) returnFocusToMenu();
   }
 }
 
@@ -37,8 +56,12 @@ export function restoreSidebarPreference() {
 }
 
 export function bindSidebar() {
+  if (bindSidebar._bound) return;
+  bindSidebar._bound = true;
   if (els.btnMenu) els.btnMenu.addEventListener("click", toggleSidebar);
   if (els.btnCollapseSidebar) els.btnCollapseSidebar.addEventListener("click", toggleSidebar);
-  if (els.sidebarBackdrop) els.sidebarBackdrop.addEventListener("click", closeMobileSidebar);
+  if (els.sidebarBackdrop) {
+    els.sidebarBackdrop.addEventListener("click", () => closeMobileSidebar({ restoreFocus: true }));
+  }
   if (els.btnNewSession) els.btnNewSession.addEventListener("click", createNewSession);
 }

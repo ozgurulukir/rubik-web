@@ -124,6 +124,8 @@ export function closePalette() {
 }
 
 export function bindPalette() {
+  if (bindPalette._bound) return;
+  bindPalette._bound = true;
   if (els.btnOpenPalette) els.btnOpenPalette.addEventListener("click", openPalette);
   if (els.palette) {
     els.palette.addEventListener("click", (ev) => {
@@ -153,13 +155,22 @@ export function bindPalette() {
       renderPalette();
     });
     els.paletteInput.addEventListener("keydown", (ev) => {
+      const count = state.paletteItems.length;
       if (ev.key === "ArrowDown") {
         ev.preventDefault();
-        state.paletteIndex = Math.min(state.paletteIndex + 1, state.paletteItems.length - 1);
+        if (count > 0) state.paletteIndex = (state.paletteIndex + 1) % count;
         renderPaletteActive();
       } else if (ev.key === "ArrowUp") {
         ev.preventDefault();
-        state.paletteIndex = Math.max(state.paletteIndex - 1, 0);
+        if (count > 0) state.paletteIndex = (state.paletteIndex - 1 + count) % count;
+        renderPaletteActive();
+      } else if (ev.key === "Home") {
+        ev.preventDefault();
+        if (count > 0) state.paletteIndex = 0;
+        renderPaletteActive();
+      } else if (ev.key === "End") {
+        ev.preventDefault();
+        if (count > 0) state.paletteIndex = count - 1;
         renderPaletteActive();
       } else if (ev.key === "Enter") {
         ev.preventDefault();

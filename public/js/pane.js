@@ -118,6 +118,8 @@ export function stopStatusPolling() {
 }
 
 export function bindPane() {
+  if (bindPane._bound) return;
+  bindPane._bound = true;
   if (els.btnToggleDiff) {
     els.btnToggleDiff.addEventListener("click", () => {
       if (!isPaneOpen()) {
