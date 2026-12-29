@@ -130,6 +130,8 @@ Output is stripped of ANSI escape sequences and control characters, redacted wit
 | `GET` | `/sessions/:id/models` | List configured models/roles and active selection (secrets stripped) |
 | `POST` | `/sessions/:id/model` | Switch active model/role for the session |
 | `GET` | `/sessions/:id/subagents` | Return snapshot of recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status, and result (`live`) |
+| `GET` | `/sessions/:id/tasks` | Read-only list of session background tasks and recent log tails (`PayloadSanitizer`-redacted) |
+| `GET` | `/sessions/:id/dmesg` | Read-only tail of the session kernel `dmesg` ring (`?limit=`, default 50, max 200; redacted) |
 
 ### HTML Partials (htmx 4)
 
@@ -148,9 +150,9 @@ requires CSRF (`403`), unknown sessions return `404`, and disposed sessions retu
 | `POST` | `/sessions/:id/partials/cancel` | Cancel the active turn or goal run (`rubik:turn-cancel-result`) |
 | `GET` / `POST` | `/sessions/:id/partials/buffer`, `/apply`, `/discard` | Staged files strip, conflict banner, and OOB toolbar/sidebar counts |
 | `GET` / `POST` | `/sessions/:id/partials/buffer_recovery`, `/undo`, `/rollback`, `/auto_apply` | Snapshot list, undo/rollback, and in-memory auto-apply controls |
-| `GET` / `POST` | `/sessions/:id/partials/history`, `/:target_id/resume`, `DELETE /:target_id`, `POST /sessions/new` | History list with search, OOB count announcement, and `HX-Redirect` to `/sessions/:id` |
+| `GET` / `POST` | `/sessions/:id/partials/history`, `POST .../history/:target_id/resume`, `DELETE .../history/:target_id`, `POST .../sessions/new` | History list with search, OOB count announcement, and `HX-Redirect` to `/sessions/:id` |
 | `GET` / `POST` | `/sessions/:id/partials/approvals/:approval_id` | Inline approval and `ask_user` card rendering/resolution |
-| `GET` / `POST` | `/sessions/:id/partials/quality_actions`, `/goal`, `/goal/cancel` | Quality status, goal banner, and cancellation |
+| `GET` / `POST` | `/sessions/:id/partials/quality_actions`; `GET .../goal`; `POST .../goal/cancel` | Quality status/run, goal banner, and cancellation |
 | `GET` | `/sessions/:id/partials/subagents`, `/tasks`, `/dmesg` | Review drawer live status and diagnostics panels |
 
 ## Bang Commands
@@ -171,6 +173,7 @@ dispatched through `Rubik::REPL::CommandRunner` before the agent loop runs, usin
 | `!history [count]` | Show recent conversation messages |
 | `!subagents` | Show live subagent count and recent sanitized events |
 | `!context` | Show workspace index and AST symbol counts |
+| `!allow-cmd` | Operator-only command allowlist (`add\|list\|remove` token-prefix entries) |
 
 Multi-line blocks where every line is a bang command are dispatched line by line; a bang-first block mixing prose is
 refused. TTY-only names (`!quit`, `!exit`, `!paste`, `!replay`, `!verbose`, `!verbosity`, `!connect`, `!goal`, `!plan`)
@@ -202,3 +205,17 @@ Events streamed on `GET /sessions/:id/events` include:
   `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
 
 Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
+
+## Status Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `200` / `201` / `202` | Success / resource created / async turn or goal accepted |
+| `304` | Buffer unchanged (`If-None-Match` matched `ETag`) |
+| `400` | Invalid session id or request payload |
+| `401` | Missing or invalid remote auth credentials |
+| `403` | Invalid `Host` header, missing CSRF token, or failed `Origin` check |
+| `404` | Unknown session, approval, snapshot, or transcript |
+| `409` | Overlapping turn, active-turn conflict, apply conflict, or already-resolved approval |
+| `410` | Session has been disposed |
+| `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, or path outside workspace) |

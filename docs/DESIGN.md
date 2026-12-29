@@ -43,7 +43,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 
 ```mermaid
 flowchart LR
-    Browser["Browser (ES modules + diff2html + marked/hljs)"]
+    Browser["Browser (htmx 4 + hx-sse + ES modules + diff2html + marked/hljs)"]
     Puma["Puma 8 (Multi-threaded)"]
     Roda["Roda 3 App (HostAuth + CSRF + Routes)"]
     SessionMgr["SessionManager (Workspace Lock + Context)"]
@@ -129,8 +129,8 @@ call it directly. Instead:
    `:tool_call`, `:tool_result`, `:llm_retry`, `:malformed_tool_args`, etc.).
 2. `EventBus` subscriptions (`TURN_FINISHED`, `SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`, etc.) feed into the same
    session broadcaster.
-3. Each connected browser `EventSource` subscribes to the broadcaster via a per-client `Thread::Queue` and formats
-   events as JSON SSE frames (`event: ...`, `data: {...}`, `\n\n`).
+3. The browser's single `#sse-bridge` (`hx-sse:connect`, `fetch()` ReadableStream) subscribes to the broadcaster via
+   a per-client `Thread::Queue` and formats events as JSON SSE frames (`event: ...`, `data: {...}`, `\n\n`).
 4. Periodic `:keepalive` comments (`: keepalive\n\n`) every 15s keep connections healthy and detect dead clients
    quickly.
 
@@ -155,6 +155,7 @@ and component measurements.
 
 ### Vendored Assets (`public/vendor/`)
 
+- `htmx.min.js` + `hx-sse.min.js`
 - `diff2html.min.js` + `diff2html.min.css`
 - `marked.min.js`
 - `highlight.min.js` + `github-dark.min.css` (or theme CSS)
@@ -171,7 +172,7 @@ module entry so their globals (`marked`, `hljs`, `Diff2Html`, `htmx`) are ready 
 sub-imports cannot carry the entry files' `?v=` cache-busting token, static assets are served with
 `Cache-Control: public, max-age=0, must-revalidate`.
 
-### Partial & htmx 4 Conventions (Phase 1 Pilot)
+### Partial & htmx 4 Conventions
 
 Server-rendered HTML fragments live under `views/partials/_<name>.erb`, are built through `PartialPresenters` (reusing
 existing services so redaction and path confinement stay SSOT), and are served under `/sessions/:id/partials/*` with
@@ -185,7 +186,8 @@ partial endpoints.
   (nonce-free CSP has no `'unsafe-eval'` or `'unsafe-inline'`). Templates must never use `hx-on:*`, `js:` expressions
   in `hx-vals`/`hx-confirm`, `javascript:` URLs, JS filters in `hx-trigger`, inline `style=`, or inline `<script>`.
 - **Verified htmx 4.0.2 attributes:**
-  - Use `hx-disable="this"` (not htmx 2's `hx-disabled-elt`).
+  - Use `hx-disable="this"` on buttons (not htmx 2's `hx-disabled-elt`) and `hx-disable="find button[type=submit]"` on
+    `<form>` elements so submit controls actually disable during requests.
   - Use `hx-sync="this:replace"` or `hx-sync="#container:replace"` to supersede in-flight requests instead of manual
     `AbortController` + sequence counters; use `hx-sync="this:queue last"` (space-separated in htmx 4) on containers
     whose child buttons issue mutations (e.g., `#buffer-recovery`) so background SSE refreshes queue behind an
@@ -193,7 +195,7 @@ partial endpoints.
   - Use `hx-include="#selector"` to send form control values on button actions (e.g., snapshot rollback).
   - Use `hx-swap-oob="true"` (defaults to `outerHTML` in htmx 4) for sibling summary/badge updates inside list partials.
   - Use `implicitInheritance: false` (htmx 4 default): declare `hx-*` attributes directly on each issuing element.
-- **Global lifecycle hooks (`public/js/main.js`):**
+- **Global lifecycle hooks (`public/js/htmx_lifecycle.js`):**
   - `htmx:config:request` attaches `X-CSRF-Token` to same-origin requests via `ev.detail.ctx.request.headers`.
   - `htmx:before:request` skips `every` background polls when `document.hidden`, and skips `#dmesg-list` background
     refreshes (`load`, `every`, `rubik:refresh-status`) while the diagnostics tab is closed, while `visibilitychange`
@@ -203,11 +205,13 @@ partial endpoints.
     `#buffer-recovery` on non-GET `403`/`5xx` failures so controls revert to server truth. Intentional `404`/`409`/`422`
     HTML partials still swap so controls revert cleanly to server state.
   - Server `HX-Trigger` JSON headers bridge side effects to existing modules via `rubik:toast` (allowlisted kinds),
-    `rubik:buffer-refresh`, and `rubik:tasks-updated`.
+    `rubik:buffer-refresh`, `rubik:buffer-state`, `rubik:tasks-updated`, `rubik:subagents-updated`,
+    `rubik:model-switched`, `rubik:turn-accepted`, `rubik:turn-rejected`, `rubik:turn-cancel-result`,
+    `rubik:quality-completed`, and `rubik:refresh-*` panel-refresh events.
 - **Session disposal & CSRF:** Every `GET` partial returns `404` for unknown sessions and `410` for disposed sessions.
   Every `POST` partial action runs behind Roda `check_csrf!` (`403` on missing/invalid token) and returns `410` for
   disposed sessions.
-- **SSE connection limit (Phase 3 hybrid architecture):** Browsers cap HTTP/1.1 connections per origin (typically 6).
+- **SSE connection limit (hybrid architecture):** Browsers cap HTTP/1.1 connections per origin (typically 6).
   Every workspace page renders exactly **one** `#sse-bridge` element inside `#app` carrying
   `hx-sse:connect="/sessions/:id/events"` (`fetch()` ReadableStream under the hood, with built-in exponential backoff,
   jitter, and `pauseOnBackground: true`). Zero `window.EventSource` instances are opened.

@@ -59,7 +59,7 @@ With remote binding enabled, `BrowserAuth` accepts either:
 - an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS).
 
 Browsers obtain the cookie from the CSRF-guarded `/auth` login form (`GET /auth`, `POST /auth` → `303` redirect to `/`).
-This lets native `EventSource` connections and static assets authenticate without custom headers. The cookie carries an
+This lets the `hx-sse` streaming connection (`fetch()` ReadableStream) and static assets authenticate without custom headers. The cookie carries an
 HMAC-signed session value rather than the raw token, which stays server-side. Unauthenticated requests return
 `401 Unauthorized`.
 

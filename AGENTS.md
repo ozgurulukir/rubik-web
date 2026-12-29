@@ -1,9 +1,10 @@
 # AGENTS.md — rubik-web Engineering Guide & Invariants
 
 Pure-Ruby, zero-build Web UI gem for embedding the `rubik` AI coding agent runtime over
-**Roda 3 + Puma 8 + Rack 3 SSE + diff2html**.
+**Roda 3 + Puma 8 + Rack 3 SSE + htmx 4 (`hx-sse`) + diff2html**.
 
-See [README.md](README.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and
+See [README.md](README.md), [docs/api.md](docs/api.md), [docs/DESIGN.md](docs/DESIGN.md),
+[docs/TOOL_POLICY.md](docs/TOOL_POLICY.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and
 [.interface-design/system.md](.interface-design/system.md).
 
 ---
@@ -15,6 +16,7 @@ See [README.md](README.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/REQUIREMENTS
 - **Single test file:** `bundle exec ruby -Ilib -Itest test/test_<subject>.rb`
 - **Lint:** `bundle exec rubocop`
 - **Build gem:** `bundle exec rake build` (outputs `pkg/rubik-web-<version>.gem`)
+- **Compile docs site:** `cd website && bundle exec nanoc compile`
 - **Start local server:** `bundle exec bin/rubik-web --root /path/to/workspace`
 
 ---
@@ -54,8 +56,9 @@ Every change in this repository MUST preserve these invariants:
   concurrently by overlapping HTTP requests. Guard each workspace session with an explicit mutex / single-active-turn
   lock.
 - **SSE stream isolation:** Run `Loop#run` on a dedicated worker thread per turn and push `on_step` events through a
-  bounded `Thread::Queue` to the Rack 3 SSE stream. Always handle client disconnect (`IOError` / `Errno::EPIPE`) cleanly
-  and signal turn cancellation.
+  bounded `Thread::Queue` to the Rack 3 SSE stream. Keep a single `#sse-bridge` `hx-sse:connect` stream per workspace
+  tab, and handle client disconnect (`IOError` / `Errno::EPIPE` / `Errno::ECONNRESET`) cleanly by unsubscribing the
+  client queue (`broadcaster.unsubscribe(queue)`) without cancelling the in-flight turn.
 
 ### 4. Security-by-Default Invariant
 
@@ -67,6 +70,8 @@ Every change in this repository MUST preserve these invariants:
   `route_csrf`).
 - **No secrets in browser or logs:** Provider API keys and `SecretStore` values MUST never be serialized into HTML,
   JSON, SSE payloads, or logs.
+- **Strict CSP & ERB partial escaping:** Escape every interpolated value in `views/partials/_*.erb` with `h(...)`.
+  Keep nonce-free strict CSP (no `hx-on:*`, `js:` expressions, inline `style=`, inline `<script>`, or `hx-csp.min.js`).
 - **Workspace path confinement:** All file/diff/apply operations MUST go through `Rubik::Buffer::Manager` path
   sanitization — never read/write arbitrary filesystem paths from request parameters.
 

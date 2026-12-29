@@ -59,6 +59,7 @@ Open `http://127.0.0.1:4567` in your browser. Use `--open` to launch the default
 | `--allow-remote` | Allow non-loopback binding (requires `--token` or `RUBIK_WEB_TOKEN`) | `false` |
 | `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`) | `RUBIK_WEB_TOKEN` |
 | `--open` | Open the Web UI in the default browser | `false` |
+| `--allow-unsafe-tools` | Opt in to runtime synthesis / REPL tools (local-only; see Tool Exposure Policy) | `false` |
 | `-v`, `--version` | Print gem version and exit | — |
 
 ## Your first turn

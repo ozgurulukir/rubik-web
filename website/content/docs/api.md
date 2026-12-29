@@ -8,7 +8,7 @@ description: "Complete reference for rubik-web HTTP endpoints, security headers,
 # HTTP & SSE API Reference
 
 This page documents the HTTP and Server-Sent Events (SSE) surface exposed by `Rubik::Web::App` (`lib/rubik/web/app.rb`)
-in v0.4.0.
+in v0.6.0.
 
 ## Security & headers
 
@@ -29,7 +29,9 @@ in v0.4.0.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/` | Render the three-pane workspace HTML shell |
+| `GET` | `/` | Render the three-pane workspace HTML shell for the default session |
+| `GET` | `/sessions/:id` | Render the workspace HTML shell addressed directly to session `:id` (`Cache-Control: no-store`, `404` unknown, `410` disposed) |
+| `GET` | `/workspaces/:workspace_id/sessions/:id` | Render the workspace HTML shell validating the deterministic 12-char SHA-256 `workspace_id` (`404` mismatch/unknown, `410` disposed) |
 | `GET` | `/health` | Return JSON status (`ok`) and `rubik-web` version |
 
 ## Sessions & history
@@ -48,8 +50,8 @@ in v0.4.0.
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/:id/events` | Rack 3 SSE stream (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, 15s keepalive comments) |
-| `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). Returns `409 Conflict` if a turn is already active |
-| `POST` | `/sessions/:id/cancel` | Request cooperative cancellation of the currently active turn |
+| `POST` | `/sessions/:id/turns` | Start an agent turn (`prompt`, optional `model`, `plan_only`). A `prompt` beginning with `!` dispatches a headless bang command instead of invoking the LLM. Returns `409 Conflict` if a turn is already active |
+| `POST` | `/sessions/:id/cancel` | Request cooperative cancellation of the currently active turn or goal run |
 
 ## Virtual buffer (staged edits)
 
@@ -69,7 +71,8 @@ in v0.4.0.
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `POST` | `/sessions/:id/quality_actions` | Run an allowlisted `action` (`test`, `lint`, `format`) on optional workspace-confined `paths`; streams sanitized output over SSE (`409` while a turn is active) |
-| `POST` | `/sessions/:id/goals` | Start an async `goal_mode` run (`goal`, optional `model`, `steps`) on a dedicated worker thread (`202 Accepted`, `409` if a turn/goal is active) |
+| `GET` | `/sessions/:id/goals` | Return current goal status (`active`, sanitized `goal_state`, `ledger_enabled`) |
+| `POST` | `/sessions/:id/goals` | Start an async `goal_mode` run (`goal` or `prompt`, optional `model`, `steps`) on a dedicated worker thread (`202 Accepted`, `422` invalid/blank, `409` if a turn/goal is active) |
 | `POST` | `/sessions/:id/goals/cancel` | Request cooperative cancellation of the active goal run |
 
 ## Interactive approvals
@@ -89,6 +92,43 @@ in v0.4.0.
 | `GET` | `/sessions/:id/tasks` | Read-only list of session background tasks and recent log tails (`PayloadSanitizer`-redacted) |
 | `GET` | `/sessions/:id/dmesg` | Read-only tail of the session kernel `dmesg` ring (`?limit=`, default 50, max 200; redacted) |
 
+## HTML partials (htmx 4)
+
+Server-rendered HTML fragments live under `/sessions/:id/partials/*` (`Content-Type: text/html; charset=utf-8`,
+`Cache-Control: no-store`), leaving all JSON API endpoints above unchanged. Every `POST`/`DELETE` partial action
+requires CSRF (`403`), unknown sessions return `404`, and disposed sessions return `410`.
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/sessions/:id/partials/tool_card` | Render a sanitized tool-call / tool-result card (morphed in place via `outerMorph`) |
+| `POST` | `/sessions/:id/partials/message` | Render a sanitized user, assistant, or notice message fragment |
+| `GET` | `/sessions/:id/partials/transcript` | Render session history (optional `?target=<id>` read-only preview) with OOB title update |
+| `GET` | `/sessions/:id/partials/models` | Render accessible model/role listbox options (`role="option"`) |
+| `POST` | `/sessions/:id/partials/model` | Switch active model/role and emit OOB label updates + `rubik:model-switched` |
+| `POST` | `/sessions/:id/partials/turns` | Start a turn or goal run (`goal_mode=true`) from `#composer-form` (`202` / `409` / `422`) |
+| `POST` | `/sessions/:id/partials/cancel` | Cancel the active turn or goal run (`rubik:turn-cancel-result`) |
+| `GET` / `POST` | `/sessions/:id/partials/buffer`, `/apply`, `/discard` | Staged files strip, conflict banner, and OOB toolbar/sidebar counts |
+| `GET` / `POST` | `/sessions/:id/partials/buffer_recovery`, `/undo`, `/rollback`, `/auto_apply` | Snapshot list, undo/rollback, and in-memory auto-apply controls |
+| `GET` / `POST` | `/sessions/:id/partials/history`, `POST .../history/:target_id/resume`, `DELETE .../history/:target_id`, `POST .../sessions/new` | History list with search, OOB count announcement, and `HX-Redirect` to `/sessions/:id` |
+| `GET` / `POST` | `/sessions/:id/partials/approvals/:approval_id` | Inline approval and `ask_user` card rendering/resolution |
+| `GET` / `POST` | `/sessions/:id/partials/quality_actions`; `GET .../goal`; `POST .../goal/cancel` | Quality status/run, goal banner, and cancellation |
+| `GET` | `/sessions/:id/partials/subagents`, `/tasks`, `/dmesg` | Review drawer live status and diagnostics panels |
+
+## Bang commands
+
+A `prompt` starting with `!` sent to `POST /sessions/:id/turns` is parsed and dispatched through a headless-safe
+`Rubik::REPL::CommandRegistry` / `CommandRunner` before the agent loop runs (no LLM call): `!help`, `!status`,
+`!model`, `!diff`, `!buffers`, `!apply`, `!clear`, `!history`, `!subagents`, `!context`, and `!allow-cmd`
+(`add|list|remove` operator-only command allowlist entries). Multi-line bang-only blocks run line by line; TTY-only
+commands return an explicit unsupported message.
+
+## Tool exposure policy
+
+Web sessions enforce a default-safe tool policy disabling runtime synthesis, service mutation, and REPL command tools
+(`synthesize_tool`, `synthesize_command`, `unsynthesize`, `provide_service`, `repair_runtime_service`,
+`exec_repl_command`). Opt in locally only via `--allow-unsafe-tools` (or
+`Rubik::Web::Server.new(allow_unsafe_tools: true)`); browser requests cannot override this policy.
+
 ## SSE event types
 
 Events on `GET /sessions/:id/events` include:
@@ -98,7 +138,7 @@ Events on `GET /sessions/:id/events` include:
 - **Goals:** `goal_started`, `goal_progress`, `goal_ledger_updated`, `goal_completed`, `goal_cancelled`, `goal_failed`,
   `goal_finished`, `goal_suspended`
 - **Quality actions:** `quality_action_started`, `quality_action_output`, `quality_action_completed`
-- **Buffer updates:** `buffer_updated`
+- **Buffer & auto-apply:** `buffer_updated`, `auto_apply_failed`
 - **Approvals:** `approval_requested`, `approval_resolved`
 - **Subagents:** `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,
   `subagent_budget_exhausted`, `subagent_context_compacted`, `subagent_auto_apply_failed`, `subagent_question`
@@ -117,3 +157,5 @@ before serialization.
 | `403` | Invalid `Host` header, missing CSRF token or failed `Origin` check |
 | `404` | Unknown session, approval or transcript |
 | `409` | Overlapping turn, active-turn conflict or already-resolved approval |
+| `410` | Session has been disposed |
+| `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, or path outside workspace) |
