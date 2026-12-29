@@ -89,14 +89,20 @@ export async function resumeSession(sourceSessionId) {
 
 const CONFIRM_TIMEOUT_MS = 8000;
 
+let confirmAnnounceTimer = null;
+
 // Two-step destructive actions change a button label/title, which screen
 // readers don't announce on their own — push the change through the shared
 // aria-live region so the confirmation state is actually heard.
 function announceConfirmation(message) {
   const liveRegion = els.confirmLiveRegion || document.getElementById("confirm-live-region");
   if (!liveRegion) return;
+  if (confirmAnnounceTimer !== null) window.clearTimeout(confirmAnnounceTimer);
   liveRegion.textContent = "";
-  window.setTimeout(() => { liveRegion.textContent = message; }, 50);
+  confirmAnnounceTimer = window.setTimeout(() => {
+    confirmAnnounceTimer = null;
+    liveRegion.textContent = message;
+  }, 50);
 }
 
 function resetDeleteConfirm(btn) {
@@ -186,6 +192,7 @@ export async function deleteHistorySession(entryId, btn) {
 }
 
 let lastHistoryAnnouncement = null;
+let historyAnnounceTimer = null;
 
 function announceHistoryResults(count, query) {
   const liveRegion = els.historyResults || document.getElementById("history-results-live");
@@ -195,8 +202,12 @@ function announceHistoryResults(count, query) {
     : (count === 1 ? "1 conversation in history" : `${count} conversations in history`);
   if (message === lastHistoryAnnouncement) return;
   lastHistoryAnnouncement = message;
+  if (historyAnnounceTimer !== null) window.clearTimeout(historyAnnounceTimer);
   liveRegion.textContent = "";
-  window.setTimeout(() => { liveRegion.textContent = message; }, 50);
+  historyAnnounceTimer = window.setTimeout(() => {
+    historyAnnounceTimer = null;
+    liveRegion.textContent = message;
+  }, 50);
 }
 
 export function renderHistoryList() {

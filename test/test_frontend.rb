@@ -273,11 +273,15 @@ class TestFrontend < Minitest::Test
     assert_includes timeline, "els.btnStop.focus()"
 
     erb = File.read(File.expand_path("../views/index.erb", __dir__))
-    assert_includes erb, "theme-bootstrap.js"
+    assert_match(%r{/js/theme-bootstrap\.js\?v=<%= h\(asset_version\) %>}, erb)
     assert_includes erb, 'aria-describedby="composer-hint"'
     assert_includes erb, 'id="history-results-live"'
     assert_includes erb, 'id="confirm-live-region"'
     assert erb.index("theme-bootstrap.js") < erb.index("/app.css"),
            "Expected theme bootstrap to load before the main stylesheet (no FOUC)"
+    favicon_line = erb.lines.find { |line| line.include?('rel="icon"') }
+    refute_nil favicon_line
+    assert_equal 5, favicon_line.scan("%3Crect ").length,
+                 "Expected SVG favicon to keep its background tile and all 4 grid squares"
   end
 end

@@ -10,7 +10,8 @@
     var stored = window.localStorage.getItem("rubik-web-theme");
     if (stored === "light" || stored === "dark") {
       theme = stored;
-    } else if (window.matchMedia("(prefers-color-scheme: light)").matches) {
+    } else if (typeof window.matchMedia === "function" &&
+               window.matchMedia("(prefers-color-scheme: light)").matches) {
       theme = "light";
     }
   } catch (_err) {

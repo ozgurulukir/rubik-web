@@ -96,6 +96,13 @@ function renderModelMenu() {
   if (active && els.modelSelectLabel) {
     els.modelSelectLabel.textContent = `${active.name} (${active.role})`;
   }
+  if (!els.modelMenu.classList.contains("hidden") && els.modelSelect) {
+    if (modelEntries.length === 0) {
+      closeModelMenu();
+    } else {
+      setActiveDescendant(activeDescendantIndex >= 0 ? activeDescendantIndex : activeModelIndex);
+    }
+  }
 }
 
 export async function refreshModels() {
@@ -211,11 +218,11 @@ export function bindComposer() {
       } else if (ev.key === "Home") {
         ev.preventDefault();
         if (!isOpen) openModelMenu();
-        else setActiveDescendant(0);
+        setActiveDescendant(0);
       } else if (ev.key === "End") {
         ev.preventDefault();
         if (!isOpen) openModelMenu();
-        else setActiveDescendant(modelEntries.length - 1);
+        setActiveDescendant(modelEntries.length - 1);
       } else if (ev.key === "Enter" || ev.key === " ") {
         if (isOpen && activeDescendantIndex >= 0) {
           ev.preventDefault();
