@@ -1,6 +1,6 @@
 // Composer: submit, plan mode, model picker, stop, auto-grow.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { appendUserMessage, setTurnBusy, showThinking, appendNotice, updateSendState } from "./timeline.js";
@@ -47,7 +47,7 @@ async function selectModelEntry(index) {
   if (!entry) return;
   closeModelMenu(true);
   const payload = { role: entry.role, model: entry.name };
-  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/model`, payload);
+  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/model`, payload);
   if (!res.ok) {
     showToast(res.data.error || "Failed to switch model", "error");
     return;
@@ -108,7 +108,7 @@ function renderModelMenu() {
 export async function refreshModels() {
   if (!els.modelSelect) return;
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/models`);
+    const res = await fetch(`/sessions/${encodeURIComponent(getActiveSessionId())}/models`);
     if (!res.ok) return;
     const data = await res.json();
     modelEntries = Array.isArray(data.models) ? data.models : [];
@@ -161,7 +161,7 @@ export function bindComposer() {
 
     const endpoint = state.goalMode ? "goals" : "turns";
     const payload = state.goalMode ? { goal: prompt } : { prompt, plan_only: state.planOnly };
-    const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/${endpoint}`, payload);
+    const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/${endpoint}`, payload);
     if (!res.ok) {
       userCard.remove();
       if (!hadCustomTitle) {
@@ -186,7 +186,7 @@ export function bindComposer() {
   if (els.btnStop) {
     els.btnStop.addEventListener("click", async () => {
       els.btnStop.disabled = true;
-      const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {});
+      const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/cancel`, {});
       if (!res.ok) {
         els.btnStop.disabled = false;
         showToast(res.data.error || `Cancel failed (${res.status})`, "error");

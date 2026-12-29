@@ -2,7 +2,7 @@
 // Loaded by /app.js (type=module); vendored UMD globals (marked,
 // hljs, Diff2Html) are classic scripts that run before modules.
 
-import { appEl, els, state } from "./context.js";
+import { appEl, els, state, getCsrfToken } from "./context.js";
 import { readStoredTheme, applyTheme, bindTheme } from "./theme.js";
 import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sidebar.js";
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
@@ -17,6 +17,113 @@ import { hydrateActiveSession, refreshHistory, bindSessions } from "./sessions.j
 import { refreshSubagents } from "./subagents.js";
 import { refreshStatusPanels } from "./diagnostics.js";
 import { connectEvents, disconnectEvents } from "./events.js";
+
+const swapHandlers = new Set();
+const swapCleanups = new WeakMap();
+const CLEANUP_ATTR = "data-rubik-cleanup";
+const NON_DESTRUCTIVE_SWAPS = new Set(["none", "beforeend", "afterbegin", "beforebegin", "afterend"]);
+
+// Register an idempotent widget initializer for htmx:after:swap.
+// Returning a function registers cleanup run before re-init or swap replacement.
+export function registerSwapHandler(handler) {
+  if (typeof handler !== "function") return () => {};
+  swapHandlers.add(handler);
+  return () => swapHandlers.delete(handler);
+}
+
+function resolveElement(target) {
+  if (!target) return null;
+  if (typeof target === "string") return document.querySelector(target);
+  return typeof target === "object" ? target : null;
+}
+
+function drainSwapCleanups(node) {
+  const cleanups = swapCleanups.get(node);
+  if (!cleanups) return;
+  swapCleanups.delete(node);
+  if (typeof node.removeAttribute === "function") node.removeAttribute(CLEANUP_ATTR);
+  cleanups.forEach((fn) => {
+    try { fn(); } catch (err) { console.error("[rubik-web] swap cleanup failed", err); }
+  });
+}
+
+function runSwapCleanups(target, includeDescendants = true) {
+  if (!target || typeof target !== "object") return;
+  drainSwapCleanups(target);
+  // htmx:before:cleanup only fires on [data-htmx-powered] nodes; mark tracked
+  // targets so replacing a container also drains nested cleanups without a
+  // global MutationObserver or strong references to detached nodes.
+  if (includeDescendants && typeof target.querySelectorAll === "function") {
+    target.querySelectorAll(`[${CLEANUP_ATTR}]`).forEach(drainSwapCleanups);
+  }
+}
+
+function cleanupBeforeSwap(detail) {
+  const tasks = detail && Array.isArray(detail.tasks) ? detail.tasks : null;
+  if (tasks && tasks.length > 0) {
+    tasks.forEach((task) => {
+      const style = task && task.swapSpec && task.swapSpec.style;
+      if (style && NON_DESTRUCTIVE_SWAPS.has(style)) return;
+      runSwapCleanups(resolveElement(task && task.target));
+    });
+    return;
+  }
+  runSwapCleanups(resolveElement(detail && detail.ctx && detail.ctx.target));
+}
+
+function runSwapHandlers(target, detail) {
+  runSwapCleanups(target, false);
+  const nextCleanups = [];
+  swapHandlers.forEach((handler) => {
+    try {
+      const cleanup = handler(target, detail);
+      if (typeof cleanup === "function") nextCleanups.push(cleanup);
+    } catch (err) {
+      console.error("[rubik-web] swap handler failed", err);
+    }
+  });
+  if (nextCleanups.length > 0 && target && typeof target === "object") {
+    swapCleanups.set(target, nextCleanups);
+    if (typeof target.setAttribute === "function") target.setAttribute(CLEANUP_ATTR, "");
+  }
+}
+
+function bindHtmxLifecycle() {
+  if (bindHtmxLifecycle._bound) return;
+  bindHtmxLifecycle._bound = true;
+
+  document.addEventListener("htmx:config:request", (ev) => {
+    const headers = ev && ev.detail && ev.detail.ctx && ev.detail.ctx.request && ev.detail.ctx.request.headers;
+    if (!headers) return;
+    const action = ev.detail.ctx.request.action;
+    if (action) {
+      try {
+        if (new URL(action, window.location.href).origin !== window.location.origin) return;
+      } catch (_err) {
+        return;
+      }
+    }
+    const token = getCsrfToken();
+    if (token) headers["X-CSRF-Token"] = token;
+  });
+
+  document.addEventListener("htmx:before:swap", (ev) => {
+    cleanupBeforeSwap(ev && ev.detail);
+  });
+
+  // htmx dispatches htmx:after:swap on sourceElement, not ctx.target.
+  document.addEventListener("htmx:after:swap", (ev) => {
+    const ctxTarget = resolveElement(ev && ev.detail && ev.detail.ctx && ev.detail.ctx.target);
+    const target = (ctxTarget && ctxTarget.isConnected !== false)
+      ? ctxTarget
+      : (ev && ev.target) || document.body;
+    runSwapHandlers(target, ev && ev.detail);
+  });
+
+  document.addEventListener("htmx:before:cleanup", (ev) => {
+    runSwapCleanups(ev && ev.target);
+  });
+}
 
 function bindGlobalKeys() {
   if (bindGlobalKeys._bound) return;
@@ -95,6 +202,7 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   bindBufferRecovery();
   bindQualityActions();
   bindPalette();
+  bindHtmxLifecycle();
   bindGlobalKeys();
 
   window.addEventListener("beforeunload", disconnectEvents);

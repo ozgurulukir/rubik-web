@@ -3,10 +3,24 @@
 // time this runs (the script tag sits at the end of <body>).
 
 export const appEl = document.getElementById("app");
-export const sessionId = appEl ? appEl.dataset.sessionId : "";
 
-const csrfMeta = document.querySelector('meta[name="csrf-token"]');
-export const csrfToken = csrfMeta ? csrfMeta.getAttribute("content") : "";
+export function getActiveSessionId() {
+  const el = document.getElementById("app");
+  return el && el.dataset ? (el.dataset.sessionId || "") : "";
+}
+
+// Returns "" until multi-workspace routing emits #app[data-workspace-id] (Phase 3).
+export function getActiveWorkspaceId() {
+  const el = document.getElementById("app");
+  return el && el.dataset ? (el.dataset.workspaceId || "") : "";
+}
+
+export function getCsrfToken() {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? (meta.getAttribute("content") || "") : "";
+}
+
+export const csrfToken = getCsrfToken();
 
 export const els = {
   sidebarBackdrop: document.getElementById("sidebar-backdrop"),

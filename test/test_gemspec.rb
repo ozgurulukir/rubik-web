@@ -17,6 +17,7 @@ class TestGemspec < Minitest::Test
     assert_includes files, "lib/rubik/web.rb"
     assert_includes files, "bin/rubik-web"
     assert_includes files, "views/index.erb"
+    assert_includes files, "views/partials/_session_badge.erb"
     assert_includes files, "public/app.js"
     assert_includes files, "public/app.css"
     assert_includes files, "public/js/main.js"
@@ -26,11 +27,14 @@ class TestGemspec < Minitest::Test
 
     vendor_files = files.select { |path| path.start_with?("public/vendor/") }
     refute_empty vendor_files, "Expected public/vendor/* assets to be packaged"
+    assert_includes vendor_files, "public/vendor/htmx.min.js"
+    assert_includes vendor_files, "public/vendor/hx-sse.min.js"
     assert_includes vendor_files, "public/vendor/diff2html.min.js"
     assert_includes vendor_files, "public/vendor/diff2html.min.css"
     assert_includes vendor_files, "public/vendor/marked.min.js"
     assert_includes vendor_files, "public/vendor/highlight.min.js"
     assert_includes vendor_files, "public/vendor/github-dark.min.css"
+    refute_includes vendor_files, "public/vendor/hx-csp.min.js"
   end
 
   def test_gemspec_files_only_include_regular_files

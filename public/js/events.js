@@ -1,6 +1,6 @@
 // Server-Sent Events wiring: turn lifecycle, tools, approvals, subagents.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { showToast } from "./toast.js";
 import { finalizeStreamingMessage, setTurnBusy, showThinking, ensureAssistantMessage, scheduleStreamingRender, addMessageActions, appendNotice } from "./timeline.js";
 import { upsertToolCard, finalizeRunningTools } from "./tools.js";
@@ -39,7 +39,7 @@ async function syncAfterReconnect() {
   const seq = ++state.reconnectSyncSeq;
   const turnSeqAtStart = state.turnEventSeq;
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/status`);
+    const res = await fetch(`/sessions/${encodeURIComponent(getActiveSessionId())}/status`);
     if (seq !== state.reconnectSyncSeq) return;
     if (!res.ok) return;
     const statusData = await res.json();
@@ -57,7 +57,7 @@ async function syncAfterReconnect() {
 
 export function connectEvents() {
   disconnectEvents();
-  const source = new EventSource(`/sessions/${encodeURIComponent(sessionId)}/events`);
+  const source = new EventSource(`/sessions/${encodeURIComponent(getActiveSessionId())}/events`);
   state.eventSource = source;
 
   source.onopen = () => {
@@ -104,7 +104,7 @@ export function connectEvents() {
   // The SSE stream always belongs to the active session; while previewing a
   // historical transcript, none of its events may mutate the preview UI.
   const isActiveSessionEvent = (data) => {
-    const eventSessionId = data && data.session_id ? String(data.session_id) : sessionId;
+    const eventSessionId = data && data.session_id ? String(data.session_id) : getActiveSessionId();
     return !state.viewingSessionId || state.viewingSessionId === eventSessionId;
   };
 

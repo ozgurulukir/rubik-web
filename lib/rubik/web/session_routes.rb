@@ -152,6 +152,10 @@ module Rubik
           route_session_buffer(req, session)
         end
 
+        req.on "partials" do
+          route_session_partials(req, session)
+        end
+
         req.on "quality_actions" do
           req.post do
             with_session_errors(argument_error_status: 422) do

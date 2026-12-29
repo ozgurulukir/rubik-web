@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#141312">
   <meta name="csrf-token" content="<%= h(csrf_token) %>">
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
+  <meta name="htmx-config" content="includeIndicatorCSS:false">
   <title>Rubik — <%= h(workspace_name) %></title>
   <script src="/js/theme-bootstrap.js?v=<%= h(asset_version) %>"></script>
   <!-- favicon tile fill mirrors --ruby-solid (#d63a4a) -->
@@ -368,6 +369,8 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
+  <script src="/vendor/htmx.min.js?v=<%= h(asset_version) %>"></script>
+  <script src="/vendor/hx-sse.min.js?v=<%= h(asset_version) %>"></script>
   <script src="/vendor/marked.min.js?v=<%= h(asset_version) %>"></script>
   <script src="/vendor/highlight.min.js?v=<%= h(asset_version) %>"></script>
   <script src="/vendor/diff2html.min.js?v=<%= h(asset_version) %>"></script>

@@ -1,6 +1,6 @@
 // Permission / ask-user approval cards.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { formatJson } from "./util.js";
 import { apiPost } from "./api.js";
 import { appendNotice, clearTimelineEmpty, scrollTimeline } from "./timeline.js";
@@ -53,7 +53,7 @@ export function renderApprovalCard(data) {
     card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
     const payload = answer !== undefined ? { decision, answer } : { decision };
     const res = await apiPost(
-      `/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(id)}`,
+      `/sessions/${encodeURIComponent(getActiveSessionId())}/approvals/${encodeURIComponent(id)}`,
       payload
     );
     if (!res.ok) {

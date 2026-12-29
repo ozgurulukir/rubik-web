@@ -1,6 +1,6 @@
 // Subagent tracking: event classification, grouping, tab list, polling refresh.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { openPaneTab } from "./pane.js";
 import { renderSubagentDetail } from "./subagent-detail.js";
 
@@ -181,7 +181,7 @@ export async function refreshSubagents() {
   state.subagentsAbort = controller;
   try {
     const res = await fetch(
-      `/sessions/${encodeURIComponent(sessionId)}/subagents`,
+      `/sessions/${encodeURIComponent(getActiveSessionId())}/subagents`,
       controller ? { signal: controller.signal } : undefined
     );
     if (seq !== state.subagentsRequestSeq || !res.ok) return;

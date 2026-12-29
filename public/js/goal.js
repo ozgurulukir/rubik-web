@@ -1,6 +1,6 @@
 // Asynchronous goal mode: composer toggle, live progress banner, and cancel.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { appendNotice, setTurnBusy } from "./timeline.js";
@@ -119,7 +119,7 @@ export function handleGoalBusEvent(data, eventName) {
 export async function refreshGoalStatus() {
   if (state.viewingSessionId) return;
   try {
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/goals`);
+    const res = await fetch(`/sessions/${encodeURIComponent(getActiveSessionId())}/goals`);
     if (!res.ok) return;
     const data = await res.json();
     if (data.active && data.goal_state) {
@@ -139,7 +139,7 @@ export async function refreshGoalStatus() {
 
 export async function cancelGoalRun() {
   if (els.btnGoalCancel) els.btnGoalCancel.disabled = true;
-  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/goals/cancel`, {});
+  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/goals/cancel`, {});
   if (!res.ok) {
     if (els.btnGoalCancel) els.btnGoalCancel.disabled = false;
     showToast(res.data.error || `Cancel failed (${res.status})`, "error");

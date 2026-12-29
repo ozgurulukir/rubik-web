@@ -9,6 +9,39 @@ module Rubik
     class ViewRenderer
       VIEWS_ROOT = File.expand_path("../../../views", __dir__)
       PUBLIC_ROOT = File.expand_path("../../../public", __dir__)
+      PARTIAL_NAME_REGEX = /\A[a-z][a-z0-9_]*\z/
+      LOCAL_NAME_REGEX = /\A[a-z_][a-zA-Z0-9_]*\z/
+
+      class UnknownPartialError < StandardError; end
+
+      # Explicit context for HTML partial fragments with strict HTML escaping.
+      class PartialContext
+        def initialize(locals = {})
+          @locals = locals.transform_keys(&:to_sym).freeze
+        end
+
+        def h(value)
+          Rack::Utils.escape_html(value.to_s)
+        end
+
+        def template_binding
+          ctx_binding = empty_binding
+          @locals.each do |key, value|
+            raise ArgumentError, "Invalid partial local name: #{key}" unless LOCAL_NAME_REGEX.match?(key.to_s)
+            raise ArgumentError, "Reserved partial local name: #{key}" if key == :h
+
+            ctx_binding.local_variable_set(key, value)
+          end
+          ctx_binding
+        end
+
+        private
+
+        # Isolate template locals from template_binding loop variables.
+        def empty_binding
+          binding
+        end
+      end
 
       # Explicit template context so only safe, allowlisted values are exposed
       # to ERB templates (never API keys, tokens, or SecretStore objects).
@@ -35,6 +68,7 @@ module Rubik
 
       def initialize(views_root: VIEWS_ROOT)
         @views_root = views_root
+        @partials_root = File.join(@views_root, "partials")
         @index_template = ERB.new(File.read(File.join(@views_root, "index.erb")), trim_mode: "-")
       end
 
@@ -49,7 +83,36 @@ module Rubik
         @index_template.result(ctx.template_binding)
       end
 
+      def render_partial(name, locals = {})
+        path = resolve_partial_path(name)
+        template = ERB.new(File.read(path), trim_mode: "-")
+        ctx = PartialContext.new(locals)
+        template.result(ctx.template_binding)
+      end
+
+      def resolve_active_model(session)
+        if session.respond_to?(:active_model)
+          explicit = session.active_model.to_s.strip
+          return explicit unless explicit.empty?
+        end
+
+        extract_model_name(session.config)
+      end
+
       private
+
+      def resolve_partial_path(name)
+        partial_name = name.to_s
+        raise UnknownPartialError, "Unknown partial" unless PARTIAL_NAME_REGEX.match?(partial_name)
+
+        base_dir = File.realpath(@partials_root)
+        candidate = File.realpath(File.join(base_dir, "_#{partial_name}.erb"))
+        raise UnknownPartialError, "Unknown partial" unless candidate.start_with?("#{base_dir}#{File::SEPARATOR}") && File.file?(candidate)
+
+        candidate
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        raise UnknownPartialError, "Unknown partial"
+      end
 
       # Cache-busting token for static assets: any file change under public/
       # (mtime or size) changes the token, so browsers never run a stale
@@ -66,15 +129,6 @@ module Rubik
         digest.hexdigest[0, 12]
       rescue SystemCallError
         "dev"
-      end
-
-      def resolve_active_model(session)
-        if session.respond_to?(:active_model)
-          explicit = session.active_model.to_s.strip
-          return explicit unless explicit.empty?
-        end
-
-        extract_model_name(session.config)
       end
 
       def extract_model_name(config)

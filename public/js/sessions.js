@@ -1,6 +1,6 @@
 // Session lifecycle: hydrate, view/resume transcripts, new/delete, history list.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { escapeHtml, TRASH_ICON, relativeTime, historyGroupLabel, historyEntryLabel } from "./util.js";
 import { apiPost, apiDelete } from "./api.js";
 import { showToast } from "./toast.js";
@@ -21,10 +21,11 @@ export async function hydrateActiveSession() {
     || state.turnEventSeq !== turnSeqAtStart
     || state.streamChunkSeq !== chunkSeqAtStart;
   try {
+    const activeSessionId = getActiveSessionId();
     const [statusRes, transcriptRes, approvalsRes] = await Promise.all([
-      fetch(`/sessions/${encodeURIComponent(sessionId)}/status`),
-      fetch(`/sessions/${encodeURIComponent(sessionId)}/transcript`),
-      fetch(`/sessions/${encodeURIComponent(sessionId)}/approvals`)
+      fetch(`/sessions/${encodeURIComponent(activeSessionId)}/status`),
+      fetch(`/sessions/${encodeURIComponent(activeSessionId)}/transcript`),
+      fetch(`/sessions/${encodeURIComponent(activeSessionId)}/approvals`)
     ]);
     if (isStale()) return;
 
@@ -78,7 +79,7 @@ export async function viewTranscript(targetSessionId) {
     state.viewingSessionId = targetSessionId;
     renderTranscriptMessages(Array.isArray(data.messages) ? data.messages : []);
     renderHistoryList();
-    if (targetSessionId !== sessionId) {
+    if (targetSessionId !== getActiveSessionId()) {
       appendNotice(`Previewing read-only transcript (${targetSessionId}). Click Resume in the sidebar to continue it.`, "warning");
     }
     closeMobileSidebar();
@@ -181,7 +182,7 @@ export async function deleteHistorySession(entryId, btn) {
       return;
     }
     showToast("Conversation deleted", "info");
-    if (entryId === sessionId || entryId === state.viewingSessionId) {
+    if (entryId === getActiveSessionId() || entryId === state.viewingSessionId) {
       window.location.reload();
       return;
     }
@@ -255,8 +256,9 @@ export function renderHistoryList() {
     }
 
     const li = document.createElement("li");
-    const isViewing = entry.id === (state.viewingSessionId || sessionId);
-    const isPageSession = entry.id === sessionId;
+    const activeSessionId = getActiveSessionId();
+    const isViewing = entry.id === (state.viewingSessionId || activeSessionId);
+    const isPageSession = entry.id === activeSessionId;
     li.className = `history-item${isViewing ? " is-active" : ""}`;
     const label = historyEntryLabel(entry);
     const meta = relativeTime(stamp);

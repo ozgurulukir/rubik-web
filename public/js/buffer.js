@@ -1,6 +1,6 @@
 // Virtual buffer: dirty files, diff viewer, apply/discard, conflicts.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { escapeHtml, prefersReducedMotion } from "./util.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
@@ -159,7 +159,7 @@ export async function refreshBuffer() {
   try {
     const headers = {};
     if (state.bufferEtag) headers["If-None-Match"] = state.bufferEtag;
-    const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/buffer`, {
+    const res = await fetch(`/sessions/${encodeURIComponent(getActiveSessionId())}/buffer`, {
       headers,
       ...(controller ? { signal: controller.signal } : {})
     });
@@ -204,7 +204,7 @@ export async function applyBuffer(force, paths = null) {
   else paths = lastApplyPaths;
   const payload = { force: Boolean(force) };
   if (Array.isArray(paths)) payload.paths = paths;
-  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/apply`, payload);
+  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/buffer/apply`, payload);
   if (res.status === 409 && Array.isArray(res.data.conflicts) && res.data.conflicts.length > 0) {
     showConflicts(res.data.conflicts);
   } else if (!res.ok) {
@@ -219,7 +219,7 @@ export async function applyBuffer(force, paths = null) {
 export async function discardBuffer(paths = null) {
   hideConflicts();
   const payload = Array.isArray(paths) ? { paths } : {};
-  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/buffer/discard`, payload);
+  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/buffer/discard`, payload);
   if (!res.ok) {
     showToast(res.data.error || "Failed to discard changes", "error");
   } else {

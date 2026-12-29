@@ -1,6 +1,6 @@
 // Read-only status panels: session background tasks and kernel dmesg lines.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 
 function statusClass(status) {
   const s = String(status || "").toLowerCase();
@@ -140,7 +140,7 @@ async function fetchStatus(path, seqKey, abortKey, assign) {
 
 export function refreshTasks() {
   return fetchStatus(
-    `/sessions/${encodeURIComponent(sessionId)}/tasks`,
+    `/sessions/${encodeURIComponent(getActiveSessionId())}/tasks`,
     "tasksRequestSeq", "tasksAbort",
     (data) => { state.tasks = Array.isArray(data.tasks) ? data.tasks : []; renderTasks(); }
   );
@@ -148,7 +148,7 @@ export function refreshTasks() {
 
 export function refreshDmesg() {
   return fetchStatus(
-    `/sessions/${encodeURIComponent(sessionId)}/dmesg`,
+    `/sessions/${encodeURIComponent(getActiveSessionId())}/dmesg`,
     "dmesgRequestSeq", "dmesgAbort",
     (data) => { state.dmesg = Array.isArray(data.entries) ? data.entries : []; renderDmesg(); }
   );

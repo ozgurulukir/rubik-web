@@ -1,6 +1,6 @@
 // Fixed allowlisted quality actions (test / lint / format) with SSE output.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { refreshBuffer } from "./buffer.js";
@@ -49,7 +49,7 @@ export async function runQualityAction(action) {
   renderOutput();
   if (els.qualityStatus) els.qualityStatus.textContent = `Running ${ACTION_LABELS[action] || action}…`;
 
-  const res = await apiPost(`/sessions/${encodeURIComponent(sessionId)}/quality_actions`, { action });
+  const res = await apiPost(`/sessions/${encodeURIComponent(getActiveSessionId())}/quality_actions`, { action });
   if (!res.ok) {
     state.qualityRunning = false;
     setButtonsDisabled(false);

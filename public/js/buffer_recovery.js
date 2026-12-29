@@ -1,15 +1,17 @@
 // Snapshot recovery (undo / rollback) and per-session auto-apply opt-in.
 
-import { els, state, sessionId } from "./context.js";
+import { els, state, getActiveSessionId } from "./context.js";
 import { apiPost } from "./api.js";
 import { showToast } from "./toast.js";
 import { refreshBuffer } from "./buffer.js";
 
-const BASE = `/sessions/${encodeURIComponent(sessionId)}/buffer`;
+function bufferBase() {
+  return `/sessions/${encodeURIComponent(getActiveSessionId())}/buffer`;
+}
 
 export async function refreshSnapshots() {
   try {
-    const res = await fetch(`${BASE}/snapshots`);
+    const res = await fetch(`${bufferBase()}/snapshots`);
     if (!res.ok) return;
     const data = await res.json();
     const list = Array.isArray(data.snapshots) ? data.snapshots : [];
@@ -45,7 +47,7 @@ export async function refreshSnapshots() {
 
 export async function refreshAutoApply() {
   try {
-    const res = await fetch(`${BASE}/auto_apply`);
+    const res = await fetch(`${bufferBase()}/auto_apply`);
     if (!res.ok) return;
     const data = await res.json();
     if (els.bufferAutoApply && data.mode) els.bufferAutoApply.value = data.mode;
@@ -55,7 +57,7 @@ export async function refreshAutoApply() {
 }
 
 export async function undoBuffer() {
-  const res = await apiPost(`${BASE}/undo`, {});
+  const res = await apiPost(`${bufferBase()}/undo`, {});
   if (!res.ok) {
     showToast(res.data.error || "Failed to undo snapshot", "error");
   } else {
@@ -67,7 +69,7 @@ export async function undoBuffer() {
 export async function rollbackBuffer() {
   const snapshotId = els.bufferSnapshotSelect ? els.bufferSnapshotSelect.value : "";
   if (!snapshotId) return;
-  const res = await apiPost(`${BASE}/rollback`, { snapshot_id: snapshotId });
+  const res = await apiPost(`${bufferBase()}/rollback`, { snapshot_id: snapshotId });
   if (!res.ok) {
     showToast(res.data.error || "Failed to rollback snapshot", "error");
   } else {
@@ -77,7 +79,7 @@ export async function rollbackBuffer() {
 }
 
 export async function setAutoApplyMode(mode) {
-  const res = await apiPost(`${BASE}/auto_apply`, { mode });
+  const res = await apiPost(`${bufferBase()}/auto_apply`, { mode });
   if (!res.ok) {
     showToast(res.data.error || "Failed to update auto-apply policy", "error");
     await refreshAutoApply();
