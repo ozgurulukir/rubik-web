@@ -259,7 +259,7 @@
 }
 
 .btn-send:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(0.97);
 }
 
 .btn-send:disabled {

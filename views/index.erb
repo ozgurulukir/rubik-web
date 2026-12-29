@@ -8,7 +8,8 @@
   <meta name="rubik-session-id" content="<%= h(session_id) %>">
   <title>Rubik — <%= h(workspace_name) %></title>
   <script src="/js/theme-bootstrap.js?v=<%= h(asset_version) %>"></script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23d93848'/%3E%3Crect x='5' y='5' width='6' height='6' rx='1.5' fill='white'/%3E%3Crect x='13' y='5' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='5' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='13' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.9'/%3E%3C/svg%3E">
+  <!-- favicon tile fill mirrors --ruby-solid (#d63a4a) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23d63a4a'/%3E%3Crect x='5' y='5' width='6' height='6' rx='1.5' fill='white'/%3E%3Crect x='13' y='5' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='5' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='13' y='13' width='6' height='6' rx='1.5' fill='white' opacity='0.9'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/vendor/github-dark.min.css?v=<%= h(asset_version) %>">
   <link rel="stylesheet" href="/vendor/diff2html.min.css?v=<%= h(asset_version) %>">
   <link rel="stylesheet" href="/app.css?v=<%= h(asset_version) %>">
@@ -120,7 +121,7 @@
           <button type="button" id="btn-toggle-diff" class="btn-changes-toggle" aria-controls="diff-pane" aria-expanded="false">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
             <span id="diff-toggle-label">Changes</span>
-            <span id="diff-toggle-count" class="changes-badge hidden">0</span>
+            <span id="diff-toggle-count" class="changes-badge is-dirty hidden">0</span>
           </button>
         </div>
       </header>

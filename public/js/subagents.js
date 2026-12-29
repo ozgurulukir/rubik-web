@@ -109,6 +109,7 @@ export function renderSubagents() {
     els.subagentsToggleCount.textContent = String(groups.length);
     els.subagentsToggleCount.classList.toggle("hidden", groups.length === 0);
     els.subagentsToggleCount.classList.toggle("is-running", runningCount > 0);
+    els.subagentsToggleCount.classList.toggle("is-done", groups.length > 0 && groups.every((group) => group.kind === "done"));
   }
   if (els.subagentsTabCount) {
     els.subagentsTabCount.textContent = String(groups.length);

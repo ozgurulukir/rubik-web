@@ -29,6 +29,7 @@ export function renderTasks() {
   if (!els.tasksList) return;
   const tasks = Array.isArray(state.tasks) ? state.tasks : [];
   const running = tasks.filter((task) => task.status === "running").length;
+  const doneCount = tasks.filter((task) => statusClass(task.status) === "is-done").length;
 
   if (els.tasksSummary) {
     els.tasksSummary.textContent = tasks.length === 0
@@ -39,6 +40,7 @@ export function renderTasks() {
     badge.textContent = String(tasks.length);
     badge.classList.toggle("hidden", tasks.length === 0);
     badge.classList.toggle("is-running", running > 0);
+    badge.classList.toggle("is-done", tasks.length > 0 && running === 0 && doneCount === tasks.length);
   });
   if (els.btnToggleStatus) els.btnToggleStatus.classList.toggle("has-changes", running > 0);
 
