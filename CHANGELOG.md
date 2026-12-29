@@ -9,8 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Default-safe `Rubik::Web::ToolPolicy` disabling runtime synthesis, service mutation, and REPL command tools by default
+  with local-only opt-in via `--allow-unsafe-tools` / `allow_unsafe_tools: true`, documented in `docs/TOOL_POLICY.md`.
+- Session-scoped coeffects (`DMESG`, `TASK_MANAGER`, `IndexService`/`ASTService`, `WorkspaceWarmup`, `SKILL_MANAGER`,
+  opt-in dormant `LSP`/`MCP`, `STORAGE_STORE`, `Vakanuvis`, and `Pruner`) with read-only `GET /sessions/:id/tasks` and
+  `GET /sessions/:id/dmesg` endpoints and Tasks/Diagnostics review drawer tabs.
+- Bounded in-memory conversation window compaction at turn boundaries and single-point `TURN_FINISHED` emission without
+  mutating durable JSONL transcripts.
+- Web-native buffer recovery (`GET /sessions/:id/buffer/snapshots`, `POST /sessions/:id/buffer/undo`,
+  `POST /sessions/:id/buffer/rollback`), per-session in-memory `auto_apply` opt-in (`GET`/`POST /sessions/:id/buffer/auto_apply`),
+  and allowlisted `test`/`lint`/`format` quality actions (`POST /sessions/:id/quality_actions`) streaming sanitized SSE
+  output while preserving Virtual Buffer Safety.
+- Async `goal_mode` execution (`POST /sessions/:id/goals`, `POST /sessions/:id/goals/cancel`) on a dedicated worker
+  thread with `GOAL_STATE`/`GOAL_LEDGER` lifecycle management, identity-guarded ledger revocation, and live SSE progress.
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `bundle exec rake test` and `bundle exec rubocop`.
 - Headless bang commands (`!help`, `!status`, `!model`, `!diff`, `!buffers`, `!apply`, `!clear`, `!history`,
-  `!subagents`, `!context`) dispatched through rubik's UI-agnostic `CommandRunner` before the agent loop runs, with
+  `!subagents`, `!context`, `!allow-cmd`) dispatched through rubik's UI-agnostic `CommandRunner` before the agent loop runs, with
   multi-line bang blocks, clear unsupported messages for TTY-only commands, and `!apply` publishing `buffer_updated`
   through `BufferService`.
 - Built-in tool security approvals now resolve through the runtime's `UI_APPROVAL` coeffect when a config-backed Guard

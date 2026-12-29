@@ -23,6 +23,19 @@ subagents:
   reactive_wakeup: false
 ```
 
+## Tool exposure policy & optional coeffects
+
+- **Default-safe tool policy:** `Rubik::Web::ToolPolicy` disables runtime synthesis, service mutation, and REPL command
+  tools (`synthesize_tool`, `synthesize_command`, `unsynthesize`, `provide_service`, `repair_runtime_service`,
+  `exec_repl_command`) by default so multi-session Puma servers preserve per-session isolation. Local-only opt-in is
+  available via `--allow-unsafe-tools` (or `Server.new(allow_unsafe_tools: true)`) for trusted single-user loopback
+  sessions; browser requests and `Rubik::Config` cannot override this policy.
+- **Dormant LSP & MCP by default:** unconfigured web sessions spawn zero LSP or MCP child processes. LSP activates only
+  when `lsp.enabled: true` is explicitly set in a non-default config layer; MCP activates only when `mcp.servers` is
+  configured and `mcp.enabled` is not `false`.
+- **Per-session auto-apply:** defaults to `"manual"` in memory per session (`"manual" | "on_test" | "on_finish" | "always"`)
+  and never modifies `~/.rubik` config files.
+
 ## Loopback by default
 
 The server binds to `127.0.0.1:4567` with no authentication middleware. This is the recommended mode for daily use.

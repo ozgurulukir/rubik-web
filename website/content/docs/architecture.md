@@ -56,9 +56,13 @@ Turn worker thread -> Rubik::Orchestrator::Loop -- on_step(event) -->+
 - **SSE bridge** — `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` plus `EventBus` subscriptions feed a
   session broadcaster. Each browser `EventSource` gets a bounded per-client `Thread::Queue` formatted as Datastar SSE
   frames, with 15s keepalive comments and clean disconnect handling (`IOError` / `Errno::EPIPE`).
-- **Session boot & turn modules** — `SessionBoot`, `SessionTurnExecution`, `SessionResourceRoutes`, `ApprovalBroker`,
-  `SubagentTracker`, `SubagentNoticeRouter` and `PayloadSanitizer` isolate responsibilities while keeping the app
-  monolithic and pure Ruby.
+- **Session boot, coeffects & execution modules** — `SessionBoot`, `SessionCoeffects`, `WorkspaceWarmup`,
+  `SessionContextWindow`, `SessionTurnExecution`, `SessionGoals`, `SessionResourceRoutes`, `ToolPolicy`,
+  `QualityActionService`, `DiagnosticsService`, `ApprovalBroker`, `SubagentTracker`, `SubagentNoticeRouter` and
+  `PayloadSanitizer` isolate responsibilities while keeping the app monolithic and pure Ruby. Each session wires
+  `DMESG`, `TASK_MANAGER`, `IndexService`/`ASTService`, `SKILL_MANAGER`, `STORAGE_STORE`, `Vakanuvis`, `Pruner`, and
+  opt-in dormant `LSP`/`MCP` on its own `Runtime::Context`, and provides `GOAL_STATE`/`GOAL_LEDGER` only for active
+  goal runs (revoking `GOAL_LEDGER` via `Runtime::Manager#unprovide` on completion, failure, or cancellation).
 
 ## Concurrency & disposal invariants
 

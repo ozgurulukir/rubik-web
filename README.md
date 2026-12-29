@@ -65,6 +65,7 @@ Open `http://127.0.0.1:4567` in your browser.
 | `--allow-remote` | Allow binding to non-loopback interfaces (requires `--token` or `RUBIK_WEB_TOKEN`) | `false` |
 | `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`) | `RUBIK_WEB_TOKEN` |
 | `--open` | Open the web UI in the default browser | `false` |
+| `--allow-unsafe-tools` | Opt in to runtime synthesis / REPL tools (see `docs/TOOL_POLICY.md`) | `false` |
 | `-v`, `--version` | Show gem version and exit | — |
 
 ## Features
@@ -74,14 +75,21 @@ Open `http://127.0.0.1:4567` in your browser.
   `Rubik::EventBus`) — no CLI subprocesses or TTY scraping.
 - **Real-Time SSE Streaming:** Streams assistant output, tool calls and results, LLM retries, approval prompts, buffer
   updates, and subagent lifecycle events over Rack 3 SSE (`text/event-stream`).
-- **Virtual Buffer Safety:** Agent file edits stage in `Rubik::Buffer::Manager` with unified and side-by-side
-  `diff2html` previews. Nothing writes to disk until you explicitly click **Apply All** (with baseline conflict
-  detection and crash-durable `SnapshotStore` support). Buffer snapshots support conditional GET (`ETag` /
+- **Virtual Buffer Safety & Quality Actions:** Agent file edits stage in `Rubik::Buffer::Manager` with unified and
+  side-by-side `diff2html` previews, snapshot listing, undo/rollback, and per-session in-memory `auto_apply` opt-in
+  (default `manual`). Nothing writes to disk until you explicitly click **Apply All** (with baseline conflict detection
+  and crash-durable `SnapshotStore` support). Allowlisted **Test**, **Lint**, and **Format** actions stream sanitized
+  output over SSE while keeping unapplied edits in memory. Buffer snapshots support conditional GET (`ETag` /
   `If-None-Match` → `304`), so unchanged diffs are not re-transferred.
+- **Async Goal Mode:** Toggle **Goal** in the composer to run `Orchestrator::Loop#run(..., goal_mode: true)` on a
+  dedicated worker thread with live SSE progress, `GOAL_STATE`/`GOAL_LEDGER` lifecycle management, and cooperative
+  cancellation.
+- **Tasks & Diagnostics Panels:** Read-only **Tasks** and **Diagnostics** (`dmesg`) tabs in the review drawer inspect
+  session background tasks and kernel diagnostics without exposing secrets.
 - **Turn Control & Inline Approvals:** Cancel in-flight turns (`Stop` button or `Esc`), and resolve pending interactive
   approvals or `ask_user` prompts inline without blocking on TTY stdin.
 - **Headless Bang Commands:** Send `!`-prefixed commands in the chat input (`!help`, `!status`, `!model`, `!diff`,
-  `!buffers`, `!apply`, `!clear`, `!history`, `!subagents`, `!context`) via `rubik`'s UI-agnostic `CommandRunner`.
+  `!buffers`, `!apply`, `!clear`, `!history`, `!subagents`, `!context`, `!allow-cmd`) via `rubik`'s UI-agnostic `CommandRunner`.
   Output renders as a normal assistant turn over SSE; multi-line bang blocks dispatch line by line, TTY-only commands
   report a clear unsupported message, and `!apply` publishes `buffer_updated` through `BufferService`.
 - **Session History & Model Switching:** Browse persisted sessions, inspect transcripts, resume previous sessions, and
@@ -121,6 +129,7 @@ Open `http://127.0.0.1:4567` in your browser.
 
 - [Documentation Index](docs/index.md) — Entry point to all guides and references
 - [HTTP & SSE API Reference](docs/api.md) — Endpoints, security headers, SSE events, and status codes
+- [Tool Exposure Policy](docs/TOOL_POLICY.md) — Default-safe tool policy and CLI-vs-Web parity boundary
 - [Design Document](docs/DESIGN.md) — Architecture, SSE bridge, concurrency model, and vendored assets
 - [Project Requirements](docs/REQUIREMENTS.md) — Functional/non-functional requirements, phases, and acceptance criteria
 - [Vendored Asset Versions](public/vendor/VERSIONS.md) — Pinned offline frontend libraries

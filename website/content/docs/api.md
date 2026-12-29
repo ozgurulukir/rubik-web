@@ -58,6 +58,19 @@ in v0.4.0.
 | `GET` | `/sessions/:id/buffer` | Dirty file list, unified diff (`buffer_manager.diff_all`) and `stats: { files, additions, deletions }`. Strong SHA-256 `ETag`; matching `If-None-Match` returns `304 Not Modified` with an empty body |
 | `POST` | `/sessions/:id/buffer/apply` | Flush staged edits to disk (`paths`, optional `force: true` for baseline conflict override) |
 | `POST` | `/sessions/:id/buffer/discard` | Discard staged edits (`paths` or all dirty files) |
+| `GET` | `/sessions/:id/buffer/snapshots` | List session `SnapshotStore` metadata (`id`, `label`, `created_at`, `files`) without file contents |
+| `POST` | `/sessions/:id/buffer/undo` | Undo the most recent buffer snapshot (`409` while a turn is active) |
+| `POST` | `/sessions/:id/buffer/rollback` | Roll back the buffer to a specific `snapshot_id` (`400` invalid ID, `404` unknown, `409` active turn) |
+| `GET` | `/sessions/:id/buffer/auto_apply` | Return the session's in-memory `auto_apply` mode (`manual`, `on_test`, `on_finish`, `always`) |
+| `POST` | `/sessions/:id/buffer/auto_apply` | Set the session's in-memory `auto_apply` mode (default `manual`; never writes `~/.rubik` config) |
+
+## Quality actions & goals
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/sessions/:id/quality_actions` | Run an allowlisted `action` (`test`, `lint`, `format`) on optional workspace-confined `paths`; streams sanitized output over SSE (`409` while a turn is active) |
+| `POST` | `/sessions/:id/goals` | Start an async `goal_mode` run (`goal`, optional `model`, `steps`) on a dedicated worker thread (`202 Accepted`, `409` if a turn/goal is active) |
+| `POST` | `/sessions/:id/goals/cancel` | Request cooperative cancellation of the active goal run |
 
 ## Interactive approvals
 
@@ -66,13 +79,15 @@ in v0.4.0.
 | `GET` | `/sessions/:id/approvals` | List pending approval / `ask_user` requests |
 | `POST` | `/sessions/:id/approvals/:approval_id` | Resolve (`decision`: `approve` / `deny`, optional `answer`). `404` unknown ID, `409` already resolved |
 
-## Models & subagents
+## Models, subagents & diagnostics
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/:id/models` | List configured models/roles and active selection (allowlisted `role`, `provider`, `name` fields only) |
 | `POST` | `/sessions/:id/model` | Switch active model/role for the session |
 | `GET` | `/sessions/:id/subagents` | Recent subagent lifecycle events (`subagents`) plus live supervisor instances with task, status and result (`live`) |
+| `GET` | `/sessions/:id/tasks` | Read-only list of session background tasks and recent log tails (`PayloadSanitizer`-redacted) |
+| `GET` | `/sessions/:id/dmesg` | Read-only tail of the session kernel `dmesg` ring (`?limit=`, default 50, max 200; redacted) |
 
 ## SSE event types
 
@@ -80,6 +95,9 @@ Events on `GET /sessions/:id/events` include:
 
 - **Turn lifecycle:** `turn_started`, `chunk`, `chunk_end`, `tool_call`, `tool_result`, `llm_retry`, `turn_finished`,
   `turn_completed`, `turn_cancelled`, `turn_error`
+- **Goals:** `goal_started`, `goal_progress`, `goal_ledger_updated`, `goal_completed`, `goal_cancelled`, `goal_failed`,
+  `goal_finished`, `goal_suspended`
+- **Quality actions:** `quality_action_started`, `quality_action_output`, `quality_action_completed`
 - **Buffer updates:** `buffer_updated`
 - **Approvals:** `approval_requested`, `approval_resolved`
 - **Subagents:** `subagent_completed`, `subagent_error_paused`, `subagent_message_to_parent`, `unit_state_changed`,

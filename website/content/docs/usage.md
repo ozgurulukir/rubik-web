@@ -40,8 +40,25 @@ Agent file edits do **not** touch disk automatically:
 4. If the baseline file changed on disk since staging, a conflict prompt offers an explicit forced overwrite scoped to
    the affected paths, or cancel.
 5. **Discard** drops staged edits without modifying disk.
+6. **Undo / Rollback** restores a previous `SnapshotStore` checkpoint, and the **Auto-apply** selector lets you opt into
+   per-session `on_test`, `on_finish`, or `always` modes (default `manual`, in-memory only).
+7. **Quality actions** (**Test**, **Lint**, **Format**) run allowlisted workspace checks and stream sanitized output
+   over SSE; lint checks staged content via a temp copy and format stages Ruby edits in memory so unapplied files never
+   write to disk unexpectedly.
 
 > The virtual buffer gates staged file edits. It is **not** an OS sandbox for arbitrary shell commands.
+
+## Async goal mode
+
+Toggle **Goal** in the composer (mutually exclusive with **Plan**) to run `Rubik::Orchestrator::Loop#run(..., goal_mode: true)`
+on a dedicated worker thread (`POST /sessions/:id/goals`). A live progress banner tracks steps, budget, and ledger
+revisions over SSE and provides a **Stop goal** button (`POST /sessions/:id/goals/cancel`).
+
+## Tasks & diagnostics panels
+
+The review drawer includes read-only **Tasks** (`GET /sessions/:id/tasks`) and **Diagnostics** (`GET /sessions/:id/dmesg`)
+tabs alongside Changes and Subagents so you can inspect background task logs and kernel diagnostics without leaving
+the workspace.
 
 ## Turn control and inline approvals
 
