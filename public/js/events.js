@@ -24,6 +24,16 @@ const SUBAGENT_EVENTS = new Set([
   "subagent_auto_apply_failed", "subagent_question"
 ]);
 
+const SUBAGENT_TOOLS = new Set([
+  "invoke_subagent", "spawn_subagent", "start_subagent",
+  "manage_subagents", "subagents_status", "subagent_list",
+  "send_message", "msg_agent", "tell_subagent"
+]);
+
+function isSubagentTool(data) {
+  return SUBAGENT_TOOLS.has(String((data && (data.tool || data.name)) || ""));
+}
+
 let lastChunkEndText = "";
 
 function parsePayload(raw) {
@@ -181,8 +191,10 @@ function dispatchSseMessage(eventName, data) {
     handleStreamChunkEnd();
   } else if (eventName === "tool_call") {
     upsertToolCard(data, false);
+    if (isSubagentTool(data)) refreshSubagents();
   } else if (eventName === "tool_result") {
     upsertToolCard(data, true);
+    if (isSubagentTool(data)) refreshSubagents();
   } else if (eventName === "llm_retry") {
     const attempt = data.attempt ? ` (attempt ${data.attempt})` : "";
     appendNotice(`LLM retry${attempt}: ${data.reason || data.error || "retrying request"}`, "warning");

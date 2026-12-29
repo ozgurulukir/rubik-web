@@ -21,6 +21,7 @@
   <div id="app" class="workspace-shell diff-collapsed" data-workspace-id="<%= h(workspace_id) %>" data-session-id="<%= h(session_id) %>">
     <div id="sse-bridge" class="sr-only" aria-hidden="true"
          hx-sse:connect="/sessions/<%= h(session_id) %>/events"
+         hx-config="sse.pauseOnBackground:false"
          hx-trigger="load"></div>
     <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 

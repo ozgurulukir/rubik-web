@@ -23,25 +23,34 @@ module Rubik
       def execute_goal_loop(goal_text, model:, steps:, goal_state:)
         active_provider, active_model, routing = resolve_goal_provider_and_model(goal_text, model)
         token = register_turn_cancel_token
+        activate_loop = nil
         wrapped_on_step = lambda do |ev|
+          activate_loop&.call
           record_step_event!(ev)
           track_goal_step!(ev, goal_state)
           next if ev.is_a?(Hash) && (ev[:type] || ev["type"]).to_s == "turn_cancelled"
 
           @broadcaster.publish(normalize_step_event(ev))
         end
-        loop_runner = build_loop_runner(
-          active_provider, active_model, wrapped_on_step,
-          max_steps: steps,
-          warn_at_ratio: Rubik::Config.get(@config, "agent.warn_at_ratio", 0.75).to_f,
-          **routing
-        )
-        run_loop_with_cleanup(
-          loop_runner, goal_text,
-          model: active_model, plan_only: false,
-          history: conversation_history, token: token,
-          autonomous: false, goal_mode: true
-        )
+        history_snapshot = begin_pre_loop_notice_capture!
+        begin
+          loop_runner = build_loop_runner(
+            active_provider, active_model, wrapped_on_step,
+            max_steps: steps,
+            warn_at_ratio: Rubik::Config.get(@config, "agent.warn_at_ratio", 0.75).to_f,
+            **routing
+          )
+          activate_loop = once_activate_loop_callback(loop_runner)
+          merge_pre_loop_notices_into!(history_snapshot)
+          run_loop_with_cleanup(
+            loop_runner, goal_text,
+            model: active_model, plan_only: false,
+            history: history_snapshot, token: token,
+            autonomous: false, goal_mode: true
+          )
+        ensure
+          flush_pre_loop_notices!(arm_wake: true)
+        end
       end
 
       def track_goal_step!(event, goal_state)

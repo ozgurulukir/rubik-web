@@ -15,23 +15,31 @@ module Rubik
           # Compact prior turns before recording the current prompt so the
           # history passed to Loop#run never duplicates the prompt.
           compact_history_window!(apply_plan: true)
-          history_snapshot = conversation_history
-          # Record the user prompt up front so a refresh, cancel, or failure
-          # mid-turn still shows the prompt in the transcript.
-          record_user_prompt!(prompt) unless autonomous
-          compact_history_window!(apply_plan: false)
-          token = register_turn_cancel_token
-          wrapped_on_step = lambda do |ev|
-            record_step_event!(ev)
-            on_step&.call(ev)
-          end
-          loop_runner = build_loop_runner(active_provider, active_model, wrapped_on_step)
+          history_snapshot = begin_pre_loop_notice_capture!
+          result = begin
+            # Record the user prompt up front so a refresh, cancel, or failure
+            # mid-turn still shows the prompt in the transcript.
+            record_user_prompt!(prompt) unless autonomous
+            compact_history_window!(apply_plan: false)
+            token = register_turn_cancel_token
+            activate_loop = nil
+            wrapped_on_step = lambda do |ev|
+              activate_loop&.call
+              record_step_event!(ev)
+              on_step&.call(ev)
+            end
+            loop_runner = build_loop_runner(active_provider, active_model, wrapped_on_step)
+            activate_loop = once_activate_loop_callback(loop_runner)
+            merge_pre_loop_notices_into!(history_snapshot)
 
-          result = run_loop_with_cleanup(
-            loop_runner, prompt,
-            model: active_model, plan_only: plan_only,
-            history: history_snapshot, token: token, autonomous: autonomous
-          )
+            run_loop_with_cleanup(
+              loop_runner, prompt,
+              model: active_model, plan_only: plan_only,
+              history: history_snapshot, token: token, autonomous: autonomous
+            )
+          ensure
+            flush_pre_loop_notices!(arm_wake: !autonomous)
+          end
 
           record_assistant_reply!(result)
           emit_turn_finished!(prompt: prompt, result: result)
@@ -72,7 +80,10 @@ module Rubik
 
       def build_loop_runner(provider, model, on_step, max_steps: 40, warn_at_ratio: 0.75,
                             context_limit: nil, max_output_tokens: nil)
-        loop_runner = Rubik::Orchestrator::Loop.new(
+        # @active_loop is intentionally activated on the loop's first on_step
+        # rather than here, because Loop#run resets subagent_notice_inbox at
+        # run start and would drop notices enqueued before that reset.
+        Rubik::Orchestrator::Loop.new(
           provider: provider,
           tool_registry: @tool_registry,
           model: model,
@@ -83,8 +94,6 @@ module Rubik
           on_step: on_step,
           shell: @shell
         )
-        @state_mutex.synchronize { @active_loop = loop_runner }
-        loop_runner
       end
 
       def run_loop_with_cleanup(loop_runner, prompt, model:, plan_only:, history:, token:, autonomous:,
@@ -104,14 +113,10 @@ module Rubik
 
         result
       ensure
-        @state_mutex.synchronize do
-          @active_loop = nil if @active_loop.equal?(loop_runner)
-          @active_cancel_token = nil if @active_cancel_token.equal?(token)
-        end
-        # Notices enqueued after the final step never drain inside the loop;
-        # deliver them into history after clearing @active_loop so concurrent
-        # notices route to history instead of a drained inbox.
-        @subagent_notice_router.deliver_stranded(loop_runner, arm_wake: !autonomous)
+        # Clear @active_loop and drain the loop inbox under the same lock so
+        # concurrent notices either appear here or take the idle history path.
+        stranded = finish_active_loop_and_drain(loop_runner, token)
+        @subagent_notice_router.deliver_notices(stranded, arm_wake: !autonomous)
       end
 
       # Stop subagents owned by the cancelled turn token. A failure here

@@ -115,7 +115,12 @@ export function bindHtmxLifecycle() {
       ev.preventDefault();
       return;
     }
-    if (sourceId === "subagent-detail" && isEveryPoll && (appEl.classList.contains("diff-collapsed") || state.paneTab !== "subagents")) {
+    // #subagent-detail keeps polling while a turn is active or the Subagents
+    // tab is open (paused when document.hidden): SessionCoeffects creates
+    // Supervisor without Kernel::Init, so no unit_state_changed or
+    // subagent_started event fires when a subagent spawns or advances steps.
+    const subagentsTabOpen = !appEl.classList.contains("diff-collapsed") && state.paneTab === "subagents";
+    if (sourceId === "subagent-detail" && isEveryPoll && !state.busy && !subagentsTabOpen) {
       ev.preventDefault();
       return;
     }
@@ -201,7 +206,8 @@ export function bindHtmxLifecycle() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
-      if (!appEl.classList.contains("diff-collapsed") && state.paneTab === "subagents") {
+      const subagentsTabOpen = !appEl.classList.contains("diff-collapsed") && state.paneTab === "subagents";
+      if (state.busy || subagentsTabOpen) {
         document.dispatchEvent(new CustomEvent("rubik:refresh-subagents"));
       }
     }

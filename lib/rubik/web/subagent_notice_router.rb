@@ -87,19 +87,16 @@ module Rubik
         warn_failure("unit event routing", e)
       end
 
-      # Active turn: the loop drains the notice into history at its next
-      # step top, so the maestro sees it mid-turn. Idle: inject into
-      # conversation history (the next user turn sees it too) and arm an
-      # autonomous wake turn for wake-worthy kinds.
+      # Active turn: atomically enqueue into the active loop or pre-loop
+      # buffer under @session's state lock so teardown cannot drain past a
+      # racing notice (upstream #686). Idle: inject into conversation history
+      # and arm an autonomous wake turn for wake-worthy kinds.
       def route_notice(notice)
-        loop_instance = @session.active_loop
-        if loop_instance && @session.turn_active? && loop_instance.respond_to?(:enqueue_subagent_notice)
-          loop_instance.enqueue_subagent_notice(notice)
-          return :enqueued
-        end
+        status, autonomous = @session.route_loop_notice(notice)
+        return :enqueued if status == :enqueued
 
         @session.inject_notice_into_history(notice)
-        request_wakeup(notice) if wake_kind?(notice) && !@session.autonomous_turn?
+        request_wakeup(notice) if wake_kind?(notice) && !autonomous
         :injected
       end
 
@@ -110,13 +107,23 @@ module Rubik
         return if loop_instance.nil?
         return unless loop_instance.respond_to?(:subagent_notice_inbox)
 
-        notices = loop_instance.subagent_notice_inbox.drain_all
+        notices = @session.drain_loop_notices(loop_instance)
+        deliver_notices(notices, arm_wake: arm_wake)
+      rescue StandardError => e
+        warn_failure("stranded notice delivery", e)
+      end
+
+      # Deliver an already-drained batch into history. Rescues per notice so
+      # one malformed entry cannot strand queue-mates already popped.
+      def deliver_notices(notices, arm_wake: true)
+        return if notices.nil? || notices.empty?
+
         notices.each do |notice|
           @session.inject_notice_into_history(notice)
           request_wakeup(notice) if arm_wake && wake_kind?(notice)
+        rescue StandardError => e
+          warn_failure("stranded notice delivery", e)
         end
-      rescue StandardError => e
-        warn_failure("stranded notice delivery", e)
       end
 
       def pending_wake_roster

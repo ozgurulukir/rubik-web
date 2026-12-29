@@ -148,4 +148,214 @@ class TestSubagentWake < Minitest::Test
 
     assert_includes history_text, "sub-9"
   end
+
+  def test_route_notice_falls_through_after_teardown_clear_and_drain
+    build_session(["unused"])
+    fake_loop = build_fake_loop
+
+    @session.send(:acquire_turn_slot!)
+    @session.send(:activate_active_loop!, fake_loop)
+    assert_equal :enqueued, @session.subagent_notice_router.route_notice(notice_for("sub-before"))
+
+    stranded = @session.send(:finish_active_loop_and_drain, fake_loop, nil)
+    @session.subagent_notice_router.deliver_notices(stranded, arm_wake: false)
+    assert_equal :injected, @session.subagent_notice_router.route_notice(notice_for("sub-after"))
+
+    assert_empty fake_loop.subagent_notice_inbox.drain_all
+    assert_includes history_text, "sub-before"
+    assert_includes history_text, "sub-after"
+  ensure
+    @session&.send(:release_turn_slot!)
+  end
+
+  def test_concurrent_route_notice_and_teardown_drain_never_strands_notices
+    build_session([], reactive_wakeup: false)
+    iterations = 150
+    dead_loops = []
+    mutex = Mutex.new
+
+    emitter = Thread.new do
+      iterations.times do |i|
+        @session.subagent_notice_router.route_notice(notice_for("sub-race-#{i}"))
+      end
+    end
+
+    loop_thread = Thread.new do
+      iterations.times do
+        fake_loop = build_fake_loop
+        mutex.synchronize { dead_loops << fake_loop }
+        @session.send(:acquire_turn_slot!)
+        @session.send(:activate_active_loop!, fake_loop)
+        Thread.pass
+        stranded = @session.send(:finish_active_loop_and_drain, fake_loop, nil)
+        @session.subagent_notice_router.deliver_notices(stranded, arm_wake: false)
+        @session.send(:release_turn_slot!)
+      end
+    end
+
+    emitter.join
+    loop_thread.join
+
+    leaked = dead_loops.flat_map { |l| l.subagent_notice_inbox.drain_all }
+    assert_empty leaked
+    text = history_text
+    iterations.times { |i| assert_includes text, "sub-race-#{i}" }
+  end
+
+  def test_notice_in_pre_loop_snapshot_window_reaches_step_one_and_history
+    build_session(["saw pre-loop notice"])
+    orig_register = @session.method(:register_turn_cancel_token)
+    @session.define_singleton_method(:register_turn_cancel_token) do
+      token = orig_register.call
+      subagent_notice_router.route_notice(kind: :completed, id: "sub-pre", role: "dev", state: "completed")
+      token
+    end
+
+    @session.run_turn("hello")
+
+    assert_equal 1, @provider.calls.size
+    assert_includes @provider.calls[0][:messages].inspect, "sub-pre"
+    assert_includes history_text, 'id="sub-pre"'
+    assert_equal 1, history_text.scan('id="sub-pre"').size
+    refute @session.subagent_notice_router.pending_wake_notices?
+  end
+
+  def test_notice_during_reset_for_new_run_is_not_dropped
+    build_session(["done"])
+    orig_build = @session.method(:build_loop_runner)
+    session = @session
+    @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
+      runner = orig_build.call(*args, **kwargs)
+      inbox = runner.subagent_notice_inbox
+      orig_reset = inbox.method(:reset_for_new_run!)
+      inbox.define_singleton_method(:reset_for_new_run!) do
+        session.subagent_notice_router.route_notice(
+          kind: :completed, id: "sub-reset", role: "dev", state: "completed"
+        )
+        orig_reset.call
+      end
+      runner
+    end
+
+    @session.start_turn("hello")
+    wait_for_turn_settle
+
+    assert_includes history_text, "sub-reset"
+  end
+
+  def test_autonomous_turn_pre_loop_and_reset_notices_do_not_chain
+    build_session(["first wake", "should not chain"])
+    orig_build = @session.method(:build_loop_runner)
+    session = @session
+    @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
+      session.subagent_notice_router.route_notice(
+        kind: :question, id: "sub-auto-pre", role: "dev", state: "waiting_input",
+        question_id: "q-auto-pre", reason: "Pre-loop?", timeout: 30
+      )
+      runner = orig_build.call(*args, **kwargs)
+      inbox = runner.subagent_notice_inbox
+      orig_reset = inbox.method(:reset_for_new_run!)
+      inbox.define_singleton_method(:reset_for_new_run!) do
+        session.subagent_notice_router.route_notice(
+          kind: :question, id: "sub-auto-reset", role: "dev", state: "waiting_input",
+          question_id: "q-auto-reset", reason: "During reset?", timeout: 30
+        )
+        orig_reset.call
+      end
+      runner
+    end
+
+    emit_question(id: "sub-1", question_id: "q-1", reason: "First?")
+    wait_for_turn_settle
+
+    assert_equal 1, @provider.calls.size
+    assert_includes @provider.calls[0][:messages].inspect, "q-auto-pre"
+    assert_includes history_text, "q-auto-pre"
+    assert_includes history_text, "q-auto-reset"
+    refute @session.subagent_notice_router.pending_wake_notices?
+  end
+
+  def test_early_setup_failure_flushes_pre_loop_notices
+    build_session([], reactive_wakeup: false)
+    @session.define_singleton_method(:build_loop_runner) do |*_args, **_kwargs|
+      subagent_notice_router.route_notice(kind: :completed, id: "sub-fail", role: "dev", state: "completed")
+      raise "boom before loop"
+    end
+
+    assert_raises(RuntimeError) { @session.run_turn("hello") }
+
+    assert_includes history_text, "sub-fail"
+  end
+
+  def test_goal_loop_pre_loop_notice_reaches_step_one_and_history
+    build_session(["goal done"])
+    orig_build = @session.method(:build_loop_runner)
+    session = @session
+    @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
+      session.subagent_notice_router.route_notice(kind: :completed, id: "sub-goal", role: "dev", state: "completed")
+      orig_build.call(*args, **kwargs)
+    end
+
+    @session.start_goal("ship it", steps: 5)
+    wait_for_turn_settle
+
+    assert_includes @provider.calls[0][:messages].inspect, "sub-goal"
+    assert_includes history_text, "sub-goal"
+  end
+
+  def test_deliver_notices_rescues_per_notice
+    build_session([], reactive_wakeup: false)
+    calls = 0
+    orig_inject = @session.method(:inject_notice_into_history)
+    @session.define_singleton_method(:inject_notice_into_history) do |notice|
+      calls += 1
+      raise "bad notice" if notice[:id] == "sub-bad"
+
+      orig_inject.call(notice)
+    end
+
+    @session.subagent_notice_router.deliver_notices(
+      [notice_for("sub-bad"), notice_for("sub-good")], arm_wake: false
+    )
+
+    assert_equal 2, calls
+    assert_includes history_text, "sub-good"
+  end
+
+  def test_merge_pre_loop_notices_falls_back_per_notice_when_batch_format_fails
+    build_session([], reactive_wakeup: false)
+    snapshot = @session.send(:begin_pre_loop_notice_capture!)
+    @session.subagent_notice_router.route_notice(notice_for("sub-good"))
+    @session.subagent_notice_router.route_notice(notice_for("sub-bad"))
+
+    orig_block = Rubik::SubagentContract::Notices.method(:history_block)
+    Rubik::SubagentContract::Notices.define_singleton_method(:history_block) do |notices|
+      raise "malformed notice" if notices.any? { |n| n[:id] == "sub-bad" }
+
+      orig_block.call(notices)
+    end
+
+    @session.send(:merge_pre_loop_notices_into!, snapshot)
+
+    assert_includes history_text, "sub-good"
+  ensure
+    if defined?(orig_block) && orig_block
+      Rubik::SubagentContract::Notices.define_singleton_method(:history_block, orig_block)
+    end
+  end
+
+  private
+
+  def notice_for(id)
+    { kind: :completed, id: id, role: "dev", state: "completed" }
+  end
+
+  def build_fake_loop
+    inbox = Rubik::Orchestrator::SubagentNoticeInbox.new
+    Struct.new(:subagent_notice_inbox) do
+      def enqueue_subagent_notice(notice)
+        subagent_notice_inbox.enqueue(notice)
+      end
+    end.new(inbox)
+  end
 end

@@ -11,6 +11,7 @@ module Rubik
       include SessionBoot
       include SessionEvents
       include SessionBangCommands
+      include SessionLoopNotices
       include SessionTurnExecution
       include SessionContextWindow
       include SessionTurns
@@ -102,6 +103,7 @@ module Rubik
         @active_goal_state = nil
         @worker_thread = nil
         @active_loop = nil
+        @pre_loop_notices = nil
         @active_cancel_token = nil
         @autonomous_turn = false
         @auto_apply_mode = "manual"

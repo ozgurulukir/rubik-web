@@ -451,10 +451,23 @@ class TestFrontend < Minitest::Test
     assert_includes main_js, "resetDiscardAllConfirm();"
 
     assert_includes htmx_lifecycle_js, "#tasks-list intentionally keeps polling while the drawer is closed"
+    assert_includes htmx_lifecycle_js, "if (isEveryPoll && document.hidden)"
+    assert_includes htmx_lifecycle_js, "if (state.busy || subagentsTabOpen)"
+    assert_match(/sourceId === "subagent-detail" && isEveryPoll && !state\.busy && !subagentsTabOpen/, htmx_lifecycle_js)
+
+    sse_bridge_tag = index_erb[%r{<div id="sse-bridge".*?</div>}m]
+    refute_nil sse_bridge_tag
+    assert_includes sse_bridge_tag, 'hx-config="sse.pauseOnBackground:false"'
 
     events_js = File.read(File.expand_path("../public/js/events.js", __dir__))
     assert_includes events_js, "export function resetEventBridgeState()"
     assert_includes events_js, "resetQualityFailureDedup();"
+    assert_includes events_js, "const SUBAGENT_TOOLS = new Set(["
+    ["invoke_subagent", "manage_subagents", "send_message"].each do |tool_name|
+      assert_includes events_js, "\"#{tool_name}\""
+    end
+    assert_match(/eventName === "tool_call"[\s\S]*?isSubagentTool\(data\)[\s\S]*?refreshSubagents\(\)/, events_js)
+    assert_match(/eventName === "tool_result"[\s\S]*?isSubagentTool\(data\)[\s\S]*?refreshSubagents\(\)/, events_js)
 
     subagents_js = File.read(File.expand_path("../public/js/subagents.js", __dir__))
     assert_includes subagents_js, "export function resetSubagentUiState()"
