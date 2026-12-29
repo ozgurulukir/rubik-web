@@ -18,7 +18,7 @@ description: "Work in the three-pane workspace: stream turns, review and apply s
 ## Streaming turns
 
 Submitting a prompt creates a turn on the active workspace session. Only one turn runs at a time per session; an
-overlapping submission receives `409 Conflict`. While the turn runs, the UI receives Datastar-compatible SSE frames:
+overlapping submission receives `409 Conflict`. While the turn runs, the UI receives JSON SSE frames:
 
 - assistant text chunks (`chunk`, `chunk_end`, `turn_completed`)
 - tool invocations and their results (`tool_call`, `tool_result`)

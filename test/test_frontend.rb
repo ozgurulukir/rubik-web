@@ -8,7 +8,6 @@ class TestFrontend < Minitest::Test
   include Rack::Test::Methods
 
   LOCAL_ASSETS = [
-    "/vendor/datastar.js",
     "/vendor/diff2html.min.js",
     "/vendor/diff2html.min.css",
     "/vendor/marked.min.js",

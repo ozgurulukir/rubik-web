@@ -9,7 +9,7 @@ Gem::Specification.new do |spec|
   spec.email         = ["info@rubik.dev"]
 
   spec.summary       = "Zero-build Web UI for the Rubik AI coding agent"
-  spec.description   = "Pure-Ruby Web UI for the Rubik AI coding agent runtime built on Roda 3, Puma 8, Rack 3 SSE, Datastar, and diff2html."
+  spec.description   = "Pure-Ruby Web UI for the Rubik AI coding agent runtime built on Roda 3, Puma 8, Rack 3 SSE, and diff2html."
   spec.homepage      = "https://github.com/ozgurulukir/rubik-web"
   spec.license       = "MIT"
 

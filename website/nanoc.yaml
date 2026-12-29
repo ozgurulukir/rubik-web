@@ -3,7 +3,7 @@
 site:
   title: "rubik-web"
   tagline: "Zero-build Web UI for the Rubik AI coding agent"
-  description: "Pure-Ruby Web UI for the Rubik AI coding agent runtime, built on Roda 3, Puma 8, Rack 3 SSE, Datastar and diff2html. No Node.js, no bundler, no CDN."
+  description: "Pure-Ruby Web UI for the Rubik AI coding agent runtime, built on Roda 3, Puma 8, Rack 3 SSE and diff2html. No Node.js, no bundler, no CDN."
   version: "0.5.0"
   ruby_required: ">= 3.4.0"
   license: "MIT"

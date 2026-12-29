@@ -26,7 +26,6 @@ class TestGemspec < Minitest::Test
 
     vendor_files = files.select { |path| path.start_with?("public/vendor/") }
     refute_empty vendor_files, "Expected public/vendor/* assets to be packaged"
-    assert_includes vendor_files, "public/vendor/datastar.js"
     assert_includes vendor_files, "public/vendor/diff2html.min.js"
     assert_includes vendor_files, "public/vendor/diff2html.min.css"
     assert_includes vendor_files, "public/vendor/marked.min.js"

@@ -7,7 +7,7 @@ instructions.
 
 - [HTTP & SSE API Reference](api.md) — Endpoints, authentication, CSRF/Host rules, SSE event types, and error codes.
 - [Vendored Frontend Assets](../public/vendor/VERSIONS.md) — Exact pinned versions of offline browser libraries
-  (`datastar`, `diff2html`, `marked`, `highlight.js`).
+  (`diff2html`, `marked`, `highlight.js`).
 
 ## Architecture & Planning
 

@@ -79,7 +79,7 @@ JavaScript build toolchain.
 - Gem skeleton (`rubik-web.gemspec`, `bin/rubik-web`, Roda 3 + Puma 8 bootstrap, HostAuthorization + CSRF).
 - `Session` & `SessionManager` embedding `Rubik::Config`, `Buffer::Manager` (+ `SnapshotStore`), `Tools::Registry`,
   `LLM::Router`, and `Orchestrator::Loop`.
-- Rack 3 SSE endpoint bridging `on_step` → Datastar.
+- Rack 3 SSE endpoint bridging `on_step` → browser `EventSource`.
 - 3-pane UI with streamed Markdown (`marked` + `highlight.js`), tool cards, and `diff2html` buffer Apply/Discard.
 - Automated `rack-test` suite with a scripted `Rubik::LLM::BaseProvider`.
 

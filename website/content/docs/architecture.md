@@ -23,13 +23,13 @@ Design principles: **zero-build frontend**, **SSE-first reactivity**, **local-fi
 | App server | Puma 8 (`~> 8.2`) | Multi-threaded pure Ruby; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | Security | `rack-protection ~> 4.1` | `HostAuthorization` prevents DNS rebinding against `localhost` |
 | Streaming | Rack 3 SSE (`text/event-stream`) | Native streaming body bridged from `Orchestrator::Loop#on_step` |
-| UI reactivity | Datastar (vendored ESM) | SSE-first DOM patching and reactive signals without a build step |
+| UI reactivity | Native ES modules + `EventSource` | Zero-build SSE-driven DOM updates with no framework runtime |
 | Diff viewer | diff2html | Renders `Buffer::Manager#diff_all` in unified / side-by-side views |
 | Markdown | marked + highlight.js | Client-side rendering and syntax highlighting of streamed output |
 | Styling | Modern CSS custom properties | Dark/light theme tokens; no CSS preprocessor |
 
 ```text
-Browser (Datastar + diff2html + marked/hljs)
+Browser (ES modules + diff2html + marked/hljs)
    |  POST /sessions/:id/turns                ^  GET /sessions/:id/events (Rack 3 SSE)
    v                                          |
 Puma 8 (multi-threaded) -> Roda 3 (HostAuth + CSRF + routes)
@@ -54,7 +54,7 @@ Turn worker thread -> Rubik::Orchestrator::Loop -- on_step(event) -->+
   `Rubik::Buffer::Manager` with `SnapshotStore`, `Rubik::Context::Index`, `Rubik::Tools::Registry.build_default`,
   `Rubik::LLM::Router`, a minimal explicit `Shell` facade, and a `Mutex` guarding turns and buffer mutations.
 - **SSE bridge** — `Loop.new(..., on_step: ->(ev) { broadcaster.publish(ev) })` plus `EventBus` subscriptions feed a
-  session broadcaster. Each browser `EventSource` gets a bounded per-client `Thread::Queue` formatted as Datastar SSE
+  session broadcaster. Each browser `EventSource` gets a bounded per-client `Thread::Queue` formatted as JSON SSE
   frames, with 15s keepalive comments and clean disconnect handling (`IOError` / `Errno::EPIPE`).
 - **Session boot, coeffects & execution modules** — `SessionBoot`, `SessionCoeffects`, `WorkspaceWarmup`,
   `SessionContextWindow`, `SessionTurnExecution`, `SessionGoals`, `SessionResourceRoutes`, `ToolPolicy`,
@@ -95,7 +95,6 @@ All browser libraries are pinned, self-contained files in `public/vendor/` (see 
 
 | Library | Version |
 | :--- | :--- |
-| Datastar | `1.0.0-RC.6` |
 | diff2html | `3.4.52` |
 | marked | `15.0.12` |
 | highlight.js | `11.11.1` |

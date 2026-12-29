@@ -15,7 +15,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 - **Zero-build frontend:** No Node.js, npm, or asset bundler. All frontend libraries are vendored as static files in
   `public/vendor/`.
 - **SSE-first reactivity:** Stream LLM tokens, tool calls, retries, and buffer changes directly from Ruby to the browser
-  over Rack 3 `text/event-stream` using Datastar.
+  over Rack 3 `text/event-stream` (`EventSource`) and native ES modules.
 - **Local-first security:** Loopback-only by default, DNS rebinding protection, CSRF protection, and strict workspace
   confinement via `Rubik::Buffer::Manager`.
 - **Clean lifecycle:** Every session owns an isolated `Rubik::Runtime::Context` child (`ctx.extend`) with deterministic
@@ -32,7 +32,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
 | **Streaming** | **Rack 3 SSE** (`text/event-stream`) | Native streaming body (`Roda` `:streaming` plugin) bridged from `Orchestrator::Loop#on_step` |
-| **UI Reactivity** | **Datastar** (vendored ESM) | SSE-first DOM patching and reactive signals with zero build step |
+| **UI Reactivity** | **Native ES modules + `EventSource`** | Zero-build SSE-driven DOM updates with no framework runtime |
 | **Diff Viewer** | **diff2html** (vendored JS + CSS) | Renders `Buffer::Manager#diff_all` unified diffs in GitHub-style side-by-side / unified views |
 | **Markdown & Code** | **marked** + **highlight.js** (vendored) | Fast client-side Markdown rendering and syntax highlighting for streamed assistant output |
 | **Styling** | Modern CSS (custom properties + Grid/Flexbox) | Clean dark/light theme tokens, zero CSS preprocessor required |
@@ -43,7 +43,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 
 ```mermaid
 flowchart LR
-    Browser["Browser (Datastar + diff2html + marked/hljs)"]
+    Browser["Browser (ES modules + diff2html + marked/hljs)"]
     Puma["Puma 8 (Multi-threaded)"]
     Roda["Roda 3 App (HostAuth + CSRF + Routes)"]
     SessionMgr["SessionManager (Workspace Lock + Context)"]
@@ -130,7 +130,7 @@ call it directly. Instead:
 2. `EventBus` subscriptions (`TURN_FINISHED`, `SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`, etc.) feed into the same
    session broadcaster.
 3. Each connected browser `EventSource` subscribes to the broadcaster via a per-client `Thread::Queue` and formats
-   events as Datastar-compatible SSE frames (`event: ...`, `data: ...`, `\n\n`).
+   events as JSON SSE frames (`event: ...`, `data: {...}`, `\n\n`).
 4. Periodic `:keepalive` comments (`: keepalive\n\n`) every 15s keep connections healthy and detect dead clients
    quickly.
 
@@ -155,7 +155,6 @@ and component measurements.
 
 ### Vendored Assets (`public/vendor/`)
 
-- `datastar.js`
 - `diff2html.min.js` + `diff2html.min.css`
 - `marked.min.js`
 - `highlight.min.js` + `github-dark.min.css` (or theme CSS)

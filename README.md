@@ -11,7 +11,7 @@
 `rubik-web` is a standalone, zero-build, pure-Ruby Web UI gem for the [Rubik](https://github.com/ozgurulukir/rubik) AI
 coding agent runtime.
 
-Built on **Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**, it embeds `rubik` (`>= 0.25.0`) directly in-process
+Built on **Roda 3 + Puma 8 + Rack 3 SSE + diff2html**, it embeds `rubik` (`>= 0.25.0`) directly in-process
 via its public Ruby API — with no Node.js, no npm, no asset bundler, and no runtime CDN dependencies.
 
 ![rubik-web chat workspace UI](docs/assets/rubik-web-ui.png)

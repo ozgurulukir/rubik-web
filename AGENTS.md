@@ -1,7 +1,7 @@
 # AGENTS.md — rubik-web Engineering Guide & Invariants
 
 Pure-Ruby, zero-build Web UI gem for embedding the `rubik` AI coding agent runtime over
-**Roda 3 + Puma 8 + Rack 3 SSE + Datastar + diff2html**.
+**Roda 3 + Puma 8 + Rack 3 SSE + diff2html**.
 
 See [README.md](README.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and
 [.interface-design/system.md](.interface-design/system.md).

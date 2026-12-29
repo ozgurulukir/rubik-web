@@ -1,6 +1,6 @@
 ---
 title: "rubik-web"
-description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime. Built on Roda 3, Puma 8, Rack 3 SSE, Datastar and diff2html."
+description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime. Built on Roda 3, Puma 8, Rack 3 SSE and diff2html."
 ---
 
 <section class="hero">
@@ -56,7 +56,7 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
       <div class="feature-icon">SSE</div>
       <h3>Real-Time Streaming</h3>
       <p>Assistant chunks, tool calls and results, LLM retries, approval prompts, buffer updates and subagent lifecycle
-        events stream over Rack 3 <code>text/event-stream</code> with Datastar DOM patching.</p>
+        events stream over Rack 3 <code>text/event-stream</code> to native ES modules via <code>EventSource</code>.</p>
     </div>
     <div class="feature-card">
       <div class="feature-icon">DIFF</div>
@@ -90,7 +90,6 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
     <span class="stack-pill"><strong>Roda</strong> 3</span>
     <span class="stack-pill"><strong>Puma</strong> 8</span>
     <span class="stack-pill"><strong>Rack</strong> 3 SSE</span>
-    <span class="stack-pill"><strong>Datastar</strong></span>
     <span class="stack-pill"><strong>diff2html</strong></span>
   </div>
 </section>
