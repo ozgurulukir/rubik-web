@@ -95,22 +95,20 @@
   filter: brightness(1.06);
 }
 
+/* Solid fill via --amber-solid (+ paired --amber-solid-ink label token):
+   dark theme keeps the light amber fill with a dark label; light-theme amber
+   is dark enough for white label text (5.45:1) but not for the dark label
+   (3.46:1), so the token pair flips the label per theme. */
 .btn-warning {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: #111113;
+  background: var(--amber-solid);
+  border-color: var(--amber-solid);
+  color: var(--amber-solid-ink);
 }
 
 .btn-warning:hover:not(:disabled) {
-  background: var(--amber);
-  border-color: var(--amber);
+  background: var(--amber-solid);
+  border-color: var(--amber-solid);
   filter: brightness(1.06);
-}
-
-/* Light-theme amber is dark enough for white label text (5.45:1) but not
-   for the dark label above (3.46:1); dark-theme amber keeps the dark label. */
-:root[data-theme="light"] .btn-warning {
-  color: #ffffff;
 }
 
 .btn-danger {

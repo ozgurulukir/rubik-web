@@ -42,6 +42,11 @@
   --amber: #f0b443;
   --amber-soft: rgba(240, 180, 67, 0.13);
   --amber-line: rgba(240, 180, 67, 0.30);
+  /* Solid warning fill behind a label, mirroring --sage-solid / --crimson-solid.
+     Dark theme keeps the light amber fill with a dark label; light theme uses the
+     dark amber fill with a white label (see the contrast note in buttons.css). */
+  --amber-solid: #f0b443;
+  --amber-solid-ink: #111113;
 
   --crimson: #f36b70;
   --crimson-solid: #be2434;
@@ -50,6 +55,10 @@
 
   /* User message surface */
   --bubble-user: #2c2825;
+
+  /* Modal/drawer scrim (theme-independent black overlay) */
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --backdrop-strong: rgba(0, 0, 0, 0.48);
 
   /* Elevation (softer, more diffuse) */
   --ring-card: 0 0 0 1px rgba(255, 244, 230, 0.08);
@@ -65,6 +74,8 @@
   --diff-del-ink: #f8b4b7;
 
   /* Geometry & Type (larger, softer radius scale) */
+  --radius-2xs: 5px;
+  --radius-bubble: 20px 20px 6px 20px;
   --radius-xs: 8px;
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -108,6 +119,8 @@
   --amber: #9c4708;
   --amber-soft: rgba(180, 83, 9, 0.09);
   --amber-line: rgba(180, 83, 9, 0.26);
+  --amber-solid: #9c4708;
+  --amber-solid-ink: #ffffff;
 
   --crimson: #ca2323;
   --crimson-solid: #ca2323;

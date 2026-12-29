@@ -83,6 +83,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Header toggle counter semantics: dirty (staged changes) stays amber,
+   running work turns ruby, and a fully-finished set turns sage. The base
+   .changes-badge amber above is the dirty/default state; JS toggles
+   .is-running / .is-done (existing class contract, unchanged names). */
+.changes-badge.is-dirty {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.changes-badge.is-running {
+  background: var(--ruby-soft);
+  color: var(--ruby);
+}
+
+.changes-badge.is-done {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
 .btn-menu {
   display: none;
 }

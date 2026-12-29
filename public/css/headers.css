@@ -73,7 +73,7 @@ kbd {
   font-weight: 600;
   line-height: 1.4;
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   border: 1px solid var(--line);
   background: var(--surface-raised);
   color: var(--ink-tertiary);
@@ -110,7 +110,7 @@ kbd {
 
 .pane-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -120,7 +120,7 @@ kbd {
 }
 
 .stream-header .pane-title {
-  font-size: 15px;
+  font-size: 13.5px;
 }
 
 .stream-header-text {
