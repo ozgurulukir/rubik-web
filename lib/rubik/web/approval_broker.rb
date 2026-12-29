@@ -227,14 +227,23 @@ module Rubik
         end
         return unless claimed
 
+        released = false
         loop do
-          event = @mutex.synchronize { @event_queue.shift }
-          break unless event
+          event = @mutex.synchronize do
+            if @event_queue.empty?
+              @draining_events = false
+              released = true
+              nil
+            else
+              @event_queue.shift
+            end
+          end
+          break if released
 
           emit_event(event[0], event[1])
         end
       ensure
-        @mutex.synchronize { @draining_events = false } if claimed
+        @mutex.synchronize { @draining_events = false } if claimed && !released
       end
 
       def emit_event(event, payload)

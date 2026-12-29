@@ -114,4 +114,78 @@ class TestApprovalBrokerConcurrency < Minitest::Test
     assert_empty broker.pending
     assert_empty events
   end
+
+  # Regression: the drainer used to shift nil, then break and clear
+  # @draining_events in an ensure without rechecking the queue. A producer
+  # that queued an event in that window saw @draining_events still set, so
+  # its own drain no-opped and the event was stranded until unrelated
+  # broker activity. Park the drainer at the nil-shift exit with a
+  # TracePoint and prove the producer's events are delivered by its own
+  # drain, without a later unrelated drain/dispose.
+  def test_event_queued_during_nil_shift_window_is_delivered_without_later_drain
+    events = []
+    events_mutex = Mutex.new
+    broker = Rubik::Web::ApprovalBroker.new(
+      on_event: ->(event, payload) { events_mutex.synchronize { events << [event, payload] } }
+    )
+    parked = Queue.new
+    release = Queue.new
+    parked_once = false
+
+    worker_a = Thread.new { broker.request(kind: "approval", title: "First", timeout: 5) }
+    id_a = wait_until(timeout: 2.0, message: "Timed out waiting for first approval") { broker.pending.first&.fetch(:id) }
+
+    drainer = Thread.new do
+      trace = TracePoint.new(:line) do |tp|
+        next unless tp.method_id == :drain_events && tp.self.equal?(broker)
+        next if parked_once
+
+        source_line = File.readlines(tp.path)[tp.lineno - 1].to_s
+        next unless source_line.include?("break")
+
+        event = begin
+          tp.binding.local_variable_get(:event)
+        rescue StandardError
+          :unavailable
+        end
+        next unless event.nil?
+
+        parked_once = true
+        parked << true
+        release.pop
+      end
+      trace.enable(target_thread: Thread.current)
+      begin
+        broker.resolve(id_a, decision: "approve")
+      ensure
+        trace.disable
+      end
+    end
+
+    wait_until(timeout: 2.0, message: "Drainer never parked at the nil-shift window") { !parked.empty? }
+    parked.pop
+
+    worker_b = Thread.new { broker.request(kind: "approval", title: "Second", timeout: 5) }
+    id_b = wait_until(timeout: 2.0, message: "Timed out waiting for second approval") do
+      broker.pending.find { |entry| entry[:title] == "Second" }&.fetch(:id)
+    end
+    broker.resolve(id_b, decision: "approve")
+
+    delivered = events_mutex.synchronize { events.dup }
+    assert delivered.any? { |event, payload| event == "approval_requested" && payload[:id] == id_b },
+           "approval_requested queued during the nil-shift window was stranded"
+    assert delivered.any? { |event, payload| event == "approval_resolved" && payload[:id] == id_b },
+           "approval_resolved queued during the nil-shift window was stranded"
+
+    release << true
+    assert drainer.join(2), "Drainer did not exit after release"
+    assert_equal "approve", worker_a.value[:decision]
+    assert_equal "approve", worker_b.value[:decision]
+  ensure
+    broker&.dispose!
+    release << true
+    join_or_kill(worker_a)
+    join_or_kill(drainer)
+    join_or_kill(worker_b)
+  end
 end
