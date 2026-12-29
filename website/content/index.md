@@ -96,68 +96,70 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
   </div>
 </section>
 
+<section class="section section-alt">
+  <div class="section-inner">
+    <div class="section-head">
+      <p class="section-kicker">Preview</p>
+      <h2>Inside the three-pane workspace</h2>
+      <p>Stream Markdown replies and tool activity, inspect staged edits in diff2html, and switch cleanly between dark and light themes.</p>
+    </div>
+
+    <figure class="screenshot-frame screenshot-hero">
+      <img src="assets/screenshots/rubik-web-diff.png" alt="rubik-web three-pane workspace showing a streamed conversation, tool card, and staged diff2html changes drawer" loading="lazy">
+      <figcaption>Staged edits in <code>Rubik::Buffer::Manager</code> stay in memory with snapshot undo, allowlisted quality actions, and diff2html preview until applied.</figcaption>
+    </figure>
+
+    <div class="screenshot-grid">
+      <figure class="screenshot-frame">
+        <img src="assets/screenshots/rubik-web-ui.png" alt="rubik-web dark theme workspace start screen with model picker, Plan only, and Goal mode toggles" loading="lazy">
+        <figcaption>Dark theme start screen with workspace identity, model picker, Plan only, and Goal mode controls.</figcaption>
+      </figure>
+      <figure class="screenshot-frame">
+        <img src="assets/screenshots/rubik-web-light.png" alt="rubik-web light theme conversation view with syntax-highlighted Ruby code block" loading="lazy">
+        <figcaption>Light theme conversation layout with syntax-highlighted code blocks and offline vendored assets.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
 <section class="section">
   <div class="section-head">
-    <p class="section-kicker">Preview</p>
-    <h2>Inside the three-pane workspace</h2>
-    <p>Stream Markdown replies and tool activity, inspect staged edits in diff2html, and switch cleanly between dark and light themes.</p>
+    <p class="section-kicker">Security by default</p>
+    <h2>Local-first boundaries, built into the server</h2>
+    <p>The UI is usable on your machine out of the box and explicit about every remote-access decision.</p>
   </div>
-
-  <figure class="screenshot-frame screenshot-hero">
-    <img src="assets/screenshots/rubik-web-diff.png" alt="rubik-web three-pane workspace showing a streamed conversation, tool card, and staged diff2html changes drawer" loading="lazy">
-    <figcaption>Staged edits in <code>Rubik::Buffer::Manager</code> stay in memory with snapshot undo, allowlisted quality actions, and diff2html preview until applied.</figcaption>
-  </figure>
-
-  <div class="screenshot-grid">
-    <figure class="screenshot-frame">
-      <img src="assets/screenshots/rubik-web-ui.png" alt="rubik-web dark theme workspace start screen with model picker, Plan only, and Goal mode toggles" loading="lazy">
-      <figcaption>Dark theme start screen with workspace identity, model picker, Plan only, and Goal mode controls.</figcaption>
-    </figure>
-    <figure class="screenshot-frame">
-      <img src="assets/screenshots/rubik-web-light.png" alt="rubik-web light theme conversation view with syntax-highlighted Ruby code block" loading="lazy">
-      <figcaption>Light theme conversation layout with syntax-highlighted code blocks and offline vendored assets.</figcaption>
-    </figure>
+  <div class="security-grid">
+    <div class="security-item">
+      <strong>Loopback only</strong>
+      <span>Binds to <code>127.0.0.1:4567</code>; remote binding requires both <code>--allow-remote</code> and a token.</span>
+    </div>
+    <div class="security-item">
+      <strong>Host &amp; CSRF guards</strong>
+      <span><code>Rack::Protection::HostAuthorization</code> blocks DNS rebinding; Roda <code>route_csrf</code> guards mutations.</span>
+    </div>
+    <div class="security-item">
+      <strong>Secret hygiene</strong>
+      <span><code>PayloadSanitizer</code> strips sensitive keys before SSE and tracker serialization; model endpoints return
+        only allowlisted fields.</span>
+    </div>
+    <div class="security-item">
+      <strong>Path confinement</strong>
+      <span>File, diff and apply operations go through <code>Rubik::Buffer::Manager</code> path sanitization.</span>
+    </div>
   </div>
 </section>
 
 <section class="section section-alt">
   <div class="section-inner">
-    <div class="section-head">
-      <p class="section-kicker">Security by default</p>
-      <h2>Local-first boundaries, built into the server</h2>
-      <p>The UI is usable on your machine out of the box and explicit about every remote-access decision.</p>
-    </div>
-    <div class="security-grid">
-      <div class="security-item">
-        <strong>Loopback only</strong>
-        <span>Binds to <code>127.0.0.1:4567</code>; remote binding requires both <code>--allow-remote</code> and a token.</span>
+    <div class="cta-band">
+      <div>
+        <h2>Ready to run Rubik in your browser?</h2>
+        <p>Follow the quickstart, explore the HTTP &amp; SSE surface, or read the architecture notes.</p>
       </div>
-      <div class="security-item">
-        <strong>Host &amp; CSRF guards</strong>
-        <span><code>Rack::Protection::HostAuthorization</code> blocks DNS rebinding; Roda <code>route_csrf</code> guards mutations.</span>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="docs/getting-started/">Installation &amp; Quickstart</a>
+        <a class="btn btn-secondary" href="docs/architecture/">Architecture</a>
       </div>
-      <div class="security-item">
-        <strong>Secret hygiene</strong>
-        <span><code>PayloadSanitizer</code> strips sensitive keys before SSE and tracker serialization; model endpoints return
-          only allowlisted fields.</span>
-      </div>
-      <div class="security-item">
-        <strong>Path confinement</strong>
-        <span>File, diff and apply operations go through <code>Rubik::Buffer::Manager</code> path sanitization.</span>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section">
-  <div class="cta-band">
-    <div>
-      <h2>Ready to run Rubik in your browser?</h2>
-      <p>Follow the quickstart, explore the HTTP &amp; SSE surface, or read the architecture notes.</p>
-    </div>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="docs/getting-started/">Installation &amp; Quickstart</a>
-      <a class="btn btn-secondary" href="docs/architecture/">Architecture</a>
     </div>
   </div>
 </section>

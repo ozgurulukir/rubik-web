@@ -635,8 +635,6 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   color: var(--fg-muted);
 }
 
-/* Responsive -------------------------------------------------------------- */
-
 /* Screenshots ------------------------------------------------------------- */
 
 .screenshot-frame {
@@ -679,6 +677,8 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
+
+/* Responsive -------------------------------------------------------------- */
 
 @media (max-width: 900px) {
   .screenshot-grid { grid-template-columns: 1fr; }
