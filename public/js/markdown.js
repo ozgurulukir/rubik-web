@@ -12,6 +12,7 @@ function sanitizeInlineHtml(html) {
     if (!LABEL_ALLOWED_TAGS.has(name)) return "";
     if (slash) return `</${name}>`;
     let safe = true;
+    let opensBlank = false;
     const safeAttrs = [];
     const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
     let attr;
@@ -23,7 +24,18 @@ function sanitizeInlineHtml(html) {
         safe = false;
         break;
       }
+      if (attrName === "target" && value.trim().toLowerCase() === "_blank") opensBlank = true;
       safeAttrs.push(`${attrName}="${escapeHtml(value)}"`);
+    }
+    // A preserved target=_blank must never reach the DOM without
+    // rel="noopener noreferrer" (tabnabbing defense-in-depth). Force it
+    // after the loop (dropping any author-supplied rel, in either attr
+    // order) so it cannot be weakened or duplicated.
+    if (safe && name === "a" && opensBlank) {
+      for (let i = safeAttrs.length - 1; i >= 0; i--) {
+        if (safeAttrs[i].startsWith("rel=")) safeAttrs.splice(i, 1);
+      }
+      safeAttrs.push('rel="noopener noreferrer"');
     }
     return safe ? `<${name}${safeAttrs.length ? ` ${safeAttrs.join(" ")}` : ""}>` : "";
   });

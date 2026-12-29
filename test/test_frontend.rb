@@ -546,4 +546,32 @@ class TestFrontend < Minitest::Test
            suffix_pos < rename_suffix_pos && rename_suffix_pos < substr_pos,
            "Expected findDiffFileIndex priority: exact < rename < suffix < rename-suffix < substring"
   end
+
+  # Issue #51: a target=_blank preserved by the inline-HTML sanitizer must
+  # always carry rel="noopener noreferrer" (tabnabbing defense-in-depth),
+  # matching the outer link renderer. Scoped to sanitizeInlineHtml so the
+  # renderer's pre-existing forced rel cannot satisfy this accidentally.
+  def test_markdown_sanitizer_forces_noopener_noreferrer_for_blank_targets
+    markdown_js = File.read(File.expand_path("../public/js/markdown.js", __dir__))
+
+    sanitizer = markdown_js[/^function sanitizeInlineHtml\(html\) \{.*?^\}/m]
+    refute_nil sanitizer, "Expected sanitizeInlineHtml in markdown.js"
+
+    assert_match(/attrName === "target" && value\.trim\(\)\.toLowerCase\(\) === "_blank"/, sanitizer)
+    # Anchor-scoped: target is only meaningful on <a>, and the forced rel
+    # replaces any author-supplied rel so it cannot weaken the guard.
+    assert_includes sanitizer, 'if (safe && name === "a" && opensBlank)'
+    assert_includes sanitizer, "safeAttrs.splice(i, 1)"
+    assert_includes sanitizer, 'rel="noopener noreferrer"'
+
+    # Existing sanitizer guards stay intact: the URL scheme check and the
+    # allowed tag/attr sets are unchanged by the rel forcing.
+    assert_includes sanitizer, "!sanitizeUrl(value)"
+    assert_includes markdown_js, 'const LABEL_ALLOWED_TAGS = new Set(["strong", "em", "del", "code", "br", "a", "img"]);'
+    assert_includes markdown_js, 'const LABEL_ALLOWED_ATTRS = new Set(["href", "src", "rel", "target", "alt", "loading"]);'
+
+    # The outer link renderer already forces the same rel on its own
+    # target=_blank anchors; keep that behavior pinned too.
+    assert_includes markdown_js, '<a href="${escapeHtml(href)}" rel="noopener noreferrer" target="_blank">${label}</a>'
+  end
 end
