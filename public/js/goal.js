@@ -147,6 +147,8 @@ export async function cancelGoalRun() {
 }
 
 export function bindGoalMode() {
+  if (bindGoalMode._bound) return;
+  bindGoalMode._bound = true;
   syncComposerMode();
   if (els.btnGoalMode) {
     els.btnGoalMode.addEventListener("click", () => setGoalMode(!state.goalMode));

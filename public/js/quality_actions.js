@@ -63,6 +63,8 @@ export async function runQualityAction(action) {
 }
 
 export function bindQualityActions() {
+  if (bindQualityActions._bound) return;
+  bindQualityActions._bound = true;
   if (els.btnQualityTest) els.btnQualityTest.addEventListener("click", () => runQualityAction("test"));
   if (els.btnQualityLint) els.btnQualityLint.addEventListener("click", () => runQualityAction("lint"));
   if (els.btnQualityFormat) els.btnQualityFormat.addEventListener("click", () => runQualityAction("format"));

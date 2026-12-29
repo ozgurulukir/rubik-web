@@ -29,12 +29,13 @@ function sanitizeInlineHtml(html) {
   });
 }
 
-export function renderMarkdown(markdownText) {
-  const raw = String(markdownText || "");
-  if (!window.marked) {
-    return `<pre>${escapeHtml(raw)}</pre>`;
-  }
+// The custom renderer is stateless (it reads only the token it is
+// handed), so build it once instead of per parse on the streaming path.
+let cachedRenderer = null;
+let cachedMarked = null;
 
+function markdownRenderer() {
+  if (cachedMarked === window.marked && cachedRenderer) return cachedRenderer;
   const renderer = new window.marked.Renderer();
   renderer.html = (token) => escapeHtml(typeof token === "string" ? token : token.text || "");
   renderer.link = function (token) {
@@ -82,5 +83,15 @@ export function renderMarkdown(markdownText) {
     `;
   };
 
-  return window.marked.parse(raw, { renderer, gfm: true, breaks: true });
+  cachedRenderer = renderer;
+  cachedMarked = window.marked;
+  return renderer;
+}
+
+export function renderMarkdown(markdownText) {
+  const raw = String(markdownText || "");
+  if (!window.marked) {
+    return `<pre>${escapeHtml(raw)}</pre>`;
+  }
+  return window.marked.parse(raw, { renderer: markdownRenderer(), gfm: true, breaks: true });
 }

@@ -33,5 +33,7 @@ export function toggleTheme() {
 }
 
 export function bindTheme() {
+  if (bindTheme._bound) return;
+  bindTheme._bound = true;
   if (els.btnThemeToggle) els.btnThemeToggle.addEventListener("click", toggleTheme);
 }

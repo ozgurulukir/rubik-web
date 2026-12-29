@@ -66,10 +66,17 @@ module Rubik
       plugin :all_verbs
       plugin :json
       plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
-      # Revalidate on every load: ES-module sub-imports (js/*.js) and
-      # @imported sheets (css/*.css) cannot carry the ?v= cache-busting
-      # token the entry files use, so a long max-age could pair a fresh
-      # entry with stale submodules. Loopback-only makes 304s cheap.
+      # Cache policy for JS/CSS: entry files (app.js/app.css/vendor) carry
+      # ?v=<asset_version> in index.erb, and asset_version digests every
+      # file under public/, so any submodule change busts the entry URL.
+      # Submodules themselves (js/*.js, css/*.css) are reached only via
+      # relative ES-module/@import specifiers that cannot carry ?v=, so
+      # they must revalidate on every load instead of serving stale code
+      # next to a fresh entry (max-age=0 => conditional GET, cheap 304 on
+      # loopback). Adding ?v= per-module would need every import specifier
+      # rewritten and risks loading the same module twice (versioned vs
+      # bare URL = distinct module instances), so revalidation is the
+      # policy that fits the zero-build module graph.
       plugin :public, root: PUBLIC_ROOT, headers: { "cache-control" => "public, max-age=0, must-revalidate" }
       plugin :halt
       plugin :error_handler do |error|

@@ -87,6 +87,8 @@ export async function setAutoApplyMode(mode) {
 }
 
 export function bindBufferRecovery() {
+  if (bindBufferRecovery._bound) return;
+  bindBufferRecovery._bound = true;
   if (els.btnBufferUndo) els.btnBufferUndo.addEventListener("click", () => undoBuffer());
   if (els.btnBufferRollback) els.btnBufferRollback.addEventListener("click", () => rollbackBuffer());
   if (els.bufferSnapshotSelect) {
