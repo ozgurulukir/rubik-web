@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "open3"
+
 require_relative "test_helper"
 
 class TestServer < Minitest::Test
@@ -55,6 +57,60 @@ class TestServer < Minitest::Test
     end
 
     assert_includes error.message, "authentication token"
+  end
+
+  # #44: an explicitly supplied empty/whitespace token must fail loudly
+  # instead of silently degrading to no-auth. Omitted (nil) token remains
+  # the documented loopback no-auth mode.
+  def test_rejects_explicitly_blank_auth_token_on_loopback
+    ["", "  ", "\t\n"].each do |blank|
+      error = assert_raises(ArgumentError) do
+        Rubik::Web::Server.new(host: "127.0.0.1", port: 4567, auth_token: blank)
+      end
+
+      assert_includes error.message, "auth_token"
+      assert_includes error.message, "empty"
+    end
+  end
+
+  def test_omitted_auth_token_allows_loopback_no_auth
+    server = Rubik::Web::Server.new(host: "127.0.0.1", port: 4567)
+
+    assert_predicate server, :loopback?
+  ensure
+    server&.stop
+  end
+
+  def test_rejects_blank_browser_auth_token
+    inner_app = ->(_env) { [200, {}, ["ok"]] }
+
+    ["", "  ", "\t"].each do |blank|
+      error = assert_raises(ArgumentError) do
+        Rubik::Web::BrowserAuth.new(inner_app, token: blank)
+      end
+
+      assert_includes error.message, "empty or whitespace-only"
+    end
+  end
+
+  def test_cli_fails_loudly_on_empty_env_token
+    env = { "RUBIK_WEB_TOKEN" => "", "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
+    bin = File.expand_path("../bin/rubik-web", __dir__)
+    output, status = Open3.capture2e(env, RbConfig.ruby, "-Ilib", bin, "--host", "127.0.0.1",
+                                     unsetenv_others: true)
+
+    refute status.success?, "expected CLI to exit non-zero, got:\n#{output}"
+    assert_includes output, "empty or whitespace-only"
+  end
+
+  def test_cli_fails_loudly_on_whitespace_env_token
+    env = { "RUBIK_WEB_TOKEN" => "   ", "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
+    bin = File.expand_path("../bin/rubik-web", __dir__)
+    output, status = Open3.capture2e(env, RbConfig.ruby, "-Ilib", bin, "--host", "127.0.0.1",
+                                     unsetenv_others: true)
+
+    refute status.success?, "expected CLI to exit non-zero, got:\n#{output}"
+    assert_includes output, "empty or whitespace-only"
   end
 
   def test_accepts_non_loopback_host_with_allow_remote_and_token

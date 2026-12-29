@@ -36,6 +36,10 @@ module Rubik
         @root = File.expand_path(root.to_s)
         @allow_remote = allow_remote == true
         @allow_unsafe_tools = allow_unsafe_tools == true
+        # Preserve explicitly-provided vs omitted distinction (#44): nil
+        # means intentional loopback no-auth; "" / whitespace-only is a
+        # misconfiguration that must fail loudly, not silently disable auth.
+        @auth_token_configured = !auth_token.nil?
         @auth_token = auth_token.to_s.strip
         @on_shutdown = on_shutdown
         @open_browser = open_browser == true
@@ -184,7 +188,23 @@ module Rubik
       def validate_options!
         validate_host!
         validate_root!
+        validate_auth_token!
         validate_binding!
+      end
+
+      # Fail closed when a token was explicitly supplied (via --token,
+      # RUBIK_WEB_TOKEN, or auth_token:) but is empty/whitespace-only.
+      # Omitted token (nil) remains the documented loopback no-auth mode;
+      # validate_binding! separately requires a real token for remote binds.
+      def validate_auth_token!
+        return unless @auth_token_configured
+        return unless @auth_token.empty?
+
+        raise ArgumentError,
+              "Cannot start server because auth_token was provided but is empty or whitespace-only: " \
+              "no usable authentication token was supplied. " \
+              "To fix, pass a non-empty auth_token (or unset --token / RUBIK_WEB_TOKEN to run " \
+              "loopback without authentication)."
       end
 
       def validate_host!

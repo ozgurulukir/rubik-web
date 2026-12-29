@@ -30,9 +30,16 @@ module Rubik
 
       def initialize(app, token:)
         @app = app
-        @token = token
-        @signing_key = OpenSSL::HMAC.digest("SHA256", token, "rubik-web-auth-cookie-v1")
-        @fingerprint = Digest::SHA256.hexdigest(token)[0, 16]
+        @token = token.to_s
+        if @token.strip.empty?
+          raise ArgumentError,
+                "Cannot enable BrowserAuth with an empty or whitespace-only token. " \
+                "To fix, pass a non-empty token, or omit authentication entirely " \
+                "(loopback no-auth mode) instead of supplying a blank token."
+        end
+
+        @signing_key = OpenSSL::HMAC.digest("SHA256", @token, "rubik-web-auth-cookie-v1")
+        @fingerprint = Digest::SHA256.hexdigest(@token)[0, 16]
       end
 
       def call(env)
