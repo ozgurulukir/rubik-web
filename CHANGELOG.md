@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
 
 - Default-safe `Rubik::Web::ToolPolicy` disabling runtime synthesis, service mutation, and REPL command tools by default

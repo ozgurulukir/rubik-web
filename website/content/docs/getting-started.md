@@ -68,7 +68,7 @@ Open `http://127.0.0.1:4567` in your browser. Use `--open` to launch the default
 
    ```bash
    curl http://127.0.0.1:4567/health
-   # {"status":"ok","version":"0.4.0"}
+   # {"status":"ok","version":"0.5.0"}
    ```
 
 3. Type a prompt in the composer and press `Ctrl+Enter` / `Cmd+Enter`.
