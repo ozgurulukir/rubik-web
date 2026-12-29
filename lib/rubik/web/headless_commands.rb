@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "rubik/repl/commands/workspace/approval_commands"
+
 module Rubik
   module Web
     # Headless-safe bang commands backed by rubik's UI-agnostic
@@ -21,13 +23,16 @@ module Rubik
       # Output context for handlers; inherits out/output/puts/print/flush from
       # rubik's sealed synthesized context and adds explicit service readers.
       class Context < Rubik::Runtime::SynthesizedCommandContext
-        attr_reader :session, :buffer_service, :model_service
+        attr_reader :session, :buffer_service, :model_service, :config, :guard, :agent_caller
 
-        def initialize(output:, session:, buffer_service:, model_service:)
+        def initialize(output:, session:, buffer_service:, model_service:, agent_caller: false)
           super(output: output)
           @session = session
           @buffer_service = buffer_service
           @model_service = model_service
+          @config = session.config
+          @guard = session.guard
+          @agent_caller = agent_caller
         end
       end
 
@@ -74,6 +79,7 @@ module Rubik
                                               usage: "!history [count]") { |args, ctx| history(args, ctx) }
         @registry.register_command("subagents", description: "Show recent subagent activity") { |_args, ctx| subagents(ctx) }
         @registry.register_command("context", description: "Show workspace context and AST index stats") { |_args, ctx| context(ctx) }
+        Rubik::REPL::Commands::Workspace::ApprovalCommands.register_allow_cmd_command(@registry)
 
         TTY_ONLY.each { |name, description| @registry.register_command(name, description: description, interactive: true) { |_a, _c| nil } }
       end

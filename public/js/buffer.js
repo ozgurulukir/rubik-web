@@ -40,7 +40,7 @@ export function renderDirtyFiles(files, stats) {
     } else if (hasDirty) {
       els.diffStats.textContent = "Not saved yet — review before applying";
     } else {
-      els.diffStats.textContent = "Nothing is saved yet — review before applying";
+      els.diffStats.textContent = "Nothing staged in buffer — review before applying";
     }
   }
   if (els.btnDiscardAll) {
@@ -133,8 +133,8 @@ export function renderDiff(diffText) {
         <div class="diff-empty-icon" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
         </div>
-        <div class="diff-empty-title">No changes yet</div>
-        <div class="diff-empty-sub">When Rubik edits a file, you'll review it here before anything is saved to disk.</div>
+        <div class="diff-empty-title">No staged buffer changes</div>
+        <div class="diff-empty-sub">Shows pending virtual buffer edits before they touch disk (active when Auto-apply is Manual).</div>
       </div>
     `;
     return;

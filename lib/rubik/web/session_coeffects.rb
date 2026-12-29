@@ -160,6 +160,16 @@ module Rubik
         @guard.shell = @shell
         @runtime_manager.context.provide(Rubik::Coeffects::GUARD, @guard)
         @context.on_dispose { @guard.shell = nil if @guard.shell.equal?(@shell) }
+        wire_guard_allowlist_sync!
+      end
+
+      def wire_guard_allowlist_sync!
+        return unless @config.respond_to?(:on_change) && @guard.respond_to?(:set_allowed_commands)
+
+        unsub = @config.on_change("security.command_allowlist") do |_key, val, _old|
+          @guard.set_allowed_commands(Array(val))
+        end
+        @context.on_dispose { unsub.call if unsub.respond_to?(:call) }
       end
 
       def load_ast_cache!

@@ -250,7 +250,7 @@
 
       <div id="changes-panel" role="tabpanel" aria-labelledby="tab-changes">
       <div class="diff-toolbar">
-        <div class="diff-toolbar-meta" id="diff-stats">Nothing is saved yet — review before applying</div>
+        <div class="diff-toolbar-meta" id="diff-stats">Nothing staged in buffer — review before applying</div>
         <div class="diff-toolbar-actions">
           <button type="button" id="btn-discard-all" class="btn btn-ghost-danger btn-sm" aria-label="Discard all staged changes" disabled>Discard all</button>
           <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Save all staged changes" disabled>Save all</button>
@@ -304,8 +304,8 @@
           <div class="diff-empty-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
           </div>
-          <div class="diff-empty-title">No changes yet</div>
-          <div class="diff-empty-sub">When Rubik edits a file, you'll review it here before anything is saved to disk.</div>
+          <div class="diff-empty-title">No staged buffer changes</div>
+          <div class="diff-empty-sub">Shows pending virtual buffer edits before they touch disk (active when Auto-apply is Manual).</div>
         </div>
       </div>
       </div>

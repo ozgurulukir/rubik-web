@@ -51,7 +51,7 @@ class TestBangCommands < Minitest::Test
     output = completed_output(events)
 
     assert_equal "turn_started", events.first[:event]
-    ["help", "status", "model", "diff", "buffers", "apply", "clear", "history", "subagents", "context"].each do |name|
+    ["help", "status", "model", "diff", "buffers", "apply", "clear", "history", "subagents", "context", "allow-cmd"].each do |name|
       assert_includes output, "!#{name}"
     end
     refute_includes output, "  !quit"
@@ -341,12 +341,39 @@ class TestBangCommands < Minitest::Test
     join_or_kill(stream_thread)
   end
 
+  def test_allow_cmd_lists_adds_and_removes_session_command_prefixes
+    empty_output = completed_output(run_turn_with_events("!allow-cmd list"))
+    assert_includes empty_output, "Allowed Command Prefixes"
+
+    add_output = completed_output(run_turn_with_events('!allow-cmd add "node server/server.js"', timeout: 30.0))
+    assert_includes add_output, "Added command prefix: node server/server.js"
+    assert_includes Array(Rubik::Config.get(@session.config, "security.command_allowlist", [])), "node server/server.js"
+    assert_includes @session.guard.command_allowlist, ["node", "server/server.js"]
+
+    list_output = completed_output(run_turn_with_events("!allow-cmd list"))
+    assert_includes list_output, "node server/server.js"
+
+    remove_output = completed_output(run_turn_with_events('!allow-cmd remove "node server/server.js"'))
+    assert_includes remove_output, "Removed command prefix: node server/server.js"
+    refute_includes Array(Rubik::Config.get(@session.config, "security.command_allowlist", [])), "node server/server.js"
+    refute_includes @session.guard.command_allowlist, ["node", "server/server.js"]
+    assert_empty @provider.calls
+  end
+
+  def test_allow_cmd_rejects_broad_single_token_dangerous_commands
+    output = completed_output(run_turn_with_events('!allow-cmd add "node"', timeout: 30.0))
+
+    assert_includes output, "Blocked: 'node' is a broad, single-token dangerous command"
+    refute_includes Array(Rubik::Config.get(@session.config, "security.command_allowlist", [])), "node"
+    assert_empty @provider.calls
+  end
+
   private
 
-  def run_turn_with_events(prompt)
+  def run_turn_with_events(prompt, timeout: 5.0)
     queue = @session.broadcaster.subscribe
     worker = @session.start_turn(prompt)
-    join_or_kill(worker)
+    join_or_kill(worker, timeout: timeout)
     drain_queue(queue)
   ensure
     @session.broadcaster.unsubscribe(queue) if queue
