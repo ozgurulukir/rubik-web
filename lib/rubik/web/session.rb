@@ -94,6 +94,7 @@ module Rubik
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
+        @config_sync_mutex = Mutex.new
         @state_cv = ConditionVariable.new
         @turn_active = false
         @cancel_requested = false
@@ -180,11 +181,27 @@ module Rubik
         normalized = mode.to_s.downcase
         raise ArgumentError, "Invalid auto-apply mode '#{mode}'. Allowed: #{AUTO_APPLY_MODES.join(', ')}." unless AUTO_APPLY_MODES.include?(normalized)
 
-        @state_mutex.synchronize do
-          raise DisposedError, "Cannot change auto-apply policy because session #{@id} is disposed." if @disposed
-          raise TurnInProgressError, "Cannot change auto-apply policy while a turn is active for session #{@id}." if @turn_active
+        @config_sync_mutex.synchronize do
+          @state_mutex.synchronize do
+            raise DisposedError, "Cannot change auto-apply policy because session #{@id} is disposed." if @disposed
+            raise TurnInProgressError, "Cannot change auto-apply policy while a turn is active for session #{@id}." if @turn_active
+          end
 
-          @auto_apply_mode = normalized
+          rollback = sync_auto_apply_config!(normalized)
+          commit_error = @state_mutex.synchronize do
+            if @disposed
+              DisposedError.new("Cannot change auto-apply policy because session #{@id} is disposed.")
+            elsif @turn_active
+              TurnInProgressError.new("Cannot change auto-apply policy while a turn is active for session #{@id}.")
+            else
+              @auto_apply_mode = normalized
+              nil
+            end
+          end
+          if commit_error
+            rollback&.call
+            raise commit_error
+          end
         end
         normalized
       end

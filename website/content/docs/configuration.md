@@ -33,8 +33,13 @@ subagents:
 - **Dormant LSP & MCP by default:** unconfigured web sessions spawn zero LSP or MCP child processes. LSP activates only
   when `lsp.enabled: true` is explicitly set in a non-default config layer; MCP activates only when `mcp.servers` is
   configured and `mcp.enabled` is not `false`.
-- **Per-session auto-apply:** defaults to `"manual"` in memory per session (`"manual" | "on_test" | "on_finish" | "always"`)
-  and never modifies `~/.rubik` config files.
+- **Per-session auto-apply:** defaults to `"manual"` in memory per session (`"manual" | "on_test" | "on_finish" | "always"`).
+  At boot, web sessions override `buffer.auto_apply` (`"manual"`), `subagents.auto_apply_buffer` (`false`), and
+  `buffer.model_can_apply` (`false`) in `Rubik::Config`'s in-memory session layer without modifying `~/.rubik/config.yml`
+  or `.rubik/config.yml`. Explicit user `buffer.model_can_apply: false` is preserved even when opting into `"on_test"`,
+  `"on_finish"`, or `"always"`. Per-session UI changes stay synchronized in memory for both the main loop and subagents
+  (with `subagents.auto_apply_buffer` kept `false` so subagents follow the `buffer.auto_apply` ladder instead of forcing
+  `"always"`).
 
 ## Loopback by default
 

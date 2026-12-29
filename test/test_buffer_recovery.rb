@@ -65,14 +65,33 @@ class TestBufferRecovery < Minitest::Test
     assert_equal "manual", data["mode"]
     assert_equal Rubik::Web::Session::AUTO_APPLY_MODES, data["allowed_modes"]
     assert_equal "manual", @session.auto_apply_mode
+    assert_equal "manual", Rubik::Config.get(@session.config, "buffer.auto_apply")
+    assert_equal false, Rubik::Config.get(@session.config, "subagents.auto_apply_buffer")
+    assert_equal false, Rubik::Config.get(@session.config, "buffer.model_can_apply")
 
-    before = Marshal.load(Marshal.dump(@session.config.global_layer))
+    global_cfg = File.join(@session.config.home_dir, ".rubik", "config.yml")
+    project_cfg = File.join(@workspace, ".rubik", "config.yml")
+    global_snapshot = File.exist?(global_cfg) ? File.read(global_cfg) : nil
+    project_snapshot = File.exist?(project_cfg) ? File.read(project_cfg) : nil
+    before_global = Marshal.load(Marshal.dump(@session.config.global_layer))
+    before_project = Marshal.load(Marshal.dump(@session.config.project_layer))
+
     post_json("/sessions/rec-session/buffer/auto_apply", { mode: "always" })
     assert_equal 200, last_response.status
     assert_equal "always", JSON.parse(last_response.body)["mode"]
     assert_equal "always", get_json("/sessions/rec-session/buffer/auto_apply")["mode"]
-    assert_equal before, @session.config.global_layer
-    assert_equal "manual", Rubik::Config.get(@session.config, "buffer.auto_apply", "manual")
+    assert_equal before_global, @session.config.global_layer
+    assert_equal before_project, @session.config.project_layer
+    global_after = File.exist?(global_cfg) ? File.read(global_cfg) : nil
+    project_after = File.exist?(project_cfg) ? File.read(project_cfg) : nil
+    global_snapshot.nil? ? assert_nil(global_after) : assert_equal(global_snapshot, global_after)
+    project_snapshot.nil? ? assert_nil(project_after) : assert_equal(project_snapshot, project_after)
+    assert_equal "always", @session.config.session_layer.dig("buffer", "auto_apply")
+    assert_equal false, @session.config.session_layer.dig("subagents", "auto_apply_buffer")
+    assert_equal true, @session.config.session_layer.dig("buffer", "model_can_apply")
+    assert_equal "always", Rubik::Config.get(@session.config, "buffer.auto_apply")
+    assert_equal false, Rubik::Config.get(@session.config, "subagents.auto_apply_buffer")
+    assert_equal true, Rubik::Config.get(@session.config, "buffer.model_can_apply")
   end
 
   def test_auto_apply_requires_csrf_and_rejects_invalid_modes

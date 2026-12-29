@@ -10,6 +10,12 @@ module Rubik
     module SessionBoot
       include SessionCoeffects
 
+      AUTO_APPLY_CONFIG_KEYS = [
+        "buffer.model_can_apply",
+        "subagents.auto_apply_buffer",
+        "buffer.auto_apply"
+      ].freeze
+
       private
 
       def boot_runtime!(event_bus)
@@ -38,6 +44,114 @@ module Rubik
       def boot_config!(config)
         @config = config || Rubik::Config.new(root_dir: @root_dir)
         @config.event_bus = @event_bus
+        @config_forbids_model_apply = config_forbids_model_apply?
+        sync_auto_apply_config!(@auto_apply_mode)
+      end
+
+      # Checks non-session layers (env > project > global) so a shared
+      # Rubik::Config written by another session's session_layer does not
+      # latch buffer.model_can_apply: false here. Falls back to Config.get
+      # for Hash, Scoped, and stub configs.
+      def config_forbids_model_apply?
+        key = "buffer.model_can_apply"
+        if @config.respond_to?(:env_layer) && @config.respond_to?(:project_layer) && @config.respond_to?(:global_layer) &&
+           (@config.env_layer.is_a?(Hash) || @config.project_layer.is_a?(Hash) || @config.global_layer.is_a?(Hash))
+          [@config.env_layer, @config.project_layer, @config.global_layer].each do |layer|
+            present, value = dig_config_key(layer, key)
+            return value == false if present
+          end
+          false
+        else
+          Rubik::Config.get(@config, key, true) == false
+        end
+      end
+
+      # Keeps @config's in-memory session layer synchronized with the session
+      # auto-apply policy without touching disk (persist: nil). Subagents stay
+      # on buffer.auto_apply (subagents.auto_apply_buffer: false) instead of
+      # forcing "always", and explicit buffer.model_can_apply: false from user
+      # config is never escalated. Returns a rollback Proc for the caller.
+      # Note: callers passing a shared Rubik::Config into multiple sessions
+      # share its session_layer (and event_bus) across them.
+      def sync_auto_apply_config!(mode)
+        return nil unless @config.respond_to?(:set)
+
+        model_can_apply = mode != "manual" && !@config_forbids_model_apply
+        writes = if model_can_apply
+                   [
+                     ["subagents.auto_apply_buffer", false],
+                     ["buffer.auto_apply", mode],
+                     ["buffer.model_can_apply", true]
+                   ]
+                 else
+                   [
+                     ["buffer.model_can_apply", false],
+                     ["subagents.auto_apply_buffer", false],
+                     ["buffer.auto_apply", mode]
+                   ]
+                 end
+
+        snapshot = snapshot_auto_apply_config
+        applied_keys = []
+        begin
+          writes.each do |key, value|
+            @config.set(key, value, persist: nil)
+            applied_keys << key
+          end
+        rescue StandardError
+          restore_auto_apply_config!(snapshot, applied_keys)
+          raise
+        end
+        -> { restore_auto_apply_config!(snapshot, applied_keys) }
+      end
+
+      def snapshot_auto_apply_config
+        if @config.respond_to?(:session_layer) && @config.session_layer.is_a?(Hash)
+          AUTO_APPLY_CONFIG_KEYS.to_h { |key| [key, dig_config_key(@config.session_layer, key)] }
+        elsif @config.respond_to?(:overrides) && @config.overrides.is_a?(Hash)
+          AUTO_APPLY_CONFIG_KEYS.to_h { |key| [key, dig_config_key(@config.overrides, key)] }
+        elsif @config.respond_to?(:fetch)
+          AUTO_APPLY_CONFIG_KEYS.to_h { |key| [key, [true, @config.fetch(key)]] }
+        else
+          {}
+        end
+      end
+
+      # Restores buffer.model_can_apply first when reverting away from true
+      # (fail-closed) and last when reverting back to true.
+      def restore_auto_apply_config!(snapshot, keys)
+        ordered = keys.sort_by do |key|
+          next 0 unless key == "buffer.model_can_apply"
+
+          present, prev_val = snapshot[key]
+          present && prev_val == true ? 1 : -1
+        end
+        ordered.each do |key|
+          next unless snapshot.key?(key)
+
+          present, prev_val = snapshot[key]
+          begin
+            if present
+              @config.set(key, prev_val, persist: nil)
+            elsif @config.respond_to?(:delete)
+              @config.delete(key, persist: nil)
+            end
+          rescue StandardError => e
+            log_web_warn("failed to roll back config key #{key} for session #{@id}", e)
+          end
+        end
+      end
+
+      def dig_config_key(hash, key)
+        return [false, nil] unless hash.is_a?(Hash)
+
+        node = hash
+        key.split(".").each do |segment|
+          return [false, nil] unless node.is_a?(Hash) && node.key?(segment)
+
+          node = node[segment]
+        end
+        [true, node]
       end
 
       # Appends to <sessions_dir>/<id>.jsonl so resumed sessions keep one

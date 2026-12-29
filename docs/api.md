@@ -88,7 +88,7 @@ disposing the runtime context. All goal SSE payloads pass through `PayloadSaniti
 | `POST` | `/sessions/:id/buffer/undo` | Restore the previous snapshot via `SnapshotStore#undo` and refresh buffer/diff state (`restored: false` when no snapshots exist) |
 | `POST` | `/sessions/:id/buffer/rollback` | Restore a specific snapshot (`snapshot_id`, 12 lowercase hex chars per `SnapshotStore::SNAPSHOT_ID_PATTERN`); `422` for malformed IDs, `404` for unknown IDs |
 | `GET` | `/sessions/:id/buffer/auto_apply` | Return the session's in-memory `buffer.auto_apply` mode (always `manual` on a new session) and `allowed_modes` |
-| `POST` | `/sessions/:id/buffer/auto_apply` | Explicitly opt in to `"manual"`, `"on_test"`, `"on_finish"`, or `"always"` for this session only; never writes `~/.rubik` config; `422` for invalid modes |
+| `POST` | `/sessions/:id/buffer/auto_apply` | Explicitly opt in to `"manual"`, `"on_test"`, `"on_finish"`, or `"always"` for this session only, synchronizing `buffer.auto_apply`, `subagents.auto_apply_buffer` (kept `false` so subagents follow the mode ladder), and `buffer.model_can_apply` (preserving explicit user `false`) in memory without writing `~/.rubik/config.yml` or `.rubik/config.yml`; `422` for invalid modes |
 
 All `POST` endpoints above require CSRF tokens and refuse mutation while a turn is active (`409`).
 

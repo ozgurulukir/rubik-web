@@ -108,7 +108,10 @@ flowchart LR
 
 - Each session binds to a workspace `root_dir` and owns:
   - `Rubik::Runtime::Manager` (or child `ctx.extend`)
-  - `Rubik::Config`
+  - `Rubik::Config` (at boot, overrides `buffer.auto_apply: "manual"`, `subagents.auto_apply_buffer: false`, and
+    `buffer.model_can_apply: false` in the in-memory session layer without modifying `~/.rubik/config.yml` or
+    `.rubik/config.yml`; preserves explicit user `buffer.model_can_apply: false`, and keeps UI auto-apply changes synchronized
+    across both the main loop and subagents)
   - `Rubik::Buffer::Manager` with `Rubik::Buffer::SnapshotStore` attached
   - `Rubik::Context::Index`
   - `Rubik::Tools::Registry.build_default(...)` followed by `Rubik::Web::ToolPolicy.apply!` (default-safe tool exposure;

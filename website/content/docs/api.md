@@ -64,7 +64,7 @@ in v0.6.0.
 | `POST` | `/sessions/:id/buffer/undo` | Undo the most recent buffer snapshot (`409` while a turn is active) |
 | `POST` | `/sessions/:id/buffer/rollback` | Roll back the buffer to a specific `snapshot_id` (`400` invalid ID, `404` unknown, `409` active turn) |
 | `GET` | `/sessions/:id/buffer/auto_apply` | Return the session's in-memory `auto_apply` mode (`manual`, `on_test`, `on_finish`, `always`) |
-| `POST` | `/sessions/:id/buffer/auto_apply` | Set the session's in-memory `auto_apply` mode (default `manual`; never writes `~/.rubik` config) |
+| `POST` | `/sessions/:id/buffer/auto_apply` | Explicitly opt in to `"manual"`, `"on_test"`, `"on_finish"`, or `"always"` for this session only, synchronizing `buffer.auto_apply`, `subagents.auto_apply_buffer` (kept `false` so subagents follow the mode ladder), and `buffer.model_can_apply` (preserving explicit user `false`) in memory without writing `~/.rubik/config.yml` or `.rubik/config.yml`; `422` for invalid modes |
 
 ## Quality actions & goals
 
