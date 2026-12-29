@@ -39,7 +39,8 @@ by construction, not merely hidden in the UI:
 | :--- | :--- |
 | Secrets / provider-key management (`SecretStore`, key set/delete commands) | Provider API keys must never enter browser requests, HTML, JSON, SSE payloads, or logs. Keys are configured out-of-band on the local machine. |
 | `!connect`, `!model` provider/connection wizards | Interactive provider setup and credential flows belong to a trusted local TTY, not concurrent browser sessions. |
-| `!allow-cmd`, `!allow-dir`, `!sandbox`, `!broker` | Operator-only security policy escalation; allowing a browser to widen command allowlists or sandbox grants would defeat the approval boundary. |
+| `!allow-dir`, `!sandbox`, `!broker` | Operator-only security policy escalation; allowing a browser to widen command allowlists or sandbox grants would defeat the approval boundary. |
+| `!allow-cmd` | **Available — intentional exception (see below).** Registered on the browser dispatch path, so it is *not* excluded; earlier revisions of this table listed it as excluded in error (issue #57). |
 | Raw `!sh` | Unmediated shell execution; Web sessions use the guard-mediated `run_command` tool with `UI_APPROVAL` instead. |
 | Arbitrary `Plugin::Manager` / `OverlayStorage` persistence | Loading or persisting Ruby plugins and overlays changes process-wide behavior shared by every session. |
 | TTY-only commands (`!quit`, `!exit`, `!paste`, `!replay`, `!verbose`, `!verbosity`, `!goal`, `!plan`) | Require an interactive terminal; `HeadlessCommands` marks them `interactive: true` so `CommandRunner` returns `:unsupported`. |
@@ -48,6 +49,24 @@ by construction, not merely hidden in the UI:
 | The six runtime/synthesis tools above | Swapped with fail-closed `PolicyStub`s by `ToolPolicy.apply!`. |
 
 See [docs/api.md](api.md#bang-commands) for the headless bang commands that *are* available in Web sessions.
+
+### `!allow-cmd`: registered operator command, not an exclusion
+
+`!allow-cmd` is deliberately **registered and live** on the browser dispatch path: `HeadlessCommands#register_commands!`
+calls `Rubik::REPL::Commands::Workspace::ApprovalCommands.register_allow_cmd_command(@registry)`
+(`lib/rubik/web/headless_commands.rb:82`), and the headless context is built with `agent_caller: false`
+(`headless_commands.rb:28-35`), so the upstream agent-caller veto does not fire for browser-originated input dispatched
+through `SessionBangCommands` (`lib/rubik/web/session_bang_commands.rb`). In practice `!allow-cmd list|add|remove`
+token-prefix entries are scoped to the session (project scope is an explicit opt-in flag), token-prefix matching is
+guard-mediated, and broad single-token dangerous prefixes are rejected — see `test/test_bang_commands.rb`
+(`test_allow_cmd_lists_adds_and_removes_session_command_prefixes`,
+`test_allow_cmd_rejects_broad_single_token_dangerous_commands`) and `test/test_auto_apply_sync.rb`
+(`test_allow_cmd_with_project_scope_works_without_scoped_error`). This row previously claimed `!allow-cmd` was excluded
+(inherited from the issue-#23 exclusion survey); that contradicted the registration, so the table now documents the
+actual behavior (issue #57). If a future hardening pass decides browser sessions must not widen allowlists at all, the
+removal point is the single registration at `headless_commands.rb:82` plus the `allow-cmd` entry in
+`test/test_bang_commands.rb`'s registered-names list — file that as a separate behavior-change issue; do not silently
+re-list `!allow-cmd` as excluded here.
 
 ## Local Opt-In
 
