@@ -14,8 +14,15 @@ All frontend libraries are vendored as pinned, self-contained static files so `r
 
 ## Integrity (SHA-256)
 
+- `diff2html.min.js`: `b230185322681a8d1c1ba7c92b022e547acaa183d0f6c26d9db1f5e2b0f8d102`
+- `diff2html.min.css`: `20c04ae15359a748afc1e7d29f9d5bb3076cae19341e83132dcd86a851c50578`
+- `marked.min.js`: `3e7e7d7feb3e5d58cb6c804f68ab5c24cc7e5eb6270fd6e5cbb9124739217d0c`
+- `highlight.min.js`: `c4a399dd6f488bc97a3546e3476747b3e714c99c57b9473154c6fb8d259b9381`
+- `github-dark.min.css`: `9f208d022102b1d0c7aebfecd8e42ca7997d5de636649d2b31ea63093d809019`
 - `htmx.min.js`: `fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd`
 - `hx-sse.min.js`: `650d88a96a017a50ca0e16ffcf8663ca9ebd12a7e2e73ab22086540e5924ce5f`
+
+Every vendored file above (all files in this directory except `VERSIONS.md` itself) must be listed here with its SHA-256. This is enforced by `test/test_vendor_integrity.rb`, which runs in CI via `bundle exec rake test`: it fails if a vendored file is missing from this list, if a listed hash does not match the file on disk, or if a listed file is absent from disk. Regenerate a hash after a deliberate vendored-file update with `sha256sum public/vendor/<file>` and update the entry above in the same change.
 
 ## Notes
 
