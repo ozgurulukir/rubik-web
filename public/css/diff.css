@@ -249,7 +249,11 @@
   font-size: 12px;
 }
 
-.diff-viewer .d2h-code-line-ctn,
+.diff-viewer .d2h-code-line-ctn {
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
 .diff-viewer .d2h-code-linenumber,
 .diff-viewer .d2h-code-side-linenumber,
 .diff-viewer .d2h-info {
@@ -264,27 +268,47 @@
 }
 
 .diff-viewer .d2h-ins,
+.diff-viewer .d2h-file-diff .d2h-ins.d2h-change,
 .diff-viewer .d2h-code-linenumber.d2h-ins,
-.diff-viewer .d2h-code-side-linenumber.d2h-ins {
+.diff-viewer .d2h-code-linenumber.d2h-ins.d2h-change,
+.diff-viewer .d2h-code-side-linenumber.d2h-ins,
+.diff-viewer .d2h-code-side-linenumber.d2h-ins.d2h-change {
   background: var(--diff-ins-bg);
   border-color: var(--line-subtle);
   color: var(--diff-ins-ink);
 }
 
-.diff-viewer .d2h-ins ins {
+.diff-viewer .d2h-ins .d2h-code-line-ctn,
+.diff-viewer .d2h-ins .d2h-code-line-prefix {
+  color: var(--diff-ins-ink);
+}
+
+.diff-viewer .d2h-ins ins,
+.diff-viewer .d2h-code-line ins,
+.diff-viewer .d2h-code-side-line ins {
   background: var(--diff-ins-word);
   color: var(--diff-ins-ink);
 }
 
 .diff-viewer .d2h-del,
+.diff-viewer .d2h-file-diff .d2h-del.d2h-change,
 .diff-viewer .d2h-code-linenumber.d2h-del,
-.diff-viewer .d2h-code-side-linenumber.d2h-del {
+.diff-viewer .d2h-code-linenumber.d2h-del.d2h-change,
+.diff-viewer .d2h-code-side-linenumber.d2h-del,
+.diff-viewer .d2h-code-side-linenumber.d2h-del.d2h-change {
   background: var(--diff-del-bg);
   border-color: var(--line-subtle);
   color: var(--diff-del-ink);
 }
 
-.diff-viewer .d2h-del del {
+.diff-viewer .d2h-del .d2h-code-line-ctn,
+.diff-viewer .d2h-del .d2h-code-line-prefix {
+  color: var(--diff-del-ink);
+}
+
+.diff-viewer .d2h-del del,
+.diff-viewer .d2h-code-line del,
+.diff-viewer .d2h-code-side-line del {
   background: var(--diff-del-word);
   color: var(--diff-del-ink);
 }
