@@ -8,7 +8,7 @@ description: "Entry point to rubik-web guides, configuration notes, HTTP & SSE A
 # rubik-web Documentation
 
 `rubik-web` is a standalone, zero-build, pure-Ruby Web UI for the [Rubik](https://github.com/ozgurulukir/rubik) AI
-coding agent runtime (v0.5.0, Ruby `>= 3.4.0`, `rubik >= 0.26.0`, MIT).
+coding agent runtime (v0.6.0, Ruby `>= 3.4.0`, `rubik >= 0.26.0`, MIT).
 
 It runs **in-process** through Rubik's public Ruby API — no `bin/rubik` subprocess, no TTY/ANSI scraping, and no
 monkey-patching of `rubik` internals. The browser talks to a Roda 3 + Puma 8 server over Rack 3 SSE, with all frontend

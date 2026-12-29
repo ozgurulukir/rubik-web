@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- **htmx 4.0.2 + `hx-sse` offline partial architecture.** Vendored pinned BSD-0-Clause `htmx.min.js` and
+  `hx-sse.min.js` (strict-CSP compatible with `includeIndicatorCSS:false`), added isolated `ViewRenderer#render_partial`
+  rendering, global same-origin CSRF headers, widget lifecycle hooks (`public/js/htmx_lifecycle.js`), and
+  `/sessions/:id/partials/*` routes with `h()`-escaped ERB templates.
+- **Server-rendered workspace panels and SSE bridge.** Migrated diagnostics (tasks/dmesg), buffer recovery,
+  history/sessions, subagents, approvals/`ask_user`, quality actions, goal banner, buffer panel actions, tool cards,
+  messages, transcripts, model menu, and composer mutations to ERB partials behind a single `#sse-bridge`
+  `hx-sse:connect` container while preserving `diff2html` and existing JSON APIs.
+- **Multi-workspace URL routing.** Added deterministic `SessionManager.workspace_id_for(root_dir)`, dynamic
+  `#app[data-workspace-id][data-session-id]` identity, and `GET /sessions/:id` and
+  `GET /workspaces/:workspace_id/sessions/:id` routes (`404` unknown/mismatch, `410` disposed, `Cache-Control: no-store`).
+
+### Changed
+
+- **Minimum `rubik` dependency raised to `>= 0.26.0`.** Picks up upstream `BaseTool.requires` ancestor inheritance
+  (`ozgurulukir/rubik#1297`, fixing `#1293`) so the 4 LSP tools are omitted from default tool schemas when `LSP_MANAGER`
+  is absent (`29` → `25` default schemas).
+- **Accessibility and design-token alignment.** Converted the model picker to an `aria-activedescendant` combobox, added
+  palette wrap/`Home`/`End` keyboard navigation, returned focus on mobile sidebar close and turn transitions,
+  extended two-step confirmation windows to `8s` with `aria-live` announcements, separated toast durations by severity
+  with hover/focus pause, added CSP-safe `theme-bootstrap.js` for `prefers-color-scheme` without FOUC, and aligned
+  `--amber-solid` / contrast tokens and badge semantics.
+
+### Fixed
+
+- **Streaming render noise and hydrate/SSE races.** Moved live streaming text out of the `role="log"` region until
+  finalization, throttled markdown re-parsing on outputs over 4,000 characters, cached the markdown renderer, guarded
+  async hydrates with `streamChunkSeq`/`hydrateRequestId`, deduplicated approval cards, and guarded module binds
+  against duplicate initialization.
+- **htmx 4 edge cases and parity gaps.** Fixed post-OOB `Escape` conflict dismissal, non-conflict apply error status
+  reporting, quality action `409`/`422` preserving `#quality-output`, `hx-disable="find button[type=submit]"` on forms,
+  subagent/buffer polling via `hx-sync="this:queue last"`, composer `htmx:error`/`rubik:turn-rejected` handling,
+  quality action failure toast deduplication (`2s` `action:exitCode` window), `#btn-discard-all` confirmation timer
+  resets, and `truthy?("0")` handling in timeline presenters.
+- **Dead code and test reliability.** Removed unused `terminal_emitted` assignment in goal execution, preserved
+  `~/.cache` via `XDG_CACHE_HOME` in tests to avoid repeated tree-sitter grammar downloads, synchronized SSE frames in
+  approval tests, and restored the 4-square SVG favicon with cache-busted `theme-bootstrap.js`.
+- **Upstream LSP omission guard enabled.** Removed the pending `skip` in `test/test_tool_policy.rb` and provided
+  `LSP_MANAGER` on `session.runtime_manager.context` to match `SessionCoeffects`.
+
+### Removed
+
+- Removed unused vendored Datastar runtime (`public/vendor/datastar.js`) and references.
+- Removed superseded client modules `public/js/api.js`, `public/js/diagnostics.js`, `public/js/buffer_recovery.js`,
+  and `public/js/subagent-detail.js` after migrating them to htmx 4 partials and `#sse-bridge`.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
