@@ -21,7 +21,12 @@ module Rubik
 
       def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL,
                      sessions_dir: nil, permitted_hosts: PERMITTED_LOOPBACK_HOSTS)
-        hosts = Array(permitted_hosts).map(&:to_s).reject(&:empty?).uniq.freeze
+        hosts = Array(permitted_hosts).map { |host| host.to_s.strip }.reject(&:empty?).uniq.freeze
+        if hosts.empty?
+          raise ArgumentError,
+                "Cannot build app because permitted_hosts is empty. " \
+                "To fix, pass a non-empty permitted_hosts list such as #{PERMITTED_LOOPBACK_HOSTS.inspect}."
+        end
         Class.new(self) do
           opts[:session_manager] = session_manager
           opts[:sse_keepalive_interval] = sse_keepalive_interval

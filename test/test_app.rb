@@ -58,6 +58,51 @@ class TestApp < Minitest::Test
     assert_equal 403, last_response.status
   end
 
+  def test_build_rejects_empty_permitted_hosts
+    error = assert_raises(ArgumentError) do
+      Rubik::Web::App.build(session_manager: @session_manager, permitted_hosts: [])
+    end
+
+    assert_includes error.message, "permitted_hosts is empty"
+  end
+
+  def test_build_rejects_whitespace_only_permitted_hosts
+    [[""], ["   "], ["", "  "], nil].each do |hosts|
+      error = assert_raises(ArgumentError) do
+        Rubik::Web::App.build(session_manager: @session_manager, permitted_hosts: hosts)
+      end
+
+      assert_includes error.message, "permitted_hosts is empty"
+    end
+  end
+
+  def test_build_with_explicit_host_allows_only_listed_host
+    rack_app = Rubik::Web::App.build(
+      session_manager: @session_manager,
+      permitted_hosts: ["example.com"]
+    ).freeze.app
+    session = Rack::Test::Session.new(Rack::MockSession.new(rack_app))
+
+    session.get "/health", {}, { "HTTP_HOST" => "example.com:4567" }
+    assert_equal 200, session.last_response.status
+
+    session.get "/health", {}, { "HTTP_HOST" => "evil.example.com:4567" }
+    assert_equal 403, session.last_response.status
+
+    # App.build does not union loopback hosts into an explicit list
+    # (only Server#permitted_hosts does); document that actual behavior.
+    session.get "/health", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 403, session.last_response.status
+  end
+
+  def test_build_default_permits_all_loopback_hosts
+    ["localhost:4567", "127.0.0.1:4567", "[::1]:4567"].each do |host|
+      get "/health", {}, { "HTTP_HOST" => host }
+
+      assert_equal 200, last_response.status, "expected #{host} to be permitted"
+    end
+  end
+
   def test_post_without_csrf_token_returns_403
     session = @session_manager.default_session
     post "/sessions/#{session.id}/cancel", {}, { "HTTP_HOST" => "localhost:4567" }

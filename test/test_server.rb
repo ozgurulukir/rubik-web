@@ -12,6 +12,35 @@ class TestServer < Minitest::Test
     end
   end
 
+  def test_default_server_permits_loopback_and_blocks_other_hosts
+    server = Rubik::Web::Server.new(host: "127.0.0.1", port: 4567)
+    session = Rack::Test::Session.new(Rack::MockSession.new(server.rack_app))
+
+    session.get "/health", {}, { "HTTP_HOST" => "localhost:4567" }
+    assert_equal 200, session.last_response.status
+
+    session.get "/health", {}, { "HTTP_HOST" => "evil.example.com:4567" }
+    assert_equal 403, session.last_response.status
+  ensure
+    server&.stop
+  end
+
+  def test_server_permitted_hosts_never_empty_for_remote_bind
+    server = Rubik::Web::Server.new(
+      host: "192.168.1.50",
+      port: 8080,
+      allow_remote: true,
+      auth_token: "super-secret-token"
+    )
+    hosts = server.send(:permitted_hosts)
+
+    refute_empty hosts
+    assert_includes hosts, "192.168.1.50"
+    assert_includes hosts, "localhost"
+  ensure
+    server&.stop
+  end
+
   def test_rejects_non_loopback_host_without_allow_remote
     error = assert_raises(ArgumentError) do
       Rubik::Web::Server.new(host: "0.0.0.0", port: 4567)

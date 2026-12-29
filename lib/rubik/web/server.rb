@@ -141,12 +141,23 @@ module Rubik
       end
 
       def permitted_hosts
-        return App::PERMITTED_LOOPBACK_HOSTS unless @allow_remote
-
         hosts = App::PERMITTED_LOOPBACK_HOSTS.dup
-        hosts.concat(wildcard_bind? ? interface_hosts : [])
-        hosts.concat(configured_hosts)
-        hosts.uniq.freeze
+        if @allow_remote
+          hosts.concat(wildcard_bind? ? interface_hosts : [])
+          hosts.concat(configured_hosts)
+        end
+        normalized = hosts.map { |host| host.to_s.strip }.reject(&:empty?).uniq.freeze
+        # Defense-in-depth only: unreachable under current construction, as
+        # hosts always starts as PERMITTED_LOOPBACK_HOSTS.dup and Server.new
+        # has no permitted_hosts parameter. The real fail-closed guard is
+        # in App.build (app.rb).
+        if normalized.empty?
+          raise ArgumentError,
+                "Cannot start server because permitted_hosts is empty. " \
+                "To fix, bind to a loopback host."
+        end
+
+        normalized
       end
 
       def wildcard_bind?
