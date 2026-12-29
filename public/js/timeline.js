@@ -50,10 +50,21 @@ export function setTurnBusy(busy) {
   document.querySelectorAll(".history-link").forEach((btn) => { btn.disabled = busy; });
   if (els.btnNewSession) els.btnNewSession.disabled = busy;
   updateSendState();
+  const sendWasFocused = els.btnSend && document.activeElement === els.btnSend;
+  const stopWasFocused = els.btnStop && document.activeElement === els.btnStop;
   els.btnSend.classList.toggle("hidden", busy);
   if (els.btnStop) {
     els.btnStop.disabled = !busy;
     els.btnStop.classList.toggle("hidden", !busy);
+  }
+  // Hiding the focused Send button would drop focus to <body>; move it to
+  // the Stop button that replaces it while busy, and back to the prompt
+  // input when the turn ends and Send is hidden no more.
+  if (busy && sendWasFocused && els.btnStop && !els.btnStop.disabled) {
+    els.btnStop.focus();
+  } else if (!busy && stopWasFocused && els.btnStop && document.contains(els.btnStop) &&
+             els.promptInput) {
+    els.promptInput.focus();
   }
   if (!busy) hideThinking();
   // Keep polling while the Subagents tab is visible: background
@@ -68,7 +79,7 @@ export function showThinking(label) {
   clearTimelineEmpty();
   const row = document.createElement("div");
   row.className = "thinking-row";
-  row.setAttribute("aria-live", "polite");
+  // No nested aria-live: the timeline (role="log") already announces additions.
   row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
   row.querySelector(".thinking-label").textContent = label || "Rubik is thinking";
   els.timeline.appendChild(row);
@@ -95,7 +106,7 @@ export function showTranscriptLoading() {
   clearTimelineEmpty();
   const row = document.createElement("div");
   row.className = "thinking-row transcript-loading-row";
-  row.setAttribute("aria-live", "polite");
+  // No nested aria-live: the timeline (role="log") already announces additions.
   row.innerHTML = `<span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="thinking-label"></span>`;
   row.querySelector(".thinking-label").textContent = "Loading conversation…";
   els.timeline.appendChild(row);

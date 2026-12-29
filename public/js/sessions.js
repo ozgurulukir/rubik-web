@@ -101,6 +101,37 @@ export async function resumeSession(sourceSessionId) {
   window.location.reload();
 }
 
+const CONFIRM_TIMEOUT_MS = 8000;
+
+let confirmAnnounceTimer = null;
+
+// Two-step destructive actions change a button label/title, which screen
+// readers don't announce on their own — push the change through the shared
+// aria-live region so the confirmation state is actually heard.
+function announceConfirmation(message) {
+  const liveRegion = els.confirmLiveRegion || document.getElementById("confirm-live-region");
+  if (!liveRegion) return;
+  if (confirmAnnounceTimer !== null) window.clearTimeout(confirmAnnounceTimer);
+  liveRegion.textContent = "";
+  confirmAnnounceTimer = window.setTimeout(() => {
+    confirmAnnounceTimer = null;
+    liveRegion.textContent = message;
+  }, 50);
+}
+
+function resetDeleteConfirm(btn) {
+  if (!btn) return;
+  if (btn._confirmTimer) {
+    clearTimeout(btn._confirmTimer);
+    btn._confirmTimer = null;
+  }
+  delete btn.dataset.confirming;
+  btn.classList.remove("confirming");
+  btn.title = "Delete conversation";
+  const name = btn.getAttribute("data-conversation-label");
+  btn.setAttribute("aria-label", name ? `Delete conversation: ${name}` : "Delete conversation");
+}
+
 export function resetNewSessionConfirm() {
   const btn = els.btnNewSession;
   if (!btn) return;
@@ -122,8 +153,9 @@ export async function createNewSession() {
     btn.classList.add("confirming");
     const label = btn.querySelector("span");
     if (label) label.textContent = "Discard changes & start new?";
+    announceConfirmation("Unsaved changes will be discarded. Activate New conversation again to discard changes and start a new conversation.");
     if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
-    btn._confirmTimer = window.setTimeout(resetNewSessionConfirm, 3000);
+    btn._confirmTimer = window.setTimeout(resetNewSessionConfirm, CONFIRM_TIMEOUT_MS);
     return;
   }
   resetNewSessionConfirm();
@@ -140,13 +172,7 @@ export async function createNewSession() {
 export async function deleteHistorySession(entryId, btn) {
   if (btn.disabled) return;
   if (btn.dataset.confirming) {
-    if (btn._confirmTimer) {
-      clearTimeout(btn._confirmTimer);
-      btn._confirmTimer = null;
-    }
-    delete btn.dataset.confirming;
-    btn.classList.remove("confirming");
-    btn.title = "Delete conversation";
+    resetDeleteConfirm(btn);
     btn.disabled = true;
     const res = await apiDelete(`/sessions/${encodeURIComponent(entryId)}`);
     if (!res.ok) {
@@ -168,13 +194,34 @@ export async function deleteHistorySession(entryId, btn) {
   }
   btn.dataset.confirming = "true";
   btn.classList.add("confirming");
-  btn.title = "Click again to delete";
-  btn._confirmTimer = window.setTimeout(() => {
-    btn._confirmTimer = null;
-    delete btn.dataset.confirming;
-    btn.classList.remove("confirming");
-    btn.title = "Delete conversation";
-  }, 3000);
+  const name = btn.getAttribute("data-conversation-label");
+  btn.setAttribute("aria-label",
+    name ? `Confirm delete conversation: ${name}` : "Confirm delete conversation");
+  announceConfirmation(
+    name
+      ? `Confirm deletion of conversation ${name}. Activate the delete button again to delete it permanently.`
+      : "Confirm deletion. Activate the delete button again to delete this conversation permanently."
+  );
+  btn._confirmTimer = window.setTimeout(() => resetDeleteConfirm(btn), CONFIRM_TIMEOUT_MS);
+}
+
+let lastHistoryAnnouncement = null;
+let historyAnnounceTimer = null;
+
+function announceHistoryResults(count, query) {
+  const liveRegion = els.historyResults || document.getElementById("history-results-live");
+  if (!liveRegion) return;
+  const message = query
+    ? (count === 1 ? "1 conversation matches your search" : `${count} conversations match your search`)
+    : (count === 1 ? "1 conversation in history" : `${count} conversations in history`);
+  if (message === lastHistoryAnnouncement) return;
+  lastHistoryAnnouncement = message;
+  if (historyAnnounceTimer !== null) window.clearTimeout(historyAnnounceTimer);
+  liveRegion.textContent = "";
+  historyAnnounceTimer = window.setTimeout(() => {
+    historyAnnounceTimer = null;
+    liveRegion.textContent = message;
+  }, 50);
 }
 
 export function renderHistoryList() {
@@ -186,6 +233,7 @@ export function renderHistoryList() {
   });
 
   els.historyList.innerHTML = "";
+  announceHistoryResults(sessions.length, query);
   if (sessions.length === 0) {
     const li = document.createElement("li");
     li.className = "list-empty";
@@ -236,7 +284,10 @@ export function renderHistoryList() {
       });
     }
     const deleteBtn = li.querySelector(".history-delete");
-    if (deleteBtn) deleteBtn.setAttribute("aria-label", `Delete conversation: ${label}`);
+    if (deleteBtn) {
+      deleteBtn.setAttribute("aria-label", `Delete conversation: ${label}`);
+      deleteBtn.setAttribute("data-conversation-label", label);
+    }
     if (deleteBtn) {
       deleteBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
