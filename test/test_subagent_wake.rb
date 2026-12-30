@@ -93,6 +93,26 @@ class TestSubagentWake < Minitest::Test
     assert_includes history_text, "sub-2"
   end
 
+  def test_lifecycle_events_do_not_inject_history_or_wake_maestro
+    build_session(["unused"])
+
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_STARTED,
+      { id: "sub-life", parent_id: "root", role: "reviewer", type: "review", state: :pending, max_steps: 5 }
+    )
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_STATE_CHANGED,
+      { id: "sub-life", parent_id: "root", role: "reviewer", type: "review",
+        state: :running, from_state: :pending, to_state: :running, max_steps: 5 }
+    )
+
+    assert_empty @provider.calls
+    refute @session.turn_active?
+    refute @session.subagent_notice_router.pending_wake_notices?
+    refute_includes history_text, "sub-life"
+    assert_equal 2, @session.subagent_tracker.snapshot.size
+  end
+
   def test_mid_turn_notice_enqueues_into_active_loop
     captured = {}
     responder = lambda do |_messages, _opts|

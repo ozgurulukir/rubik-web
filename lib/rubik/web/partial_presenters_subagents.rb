@@ -10,6 +10,8 @@ module Rubik
       # Reuses SubagentTracker snapshots and PayloadSanitizer so secrets never leak.
       module Subagents
         EVENT_LABELS = {
+          "subagent_started" => "Started",
+          "subagent_state_changed" => "State change",
           "subagent_completed" => "Completed",
           "subagent_error_paused" => "Paused on error",
           "subagent_budget_exhausted" => "Step budget exhausted",

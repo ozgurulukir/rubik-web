@@ -9,6 +9,8 @@ module Rubik
       # The last four names mirror Rubik::SubagentContract::Notices::*_EVENT
       # (no Rubik::Events leaf constants exist for them yet).
       SUBAGENT_BUS_EVENTS = [
+        Rubik::Events::SUBAGENT_STARTED,
+        Rubik::Events::SUBAGENT_STATE_CHANGED,
         Rubik::Events::SUBAGENT_COMPLETED,
         Rubik::Events::SUBAGENT_ERROR_PAUSED,
         Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT,

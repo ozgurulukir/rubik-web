@@ -12,6 +12,8 @@ module Rubik
       SENSITIVE_KEY_PATTERN = PayloadSanitizer::SENSITIVE_KEY_PATTERN
 
       DEFAULT_STATUS_BY_EVENT = {
+        "subagent_started" => "started",
+        "subagent_state_changed" => "updated",
         "subagent_completed" => "completed",
         "subagent_error_paused" => "error_paused",
         "subagent_message_to_parent" => "message",
@@ -142,7 +144,7 @@ module Rubik
       end
 
       def extract_summary(event_str, data)
-        if event_str == "unit_state_changed"
+        if ["unit_state_changed", "subagent_state_changed"].include?(event_str)
           transition = [fetch_first(data, ["from_state"]), fetch_first(data, ["to_state"])]
           transition = transition.compact.map(&:to_s).reject(&:empty?)
           unless transition.empty?

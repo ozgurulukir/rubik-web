@@ -115,12 +115,13 @@ export function bindHtmxLifecycle() {
       ev.preventDefault();
       return;
     }
-    // #subagent-detail keeps polling while a turn is active or the Subagents
-    // tab is open (paused when document.hidden): SessionCoeffects creates
-    // Supervisor without Kernel::Init, so no unit_state_changed or
-    // subagent_started event fires when a subagent spawns or advances steps.
+    // #subagent-detail only polls while the Subagents tab is open (paused when
+    // document.hidden). Spawn and state transitions arrive live over SSE via
+    // SUBAGENT_STARTED / SUBAGENT_STATE_CHANGED, so busy-turn polling with the
+    // drawer closed is dropped; polling while open keeps step counts, uptime,
+    // and current operation fresh.
     const subagentsTabOpen = !appEl.classList.contains("diff-collapsed") && state.paneTab === "subagents";
-    if (sourceId === "subagent-detail" && isEveryPoll && !state.busy && !subagentsTabOpen) {
+    if (sourceId === "subagent-detail" && isEveryPoll && !subagentsTabOpen) {
       ev.preventDefault();
       return;
     }
@@ -207,7 +208,7 @@ export function bindHtmxLifecycle() {
     if (!document.hidden) {
       document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
       const subagentsTabOpen = !appEl.classList.contains("diff-collapsed") && state.paneTab === "subagents";
-      if (state.busy || subagentsTabOpen) {
+      if (subagentsTabOpen) {
         document.dispatchEvent(new CustomEvent("rubik:refresh-subagents"));
       }
     }

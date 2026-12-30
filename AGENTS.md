@@ -76,9 +76,9 @@ Every change in this repository MUST preserve these invariants:
     `Rubik::Adapter::Registry` (`session_boot.rb:169`), `Rubik::LLM::Registry` (`session_coeffects.rb:134`),
     `Rubik::Skills::Manager`, `Rubik::LSP::Manager`, `Rubik::MCP::Manager` (`session_coeffects.rb:31,96,126`), and
     the browser-backed `Rubik::UI::Dialog` duck type (`web_dialog.rb:8`).
-  - **Events / notices / text:** `Rubik::Events::` leaves (`SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`,
-    `SUBAGENT_MESSAGE_TO_PARENT`, `UNIT_STATE_CHANGED`, `TURN_FINISHED`, `GOAL_FINISHED`, `GOAL_SUSPENDED`;
-    `session_events.rb:12-15,23`), `Rubik::SubagentContract::Notices` (`session_turns.rb:30`,
+  - **Events / notices / text:** `Rubik::Events::` leaves (`SUBAGENT_STARTED`, `SUBAGENT_STATE_CHANGED`,
+    `SUBAGENT_COMPLETED`, `SUBAGENT_ERROR_PAUSED`, `SUBAGENT_MESSAGE_TO_PARENT`, `UNIT_STATE_CHANGED`,
+    `TURN_FINISHED`, `GOAL_FINISHED`, `GOAL_SUSPENDED`; `session_events.rb:12-17,25`), `Rubik::SubagentContract::Notices` (`session_turns.rb:30`,
     `session_loop_notices.rb:69`, `subagent_notice_router.rb:36,50`), `Rubik::Text::ConversationRows`
     (`session_turns.rb:32`, `session_loop_notices.rb:71,73`), and `Rubik::Error` rescued by the partial routes.
   - **Guarded / duck-typed (optional upstream surfaces):** `Rubik::Log.warn` and `Rubik::Redactor`
