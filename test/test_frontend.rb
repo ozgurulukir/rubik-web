@@ -454,25 +454,36 @@ class TestFrontend < Minitest::Test
 
     assert_includes htmx_lifecycle_js, "#tasks-list intentionally keeps polling while the drawer is closed"
     assert_includes htmx_lifecycle_js, "if (isEveryPoll && document.hidden)"
-    assert_includes htmx_lifecycle_js, "if (state.busy || subagentsTabOpen)"
-    assert_match(/sourceId === "subagent-detail" && isEveryPoll && !state\.busy && !subagentsTabOpen/, htmx_lifecycle_js)
+    assert_includes htmx_lifecycle_js, "if (subagentsTabOpen)"
+    refute_includes htmx_lifecycle_js, "if (state.busy || subagentsTabOpen)"
+    assert_match(/sourceId === "subagent-detail" && isEveryPoll && !subagentsTabOpen/, htmx_lifecycle_js)
 
     sse_bridge_tag = index_erb[%r{<div id="sse-bridge".*?</div>}m]
     refute_nil sse_bridge_tag
     assert_includes sse_bridge_tag, 'hx-config="sse.pauseOnBackground:false"'
 
+    subagent_detail_tag = index_erb[/<div id="subagent-detail".*?hx-trigger="[^"]+">/m]
+    refute_nil subagent_detail_tag
+    assert_includes subagent_detail_tag, "subagent_started from:document"
+    assert_includes subagent_detail_tag, "subagent_state_changed from:document"
+
     events_js = File.read(File.expand_path("../public/js/events.js", __dir__))
     assert_includes events_js, "export function resetEventBridgeState()"
     assert_includes events_js, "resetQualityFailureDedup();"
+    assert_includes events_js, '"subagent_started", "subagent_state_changed"'
     assert_includes events_js, "const SUBAGENT_TOOLS = new Set(["
     ["invoke_subagent", "manage_subagents", "send_message"].each do |tool_name|
       assert_includes events_js, "\"#{tool_name}\""
     end
-    assert_match(/eventName === "tool_call"[\s\S]*?isSubagentTool\(data\)[\s\S]*?refreshSubagents\(\)/, events_js)
+    refute_match(/eventName === "tool_call"[^}]*refreshSubagents/, events_js)
     assert_match(/eventName === "tool_result"[\s\S]*?isSubagentTool\(data\)[\s\S]*?refreshSubagents\(\)/, events_js)
 
     subagents_js = File.read(File.expand_path("../public/js/subagents.js", __dir__))
     assert_includes subagents_js, "export function resetSubagentUiState()"
+    assert_includes subagents_js, 'subagent_started: "started"'
+    assert_includes subagents_js, 'subagent_state_changed: "updated"'
+    assert_includes subagents_js, 'eventName === "subagent_state_changed"'
+    assert_includes subagents_js, 'eventName === "subagent_started"'
 
     tools_js = File.read(File.expand_path("../public/js/tools.js", __dir__))
     assert_includes tools_js, "await window.htmx.swap("

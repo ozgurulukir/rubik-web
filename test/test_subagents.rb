@@ -50,15 +50,23 @@ class TestSubagents < Minitest::Test
   def test_subagent_events_forward_to_sse_and_update_endpoint
     queue = @session.broadcaster.subscribe
 
+    @session.event_bus.emit(Rubik::Events::SUBAGENT_STARTED, { id: "sub-0", role: "reviewer", state: "pending" })
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_STATE_CHANGED,
+      { id: "sub-0", role: "reviewer", from_state: "pending", to_state: "running" }
+    )
     @session.event_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, { subagent_id: "sub-1", summary: "Finished analysis" })
     @session.event_bus.emit(Rubik::Events::SUBAGENT_ERROR_PAUSED, { subagent_id: "sub-2", error: "Rate limit hit" })
     @session.event_bus.emit(Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT, { subagent_id: "sub-3", message: "Found 2 issues" })
     @session.event_bus.emit(Rubik::Events::UNIT_STATE_CHANGED, { unit_id: "unit-4", state: "running" })
 
-    events = drain_queue(queue, 4)
-    assert_equal 4, events.size
+    events = drain_queue(queue, 6)
+    assert_equal 6, events.size
     assert_equal(
-      ["subagent_completed", "subagent_error_paused", "subagent_message_to_parent", "unit_state_changed"],
+      [
+        "subagent_started", "subagent_state_changed",
+        "subagent_completed", "subagent_error_paused", "subagent_message_to_parent", "unit_state_changed"
+      ],
       events.map { |ev| ev[:event] }
     )
 
@@ -66,9 +74,14 @@ class TestSubagents < Minitest::Test
     assert_equal 200, last_response.status
     body = JSON.parse(last_response.body)
     assert_equal "sess_subagents", body["session_id"]
-    assert_equal 4, body["subagents"].size
-    assert_equal(["sub-1", "sub-2", "sub-3", "unit-4"], body["subagents"].map { |entry| entry["id"] })
-    assert_equal(["completed", "error_paused", "message", "running"], body["subagents"].map { |entry| entry["status"] })
+    assert_equal 6, body["subagents"].size
+    assert_equal(["sub-0", "sub-0", "sub-1", "sub-2", "sub-3", "unit-4"], body["subagents"].map { |entry| entry["id"] })
+    assert_equal(
+      ["pending", "running", "completed", "error_paused", "message", "running"],
+      body["subagents"].map { |entry| entry["status"] }
+    )
+    assert_equal "pending", body["subagents"][0]["summary"]
+    assert_equal "pending → running", body["subagents"][1]["summary"]
   ensure
     @session.broadcaster.unsubscribe(queue) if queue
   end
@@ -141,6 +154,43 @@ class TestSubagents < Minitest::Test
     assert_equal ["waiting_budget", "running", "completed", "waiting_input"], statuses
     assert_equal "history too long", entries[1]["summary"]
     assert_equal "Which env?", entries[3]["summary"]
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_subagent_state_changed_uses_transition_for_status_and_summary
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_STATE_CHANGED,
+      { id: "sub-t", role: "reviewer", from_state: :spawning, to_state: :running, reason: "started" }
+    )
+
+    get "/sessions/sess_subagents/subagents", {}, { "HTTP_HOST" => "127.0.0.1" }
+    entry = JSON.parse(last_response.body)["subagents"].last
+    assert_equal "sub-t", entry["id"]
+    assert_equal "running", entry["status"]
+    assert_equal "spawning → running — started", entry["summary"]
+  end
+
+  def test_subagent_lifecycle_events_default_status_and_redact_secrets
+    queue = @session.broadcaster.subscribe
+    secret = "sk-lifecycle-secret-1234567890abcdef"
+
+    @session.event_bus.emit(Rubik::Events::SUBAGENT_STARTED, { id: "sub-life-1", role: "dev", api_key: secret })
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_STATE_CHANGED,
+      { id: "sub-life-2", role: "dev", authorization: "Bearer #{secret}" }
+    )
+
+    events = drain_queue(queue, 2)
+    assert_equal(["subagent_started", "subagent_state_changed"], events.map { |ev| ev[:event] })
+    events.each { |ev| refute_includes JSON.generate(ev[:data]), secret }
+
+    get "/sessions/sess_subagents/subagents", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    refute_includes last_response.body, secret
+    entries = JSON.parse(last_response.body)["subagents"]
+    assert_equal "started", entries[0]["status"]
+    assert_equal "updated", entries[1]["status"]
   ensure
     @session.broadcaster.unsubscribe(queue) if queue
   end
@@ -256,6 +306,8 @@ class TestSubagents < Minitest::Test
 
     sentinel = Queue.new
     shared_bus.subscribe(Rubik::Events::UNIT_STATE_CHANGED) { |ev| sentinel.push(ev) }
+    shared_bus.emit(Rubik::Events::SUBAGENT_STARTED, { id: "after-dispose-0" })
+    shared_bus.emit(Rubik::Events::SUBAGENT_STATE_CHANGED, { id: "after-dispose-s", from_state: :pending, to_state: :running })
     shared_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, { subagent_id: "after-dispose" })
     shared_bus.emit(Rubik::Events::SUBAGENT_ERROR_PAUSED, { subagent_id: "after-dispose-2" })
     shared_bus.emit(Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT, { subagent_id: "after-dispose-3" })

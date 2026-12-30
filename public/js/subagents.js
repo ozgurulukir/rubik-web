@@ -5,6 +5,8 @@ import { renderMarkdown } from "./markdown.js";
 import { openPaneTab } from "./pane.js";
 
 const SUBAGENT_DEFAULT_STATUS = {
+  subagent_started: "started",
+  subagent_state_changed: "updated",
   subagent_completed: "completed",
   subagent_error_paused: "error_paused",
   subagent_budget_exhausted: "budget_exhausted",
@@ -26,12 +28,12 @@ export function subagentEventStatus(data, eventName) {
 }
 
 export function subagentEventSummary(data, eventName) {
-  if (eventName === "unit_state_changed" && (data.from_state || data.to_state)) {
+  if ((eventName === "unit_state_changed" || eventName === "subagent_state_changed") && (data.from_state || data.to_state)) {
     const transition = [data.from_state, data.to_state].filter(Boolean).join(" → ");
     const reason = data.reason ? ` — ${String(data.reason).split("\n")[0]}` : "";
     return `${transition}${reason}`.slice(0, 300);
   }
-  const raw = data.message || data.summary || data.error || data.reason || data.output || data.text || "";
+  const raw = data.message || data.summary || data.error || data.reason || data.output || data.text || data.state || data.status || "";
   return String(raw).split("\n")[0].slice(0, 300);
 }
 
@@ -86,7 +88,9 @@ export function restoreSubagentViewState(target) {
 export function handleSubagentSseEvent(eventName, data) {
   const id = data.subagent_id || data.unit_id || data.agent_id || data.id || data.sender_id || data.name || null;
   const status = subagentEventStatus(data, eventName);
-  const isActivation = eventName === "unit_state_changed" && (status === "active" || status === "running");
+  const isActivation = eventName === "subagent_started"
+    || ((eventName === "unit_state_changed" || eventName === "subagent_state_changed")
+      && (status === "active" || status === "running"));
   if (state.subagentAutoOpenPending && state.busy && (isActivation || id)) {
     state.subagentAutoOpenPending = false;
     if (id) {

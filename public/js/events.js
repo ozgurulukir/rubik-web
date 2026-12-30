@@ -19,6 +19,7 @@ import {
 } from "./goal.js";
 
 const SUBAGENT_EVENTS = new Set([
+  "subagent_started", "subagent_state_changed",
   "subagent_completed", "subagent_error_paused", "subagent_message_to_parent",
   "unit_state_changed", "subagent_budget_exhausted", "subagent_context_compacted",
   "subagent_auto_apply_failed", "subagent_question"
@@ -191,9 +192,10 @@ function dispatchSseMessage(eventName, data) {
     handleStreamChunkEnd();
   } else if (eventName === "tool_call") {
     upsertToolCard(data, false);
-    if (isSubagentTool(data)) refreshSubagents();
   } else if (eventName === "tool_result") {
     upsertToolCard(data, true);
+    // Keep tool_result refresh as a zero-poll fallback for DeferredSpecs queued
+    // before SpawnTransaction emits subagent_started.
     if (isSubagentTool(data)) refreshSubagents();
   } else if (eventName === "llm_retry") {
     const attempt = data.attempt ? ` (attempt ${data.attempt})` : "";
