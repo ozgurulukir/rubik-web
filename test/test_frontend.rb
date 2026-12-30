@@ -653,4 +653,18 @@ class TestFrontend < Minitest::Test
     assert_includes standalone, 'data-hydrated="true"'
     assert_includes standalone, "puts :hi <script>x()</script>".gsub("<script>", "&lt;script&gt;").gsub("</script>", "&lt;/script&gt;")
   end
+
+  # CodeQL js/superfluous-trailing-arguments: the zero-parameter goal handlers
+  # must be called without the unused `data` argument.
+  def test_goal_event_handlers_are_called_without_superfluous_arguments
+    events_js = File.read(File.expand_path("../public/js/events.js", __dir__))
+    goal_js = File.read(File.expand_path("../public/js/goal.js", __dir__))
+
+    assert_includes goal_js, "export function handleGoalStarted() {"
+    assert_includes goal_js, "export function handleGoalProgress() {"
+    assert_includes events_js, 'if (eventName === "goal_started") handleGoalStarted();'
+    assert_includes events_js, 'else if (eventName === "goal_progress") handleGoalProgress();'
+    refute_includes events_js, "handleGoalStarted(data)"
+    refute_includes events_js, "handleGoalProgress(data)"
+  end
 end

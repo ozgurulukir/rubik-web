@@ -182,11 +182,30 @@ module Rubik
           end
         end
 
+        # Linear-time (O(n), no backtracking) camelCase -> snake_case conversion.
+        # A single pass over the characters inserts "_" at a lower/digit -> upper
+        # boundary and at an upper-run -> Upper+lower boundary (acronyms such as
+        # "XMLHttp" -> "xml_http"), then maps "-" to "_" and downcases. No regex
+        # is applied to the untrusted tool name, so arbitrarily long adversarial
+        # names cannot trigger polynomial backtracking (CodeQL rb/polynomial-redos).
+        def snake_case_tool_name(name)
+          chars = name.each_char.to_a
+          out = +""
+          chars.each_with_index do |char, idx|
+            out << "_" if idx.positive? && snake_case_boundary?(chars[idx - 1], char, chars[idx + 1])
+            out << char
+          end
+          out.tr("-", "_").downcase
+        end
+
+        def snake_case_boundary?(prev, char, nxt)
+          return true if (prev.between?("a", "z") || prev.between?("0", "9")) && char.between?("A", "Z")
+
+          prev.between?("A", "Z") && char.between?("A", "Z") && nxt&.between?("a", "z")
+        end
+
         def humanize_tool(name, args)
-          normalized = name.gsub(/([a-z0-9])([A-Z])/, '\1_\2')
-                           .gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2')
-                           .tr("-", "_")
-                           .downcase
+          normalized = snake_case_tool_name(name)
           verb_entry = TOOL_VERBS.find { |pattern, _| pattern.match?(normalized) }
           label = if verb_entry
                     verb_entry[1]

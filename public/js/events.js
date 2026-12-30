@@ -175,8 +175,8 @@ function handleTurnEvent(eventName, data) {
 }
 
 function handleGoalEvent(eventName, data) {
-  if (eventName === "goal_started") handleGoalStarted(data);
-  else if (eventName === "goal_progress") handleGoalProgress(data);
+  if (eventName === "goal_started") handleGoalStarted();
+  else if (eventName === "goal_progress") handleGoalProgress();
   else if (eventName === "goal_ledger_updated") handleGoalLedgerUpdated(data);
   else if (eventName === "goal_completed") handleGoalCompleted(data);
   else if (eventName === "goal_cancelled") handleGoalCancelled(data);
