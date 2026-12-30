@@ -220,7 +220,7 @@ class TestSubagentWake < Minitest::Test
     refute @session.subagent_notice_router.pending_wake_notices?
   end
 
-  def test_notice_during_reset_for_new_run_is_not_dropped
+  def test_notice_during_reset_for_new_run_reaches_step_one
     build_session(["done"])
     orig_build = @session.method(:build_loop_runner)
     session = @session
@@ -240,7 +240,31 @@ class TestSubagentWake < Minitest::Test
     @session.start_turn("hello")
     wait_for_turn_settle
 
-    assert_includes history_text, "sub-reset"
+    assert_equal 1, @provider.calls.size
+    assert_includes @provider.calls[0][:messages].inspect, "sub-reset"
+  end
+
+  def test_notice_during_render_system_prompt_reaches_step_one_on_single_step_turn
+    build_session(["saw prompt-window notice"])
+    orig_build = @session.method(:build_loop_runner)
+    session = @session
+    @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
+      runner = orig_build.call(*args, **kwargs)
+      orig_render = runner.method(:render_system_prompt)
+      runner.define_singleton_method(:render_system_prompt) do |**render_kwargs|
+        session.subagent_notice_router.route_notice(
+          kind: :completed, id: "sub-render", role: "dev", state: "completed"
+        )
+        orig_render.call(**render_kwargs)
+      end
+      runner
+    end
+
+    @session.run_turn("hello")
+
+    assert_equal 1, @provider.calls.size
+    assert_includes @provider.calls[0][:messages].inspect, "sub-render"
+    refute @session.subagent_notice_router.pending_wake_notices?
   end
 
   def test_autonomous_turn_pre_loop_and_reset_notices_do_not_chain
@@ -269,9 +293,10 @@ class TestSubagentWake < Minitest::Test
     wait_for_turn_settle
 
     assert_equal 1, @provider.calls.size
-    assert_includes @provider.calls[0][:messages].inspect, "q-auto-pre"
+    step_one_messages = @provider.calls[0][:messages].inspect
+    assert_includes step_one_messages, "q-auto-pre"
+    assert_includes step_one_messages, "q-auto-reset"
     assert_includes history_text, "q-auto-pre"
-    assert_includes history_text, "q-auto-reset"
     refute @session.subagent_notice_router.pending_wake_notices?
   end
 
@@ -287,20 +312,73 @@ class TestSubagentWake < Minitest::Test
     assert_includes history_text, "sub-fail"
   end
 
-  def test_goal_loop_pre_loop_notice_reaches_step_one_and_history
+  def test_loop_error_before_on_run_ready_flushes_pre_loop_notices
+    build_session([], reactive_wakeup: false)
+    orig_build = @session.method(:build_loop_runner)
+    session = @session
+    @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
+      runner = orig_build.call(*args, **kwargs)
+      runner.define_singleton_method(:render_system_prompt) do |**_render_kwargs|
+        session.subagent_notice_router.route_notice(
+          kind: :completed, id: "sub-pre-ready-err", role: "dev", state: "completed"
+        )
+        raise "boom before on_run_ready"
+      end
+      runner
+    end
+
+    assert_raises(RuntimeError) { @session.run_turn("hello") }
+
+    assert_nil @session.active_loop
+    assert_includes history_text, "sub-pre-ready-err"
+    refute @session.subagent_notice_router.pending_wake_notices?
+  end
+
+  def test_goal_loop_pre_loop_and_reset_notices_reach_step_one
     build_session(["goal done"])
     orig_build = @session.method(:build_loop_runner)
     session = @session
     @session.define_singleton_method(:build_loop_runner) do |*args, **kwargs|
       session.subagent_notice_router.route_notice(kind: :completed, id: "sub-goal", role: "dev", state: "completed")
-      orig_build.call(*args, **kwargs)
+      runner = orig_build.call(*args, **kwargs)
+      inbox = runner.subagent_notice_inbox
+      orig_reset = inbox.method(:reset_for_new_run!)
+      inbox.define_singleton_method(:reset_for_new_run!) do
+        session.subagent_notice_router.route_notice(
+          kind: :completed, id: "sub-goal-reset", role: "dev", state: "completed"
+        )
+        orig_reset.call
+      end
+      runner
     end
 
     @session.start_goal("ship it", steps: 5)
     wait_for_turn_settle
 
-    assert_includes @provider.calls[0][:messages].inspect, "sub-goal"
+    assert_equal 1, @provider.calls.size
+    step_one_messages = @provider.calls[0][:messages].inspect
+    assert_includes step_one_messages, "sub-goal"
+    assert_includes step_one_messages, "sub-goal-reset"
     assert_includes history_text, "sub-goal"
+  end
+
+  def test_on_run_ready_activates_loop_once_without_stale_callback
+    build_session(["unused"])
+    refute @session.respond_to?(:once_activate_loop_callback, true)
+
+    fake_loop = build_fake_loop
+    @session.send(:acquire_turn_slot!)
+    @session.send(:begin_pre_loop_notice_capture!)
+    assert_equal :enqueued, @session.subagent_notice_router.route_notice(notice_for("sub-once"))
+
+    @session.send(:activate_active_loop!, fake_loop)
+    @session.send(:activate_active_loop!, fake_loop)
+
+    assert_equal 1, fake_loop.subagent_notice_inbox.drain_all.size
+    assert_equal fake_loop, @session.active_loop
+  ensure
+    @session&.send(:finish_active_loop_and_drain, fake_loop, nil) if defined?(fake_loop) && fake_loop
+    @session&.send(:release_turn_slot!)
   end
 
   def test_deliver_notices_rescues_per_notice

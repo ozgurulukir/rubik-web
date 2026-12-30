@@ -53,8 +53,8 @@ module Rubik
 
       # Move notices captured between the history snapshot and Loop#run into
       # both @conversation_history and the snapshot passed to step 1, while
-      # keeping @pre_loop_notices open until step 1's on_step fires (after
-      # reset_for_new_run!).
+      # keeping @pre_loop_notices open until Loop#run invokes on_run_ready:
+      # (strictly after reset_for_new_run! and before step 1's drain).
       def merge_pre_loop_notices_into!(history_snapshot)
         drained = @state_mutex.synchronize do
           next [] if @pre_loop_notices.nil? || @pre_loop_notices.empty?
@@ -78,18 +78,8 @@ module Rubik
         history_snapshot
       end
 
-      # Returned lambda runs once on the loop's first on_step callback, which
-      # Loop#run invokes strictly after subagent_notice_inbox.reset_for_new_run!.
-      def once_activate_loop_callback(loop_runner)
-        activated = false
-        lambda do
-          return if activated
-
-          activated = true
-          activate_active_loop!(loop_runner)
-        end
-      end
-
+      # Invoked from Loop#run's on_run_ready: hook, strictly after
+      # subagent_notice_inbox.reset_for_new_run! and before step 1's drain.
       def activate_active_loop!(loop_runner)
         autonomous = false
         overflow = @state_mutex.synchronize do
