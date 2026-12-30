@@ -34,7 +34,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "puma", "~> 8.2"
   spec.add_dependency "rack-protection", "~> 4.1"
   spec.add_dependency "roda", "~> 3.111"
-  spec.add_dependency "rubik", ">= 0.26.0"
+  spec.add_dependency "rubik", ">= 0.27.0"
 
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/main/CHANGELOG.md"

@@ -286,4 +286,90 @@ class TestSubagents < Minitest::Test
     refute_includes result.to_s, "NoMethodError"
     refute_includes result.to_s, "undefined method 'commands'"
   end
+
+  def test_subagent_completed_with_applied_files_broadcasts_buffer_updated
+    queue = @session.broadcaster.subscribe
+
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_COMPLETED,
+      { id: "sub-apply", role: "dev", state: "completed", applied_files: ["lib/a.rb", " ", nil, "", "lib/b.rb"] }
+    )
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_COMPLETED,
+      { "id" => "sub-apply-str", "applied_files" => ["lib/c.rb"] }
+    )
+
+    events = drain_queue(queue, 4)
+    assert_equal(
+      ["subagent_completed", "buffer_updated", "subagent_completed", "buffer_updated"],
+      events.map { |ev| ev[:event] }
+    )
+
+    assert_equal(
+      { session_id: "sess_subagents", action: "auto_apply", reason: "subagent_auto_apply", applied: ["lib/a.rb", "lib/b.rb"] },
+      events[1][:data]
+    )
+    assert_equal(
+      { session_id: "sess_subagents", action: "auto_apply", reason: "subagent_auto_apply", applied: ["lib/c.rb"] },
+      events[3][:data]
+    )
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_subagent_completed_without_applied_files_skips_buffer_updated
+    queue = @session.broadcaster.subscribe
+
+    [
+      { id: "sub-none", state: "completed" },
+      { id: "sub-nil", state: "completed", applied_files: nil },
+      { id: "sub-empty", state: "completed", applied_files: [] },
+      { id: "sub-blank", state: "completed", applied_files: ["", "   ", nil] },
+      { id: "sub-string", state: "completed", applied_files: "lib/a.rb" }
+    ].each do |payload|
+      @session.event_bus.emit(Rubik::Events::SUBAGENT_COMPLETED, payload)
+    end
+
+    events = drain_queue(queue, 6, timeout: 0.3)
+    assert_equal(["subagent_completed"] * 5, events.map { |ev| ev[:event] })
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
+
+  def test_subagent_completed_applied_files_redacts_secrets
+    queue = @session.broadcaster.subscribe
+    key_canary = "sk-secret1234567890abcdef1234567890"
+    env_canary = "sk-anothersecret1234567890abcdef"
+    hidden_canary = "sk-hidden1234567890abcdef1234567890"
+
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_COMPLETED,
+      {
+        id: "sub-redact",
+        state: "completed",
+        api_key: hidden_canary,
+        applied_files: ["lib/ok.rb", "#{key_canary}.rb", "OPENAI_API_KEY=#{env_canary}"]
+      }
+    )
+
+    events = drain_queue(queue, 2)
+    assert_equal(["subagent_completed", "buffer_updated"], events.map { |ev| ev[:event] })
+
+    events.each do |ev|
+      json = JSON.generate(ev[:data])
+      refute_includes json, key_canary
+      refute_includes json, env_canary
+      refute_includes json, hidden_canary
+    end
+
+    assert_equal ["lib/ok.rb", "***MASKED***.rb", "OPENAI_API_KEY=***MASKED***"], events[1][:data][:applied]
+
+    get "/sessions/sess_subagents/subagents", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    refute_includes last_response.body, key_canary
+    refute_includes last_response.body, env_canary
+    refute_includes last_response.body, hidden_canary
+  ensure
+    @session.broadcaster.unsubscribe(queue) if queue
+  end
 end

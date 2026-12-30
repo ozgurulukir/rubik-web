@@ -34,8 +34,35 @@ module Rubik
             normalized = normalize_bus_event(event_name, payload)
             @subagent_tracker.record(event_name, normalized[:data], sanitized: true) if SUBAGENT_BUS_EVENTS.include?(event_name)
             @broadcaster.publish(normalized)
+            publish_subagent_auto_apply_buffer_updated(normalized[:data]) if event_name == Rubik::Events::SUBAGENT_COMPLETED
           end
         end
+      end
+
+      def publish_subagent_auto_apply_buffer_updated(data)
+        return unless data.is_a?(Hash)
+
+        raw = data[:applied_files]
+        raw = data["applied_files"] if raw.nil?
+        return unless raw.is_a?(Array)
+
+        applied = raw.filter_map do |entry|
+          next if entry.nil?
+
+          path = entry.to_s.strip
+          path unless path.empty?
+        end
+        return if applied.empty?
+
+        @broadcaster.publish(
+          event: "buffer_updated",
+          data: PayloadSanitizer.sanitize(
+            session_id: @id,
+            action: "auto_apply",
+            reason: "subagent_auto_apply",
+            applied: applied
+          )
+        )
       end
 
       def normalize_step_event(event)
