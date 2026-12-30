@@ -131,23 +131,28 @@ class TestServer < Minitest::Test
   end
 
   def test_cli_fails_loudly_on_empty_env_token
-    env = { "RUBIK_WEB_TOKEN" => "", "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
-    bin = File.expand_path("../bin/rubik-web", __dir__)
-    output, status = Open3.capture2e(env, RbConfig.ruby, "-Ilib", bin, "--host", "127.0.0.1",
-                                     unsetenv_others: true)
+    output, status = run_cli_with_token("")
 
     refute status.success?, "expected CLI to exit non-zero, got:\n#{output}"
     assert_includes output, "empty or whitespace-only"
   end
 
   def test_cli_fails_loudly_on_whitespace_env_token
-    env = { "RUBIK_WEB_TOKEN" => "   ", "BUNDLE_GEMFILE" => File.expand_path("../Gemfile", __dir__) }
-    bin = File.expand_path("../bin/rubik-web", __dir__)
-    output, status = Open3.capture2e(env, RbConfig.ruby, "-Ilib", bin, "--host", "127.0.0.1",
-                                     unsetenv_others: true)
+    output, status = run_cli_with_token("   ")
 
     refute status.success?, "expected CLI to exit non-zero, got:\n#{output}"
     assert_includes output, "empty or whitespace-only"
+  end
+
+  def run_cli_with_token(token)
+    # Preserve Bundler/Gem environment so vendor/bundle resolves in CI while
+    # stripping unrelated env vars (including any caller RUBIK_WEB_TOKEN).
+    env = ENV.to_h.select { |k, _| k.start_with?("BUNDLE_", "GEM_") || k == "HOME" || k == "PATH" }
+    env["RUBIK_WEB_TOKEN"] = token
+    env["BUNDLE_GEMFILE"] = File.expand_path("../Gemfile", __dir__)
+    bin = File.expand_path("../bin/rubik-web", __dir__)
+    Open3.capture2e(env, RbConfig.ruby, "-rbundler/setup", "-Ilib", bin, "--host", "127.0.0.1",
+                    unsetenv_others: true)
   end
 
   def test_accepts_non_loopback_host_with_allow_remote_and_token
