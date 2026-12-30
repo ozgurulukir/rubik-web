@@ -58,7 +58,7 @@ export function paletteActions() {
     { label: "Run tests", hint: "Allowlisted suite", run: () => runQualityAction("test") },
     { label: "Lint staged files", hint: "Syntax check", run: () => runQualityAction("lint") },
     { label: "Format staged Ruby files", hint: "In-memory autocorrect", run: () => runQualityAction("format") },
-    { label: "Start goal run", hint: "Autonomous multi-step mode", run: () => { setGoalMode(true); els.promptInput.focus(); } },
+    { label: "Start goal run", hint: "Autonomous multi-step mode", run: () => { if (setGoalMode(true) && els.promptInput) els.promptInput.focus(); } },
     { label: "Cancel active goal", hint: "Stop autonomous run", run: () => cancelGoalRun() }
   ];
 }

@@ -58,10 +58,11 @@ module Rubik
       # to ERB templates (never API keys, tokens, or SecretStore objects).
       class TemplateContext
         attr_reader :session_id, :workspace_id, :workspace_root, :workspace_name, :active_model, :csrf_token,
-                    :asset_version, :buffer_recovery_html
+                    :asset_version, :buffer_recovery_html, :goal_mode_available, :goal_mode_title
 
         def initialize(session_id:, workspace_root:, active_model:, csrf_token:, asset_version:,
-                       workspace_id: nil, buffer_recovery_html: "")
+                       workspace_id: nil, buffer_recovery_html: "", goal_mode_available: false,
+                       goal_mode_title: PartialPresenters::GOAL_MODE_MANUAL_TITLE)
           @session_id = session_id.to_s
           @workspace_root = workspace_root.to_s
           @workspace_id = (workspace_id || SessionManager.workspace_id_for(@workspace_root)).to_s
@@ -70,6 +71,8 @@ module Rubik
           @csrf_token = csrf_token.to_s
           @asset_version = asset_version.to_s
           @buffer_recovery_html = buffer_recovery_html.to_s
+          @goal_mode_available = goal_mode_available == true
+          @goal_mode_title = goal_mode_title.to_s
         end
 
         def h(value)
@@ -88,10 +91,10 @@ module Rubik
       end
 
       def render_index(session:, csrf_token:)
-        buffer_recovery_html = render_partial(
-          "buffer_recovery",
-          PartialPresenters.buffer_recovery_locals(session, tolerate_invalid_snapshots: true)
-        )
+        recovery_locals = PartialPresenters.buffer_recovery_locals(session, tolerate_invalid_snapshots: true)
+        buffer_recovery_html = render_partial("buffer_recovery", recovery_locals)
+        goal_mode_available = recovery_locals[:model_can_apply] == true
+        goal_mode_title = recovery_locals[:goal_mode_title]
         ctx = TemplateContext.new(
           session_id: session.id,
           workspace_id: SessionManager.workspace_id_for(session.root_dir),
@@ -99,7 +102,9 @@ module Rubik
           active_model: resolve_active_model(session),
           csrf_token: csrf_token,
           asset_version: asset_version,
-          buffer_recovery_html: buffer_recovery_html
+          buffer_recovery_html: buffer_recovery_html,
+          goal_mode_available: goal_mode_available,
+          goal_mode_title: goal_mode_title
         )
         @index_template.result(ctx.template_binding)
       end

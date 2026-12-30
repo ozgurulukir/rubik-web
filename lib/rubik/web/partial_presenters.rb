@@ -11,6 +11,9 @@ module Rubik
         "on_finish" => "On finish",
         "always" => "Always"
       }.freeze
+      GOAL_MODE_ENABLED_TITLE = "Goal mode: autonomous multi-step run with live progress and goal ledger"
+      GOAL_MODE_MANUAL_TITLE = "Goal mode requires Auto-apply (on_test, on_finish, or always) because buffer.model_can_apply is disabled in manual mode"
+      GOAL_MODE_CONFIG_DISABLED_TITLE = "Goal mode unavailable: buffer.model_can_apply is disabled by config"
 
       module_function
 
@@ -46,6 +49,8 @@ module Rubik
         snapshots = read_snapshots(session, tolerate_invalid: tolerate_invalid_snapshots)
         selected_id = resolve_selected_snapshot_id(snapshots, selected_snapshot_id)
         auto_apply_mode = read_auto_apply_mode(session)
+        model_apply_forbidden = model_apply_forbidden?(session)
+        model_can_apply = model_can_apply?(session, auto_apply_mode, model_apply_forbidden)
         busy = session.respond_to?(:turn_active?) && session.turn_active? == true
         disabled = snapshots.empty? || busy
 
@@ -55,10 +60,23 @@ module Rubik
           selected_snapshot_id: selected_id,
           auto_apply_mode: auto_apply_mode,
           auto_apply_options: Session::AUTO_APPLY_MODES.map { |mode| [mode, AUTO_APPLY_LABELS.fetch(mode, mode)] },
+          model_can_apply: model_can_apply,
+          model_apply_forbidden: model_apply_forbidden,
+          goal_mode_title: goal_mode_title(
+            model_can_apply: model_can_apply,
+            model_apply_forbidden: model_apply_forbidden
+          ),
           busy: busy,
           disabled: disabled,
           rollback_disabled: disabled || selected_id.empty?
         }
+      end
+
+      def goal_mode_title(model_can_apply:, model_apply_forbidden:)
+        return GOAL_MODE_ENABLED_TITLE if model_can_apply
+        return GOAL_MODE_CONFIG_DISABLED_TITLE if model_apply_forbidden
+
+        GOAL_MODE_MANUAL_TITLE
       end
 
       def present_task(entry)
@@ -157,6 +175,20 @@ module Rubik
 
         mode = session.auto_apply_mode.to_s
         Session::AUTO_APPLY_MODES.include?(mode) ? mode : "manual"
+      end
+
+      def model_apply_forbidden?(session)
+        session.respond_to?(:model_apply_forbidden_by_config?) && session.model_apply_forbidden_by_config? == true
+      end
+
+      def model_can_apply?(session, auto_apply_mode, model_apply_forbidden)
+        # Derive from the single auto_apply_mode snapshot only when config
+        # prohibition is also observable; otherwise respect model_can_apply?
+        # so duck-type stubs remain fail-closed.
+        return auto_apply_mode != "manual" && !model_apply_forbidden if session.respond_to?(:auto_apply_mode) && session.respond_to?(:model_apply_forbidden_by_config?)
+        return session.model_can_apply? == true if session.respond_to?(:model_can_apply?)
+
+        false
       end
 
       def fetch_field(hash, key)

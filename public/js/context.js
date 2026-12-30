@@ -181,6 +181,8 @@ export function resetWorkspaceState() {
     runningTools: [],
     approvalCards: new Map(),
     busy: false,
+    planOnly: false,
+    goalMode: false,
     goalActive: false,
     goalProgress: null,
     stickToBottom: true,

@@ -33,7 +33,7 @@ module Rubik
         raise ArgumentError, "Goal cannot be blank" if goal.strip.empty?
 
         goal_steps = normalize_goal_steps(steps)
-        acquire_turn_slot!
+        acquire_turn_slot!(require_model_apply: true)
         @state_mutex.synchronize { @goal_active = true }
         committed = false
         begin
@@ -56,6 +56,17 @@ module Rubik
       end
 
       private
+
+      def ensure_goal_mode_allowed_locked!
+        return if @auto_apply_mode != "manual" && !@config_forbids_model_apply
+
+        message = if @config_forbids_model_apply
+                    "#{PartialPresenters::GOAL_MODE_CONFIG_DISABLED_TITLE}. To fix, enable buffer.model_can_apply in your config or environment and start a new session."
+                  else
+                    "#{PartialPresenters::GOAL_MODE_MANUAL_TITLE}. To fix, switch Auto-apply to on_test, on_finish, or always."
+                  end
+        raise ArgumentError, message
+      end
 
       def normalize_goal_steps(steps)
         return goal_max_steps if steps.nil? || steps.to_s.strip.empty?

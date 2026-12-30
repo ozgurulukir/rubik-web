@@ -199,10 +199,12 @@ module Rubik
         end
       end
 
-      def acquire_turn_slot!(autonomous: false)
+      def acquire_turn_slot!(autonomous: false, require_model_apply: false)
         @state_mutex.synchronize do
           raise Session::DisposedError, "Cannot run turn because session #{@id} is disposed." if @disposed
           raise Session::TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
+
+          ensure_goal_mode_allowed_locked! if require_model_apply
 
           @worker_thread = nil
           @turn_active = true

@@ -7,7 +7,7 @@ import { readStoredTheme, applyTheme, bindTheme } from "./theme.js";
 import { restoreSidebarPreference, bindSidebar, closeMobileSidebar } from "./sidebar.js";
 import { setGreeting, updateSendState, bindTimeline } from "./timeline.js";
 import { bindComposer, resetComposerState } from "./composer.js";
-import { bindGoalMode, refreshGoalStatus } from "./goal.js";
+import { bindGoalMode, refreshGoalStatus, syncGoalModeAvailability } from "./goal.js";
 import { refreshBuffer, bindBuffer, hideConflicts, resetDiscardAllConfirm } from "./buffer.js";
 import { bindQualityActions, resetQualityFailureDedup } from "./quality_actions.js";
 import { bindPane, setDiffPaneOpen } from "./pane.js";
@@ -132,6 +132,10 @@ if (appEl && appEl.dataset.rubikBooted !== "true") {
   window.addEventListener("pagehide", disconnectEvents);
 
   registerSwapHandler((target) => {
+    if (target && target.id === "buffer-recovery") {
+      syncGoalModeAvailability();
+      return undefined;
+    }
     if (!target || target.id !== "app") return undefined;
     initWorkspace({ hydrate: true });
     return teardownWorkspace;

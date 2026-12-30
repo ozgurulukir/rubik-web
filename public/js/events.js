@@ -10,6 +10,7 @@ import { upsertToolCard, finalizeRunningTools } from "./tools.js";
 import { refreshBuffer } from "./buffer.js";
 import { appendQualityOutput, handleQualityCompleted, resetQualityFailureDedup } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
+import { loadTranscriptPartial } from "./transcript.js";
 import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
 import { handleSubagentSseEvent, refreshSubagents } from "./subagents.js";
 import {
@@ -36,6 +37,7 @@ function isSubagentTool(data) {
 }
 
 let lastChunkEndText = "";
+let hasConnectedOnce = false;
 
 function parsePayload(raw) {
   if (typeof raw !== "string") return raw || {};
@@ -57,6 +59,7 @@ function isActiveSessionEvent(data) {
 
 export function resetEventBridgeState() {
   lastChunkEndText = "";
+  hasConnectedOnce = false;
 }
 
 export function disconnectEvents() {
@@ -69,10 +72,25 @@ export function disconnectEvents() {
   if (typeof sse.delayCanceller === "function") sse.delayCanceller();
 }
 
-// Re-sync live status after an hx-sse reconnect in case a terminal event was missed.
-async function syncAfterReconnect() {
+// Re-fetch pending approvals so cards cleared by transcript swap or missed offline return.
+async function refreshPendingApprovals(activeSessionId, isStale) {
+  try {
+    const res = await fetch(`/sessions/${encodeURIComponent(activeSessionId)}/approvals`);
+    if (isStale() || !res.ok) return;
+    const data = await res.json();
+    if (isStale()) return;
+    const pending = Array.isArray(data.approvals) ? data.approvals : [];
+    pending.forEach((item) => renderApprovalCard(item));
+  } catch (_err) {
+    // Non-fatal; the next SSE event or reconnect will retry.
+  }
+}
+
+// Re-sync live status and transcript after an hx-sse reconnect in case events were missed.
+async function syncAfterReconnect({ isReconnect = false } = {}) {
   const seq = ++state.reconnectSyncSeq;
   const turnSeqAtStart = state.turnEventSeq;
+  const chunkSeqAtStart = state.streamChunkSeq;
   const activeSessionId = getActiveSessionId();
   if (!activeSessionId) return;
   try {
@@ -87,6 +105,20 @@ async function syncAfterReconnect() {
     refreshSubagents();
     document.dispatchEvent(new CustomEvent("rubik:refresh-status"));
     refreshGoalStatus();
+    const isViewingActive = !state.viewingSessionId || state.viewingSessionId === activeSessionId;
+    if (!isReconnect || !isViewingActive) return;
+
+    const isStale = () => seq !== state.reconnectSyncSeq
+      || state.turnEventSeq !== turnSeqAtStart
+      || state.streamChunkSeq !== chunkSeqAtStart
+      || Boolean(state.viewingSessionId && state.viewingSessionId !== activeSessionId);
+    // Only replace #timeline once the turn has settled so an active turn's
+    // thinking indicator, optimistic prompt, and in-flight tool cards survive.
+    if (!statusData.turn_active && state.streamChunkSeq === chunkSeqAtStart) {
+      await loadTranscriptPartial(activeSessionId, { isStale, keepEmptyHero: true });
+      if (!isStale()) refreshHistory();
+    }
+    if (!isStale()) await refreshPendingApprovals(activeSessionId, isStale);
   } catch (_err) {
     // Ignore transient errors; the next reconnect or poll will resync.
   }
@@ -233,11 +265,13 @@ export function bindEvents() {
       els.sseStatus.textContent = "Connected";
       els.sseStatus.className = "connection-badge status-connected";
     }
+    const isReconnect = hasConnectedOnce || state.sseDisconnected;
+    hasConnectedOnce = true;
     if (state.sseDisconnected) {
       state.sseDisconnected = false;
       showToast("Reconnected", "success");
     }
-    syncAfterReconnect();
+    syncAfterReconnect({ isReconnect });
   });
 
   document.addEventListener("htmx:sse:error", (ev) => {

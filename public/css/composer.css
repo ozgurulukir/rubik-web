@@ -213,9 +213,15 @@
   transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 
-.mode-pill:hover {
+.mode-pill:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--surface-raised);
   color: var(--ink);
+}
+
+.mode-pill:disabled,
+.mode-pill[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mode-pill[aria-pressed="true"] {

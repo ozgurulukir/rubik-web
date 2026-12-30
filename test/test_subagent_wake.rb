@@ -372,6 +372,7 @@ class TestSubagentWake < Minitest::Test
       runner
     end
 
+    @session.set_auto_apply_mode!("on_test")
     @session.start_goal("ship it", steps: 5)
     wait_for_turn_settle
 

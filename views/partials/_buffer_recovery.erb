@@ -25,6 +25,9 @@
 <div class="buffer-control-group" role="group" aria-label="Auto-apply policy">
   <label for="buffer-auto-apply" class="buffer-control-label">Auto-apply</label>
   <select id="buffer-auto-apply" name="mode" class="buffer-select" aria-label="Buffer auto-apply policy"
+          data-model-can-apply="<%= model_can_apply ? "true" : "false" %>"
+          data-model-apply-forbidden="<%= model_apply_forbidden ? "true" : "false" %>"
+          data-goal-mode-title="<%= h(goal_mode_title) %>"
           hx-post="/sessions/<%= h(session_id) %>/partials/buffer_recovery/auto_apply"
           hx-trigger="change"
           hx-target="#buffer-recovery"
