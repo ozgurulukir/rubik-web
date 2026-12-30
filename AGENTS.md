@@ -43,8 +43,8 @@ Every change in this repository MUST preserve these invariants:
   `grep -rhoE 'Rubik::[A-Z][A-Za-z0-9_:]*' lib/rubik/web | sort -u`):
   - **Buffer / platform:** `Rubik::Buffer::SnapshotStore` (+`SNAPSHOT_ID_PATTERN`, `buffer_service.rb:6`),
     `Rubik::Buffer::InvalidPathError` / `Rubik::Buffer::ApplyFailedError` (`buffer_service.rb:77,244`),
-    `Rubik::Orchestrator::AutoApply` (`buffer_service.rb:156`, `session.rb:211`), `Rubik::ShellSync`
-    (`buffer_service.rb:260`, `session.rb:54`), `Rubik::Platform` (`resolved_path_under?`, `popen_capture`, `which`,
+    `Rubik::Orchestrator::AutoApply` (`buffer_service.rb:156`, `session_auto_apply.rb:46`), `Rubik::ShellSync`
+    (`buffer_service.rb:260`, `session.rb:62`), `Rubik::Platform` (`resolved_path_under?`, `popen_capture`, `which`,
     `home_dir`, `async_knob`; `buffer_service.rb:172`, `quality_action_service.rb:94,106`, `session_boot.rb:248`,
     `workspace_warmup.rb:30`), and the guarded `Rubik::Uris::VIRTUAL_PATH` (`buffer_service.rb:168`).
   - **REPL / headless commands:** the only direct `require "rubik/…"` in `lib/` (`headless_commands.rb:3`),
@@ -54,7 +54,7 @@ Every change in this repository MUST preserve these invariants:
     registers the browser-reachable `!allow-cmd`; see `docs/TOOL_POLICY.md`), `Rubik::REPL::CommandParser`
     (`session_bang_commands.rb:17,43`), `Rubik::REPL::Pruner::Service.bind` (`session_coeffects.rb:74`), plus
     comment-only duck-typed readers `Rubik::REPL::Pruner::Harness` / `Rubik::Prompt::ContextCompactor`
-    (`session.rb:64-65`).
+    (`session.rb:72-73`).
   - **Orchestrator / runtime services:** `Rubik::Orchestrator::CancelledError` (+`.check!`),
     `Rubik::Orchestrator::TaskCancellation`, `Rubik::Orchestrator::GoalState`,
     `Rubik::Orchestrator::GoalLedger::Ledger`, `Rubik::Orchestrator::Subagent::Supervisor`
@@ -81,7 +81,10 @@ Every change in this repository MUST preserve these invariants:
     `TURN_FINISHED`, `GOAL_FINISHED`, `GOAL_SUSPENDED`; `session_events.rb:12-17,25`), `Rubik::SubagentContract::Notices` (`session_turns.rb:30`,
     `session_loop_notices.rb:69`, `subagent_notice_router.rb:36,50`), `Rubik::Text::ConversationRows`
     (`session_turns.rb:32`, `session_loop_notices.rb:71,73`), and `Rubik::Error` rescued by the partial routes.
-  - **Guarded / duck-typed (optional upstream surfaces):** `Rubik::Log.warn` and `Rubik::Redactor`
+  - **Guarded / duck-typed (optional upstream surfaces):** `Rubik::Log.warn`
+    (`buffer_service.rb:262-263`, `session_disposal.rb:56,58`, `session_context_window.rb:81,84`,
+    `session_coeffects.rb:179-180`, `session_turn_execution.rb:133-134`, `subagent_notice_router.rb:182,184`,
+    `workspace_warmup.rb:53,55,89-90`) and `Rubik::Redactor`
     (`payload_sanitizer.rb:38,54`, `transcript_reader.rb:32`) are only touched behind
     `defined?`/`respond_to?` guards, so their absence degrades gracefully rather than breaking boot.
 - Never shell out to `bin/rubik` or scrape TTY/ANSI output.

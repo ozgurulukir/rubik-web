@@ -8,10 +8,15 @@ require "socket"
 
 require_relative "browser_auth"
 require_relative "request_size_limit"
+require_relative "server_validation"
+require_relative "server_hosts"
 
 module Rubik
   module Web
     class Server
+      include ServerValidation
+      include ServerHosts
+
       LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"].freeze
       # #58: a token configured for non-loopback/remote use must meet this
       # minimum length. Loopback-only mode (no token, or a local token) is
@@ -130,21 +135,6 @@ module Rubik
 
       private
 
-      def parse_port(value)
-        port_num = begin
-          value.is_a?(Integer) ? value : Integer(value, 10)
-        rescue TypeError, ArgumentError
-          raise ArgumentError,
-                "Cannot parse port '#{value}' because it is not an integer. " \
-                "To fix, pass a port number between #{PORT_RANGE.min} and #{PORT_RANGE.max}."
-        end
-        return port_num if PORT_RANGE.cover?(port_num)
-
-        raise ArgumentError,
-              "Cannot bind to port #{port_num} because it is outside #{PORT_RANGE.min}..#{PORT_RANGE.max}. " \
-              "To fix, pass a valid TCP port number."
-      end
-
       def build_rack_app
         inner = if @auth_token.empty?
                   @app
@@ -163,122 +153,6 @@ module Rubik
       # App.build, and BrowserAuth's login POST.
       def capped(inner)
         RequestSizeLimit.new(inner, max_bytes: @max_request_bytes)
-      end
-
-      def permitted_hosts
-        hosts = App::PERMITTED_LOOPBACK_HOSTS.dup
-        if @allow_remote
-          hosts.concat(wildcard_bind? ? interface_hosts : [])
-          hosts.concat(configured_hosts)
-        end
-        normalized = hosts.map { |host| host.to_s.strip }.reject(&:empty?).uniq.freeze
-        # Defense-in-depth only: unreachable under current construction, as
-        # hosts always starts as PERMITTED_LOOPBACK_HOSTS.dup and Server.new
-        # has no permitted_hosts parameter. The real fail-closed guard is
-        # in App.build (app.rb).
-        if normalized.empty?
-          raise ArgumentError,
-                "Cannot start server because permitted_hosts is empty. " \
-                "To fix, bind to a loopback host."
-        end
-
-        normalized
-      end
-
-      def wildcard_bind?
-        ["0.0.0.0", "::", "[::]"].include?(@host.downcase)
-      end
-
-      def interface_hosts
-        Socket.ip_address_list.filter_map do |addr|
-          next if addr.ipv4_loopback? || addr.ipv6_loopback? || addr.ipv6_linklocal? ||
-                  addr.ipv6_unspecified? || addr.ipv4_multicast? || addr.ipv6_multicast?
-
-          ip = addr.ip_address.downcase
-          ip.include?(":") ? "[#{ip}]" : ip
-        end
-      rescue SocketError
-        []
-      end
-
-      def configured_hosts
-        normalized = @host.downcase.delete_prefix("[").delete_suffix("]")
-        normalized.include?(":") ? [normalized, "[#{normalized}]"] : [normalized]
-      end
-
-      def validate_options!
-        validate_host!
-        validate_root!
-        validate_auth_token!
-        validate_token_strength!
-        validate_binding!
-        validate_request_size!
-      end
-
-      def validate_request_size!
-        RequestSizeLimit.validate_max_bytes!(@max_request_bytes)
-      end
-
-      # Fail closed when a token was explicitly supplied (via --token,
-      # RUBIK_WEB_TOKEN, or auth_token:) but is empty/whitespace-only.
-      # Omitted token (nil) remains the documented loopback no-auth mode;
-      # validate_binding! separately requires a real token for remote binds.
-      def validate_auth_token!
-        return unless @auth_token_configured
-        return unless @auth_token.empty?
-
-        raise ArgumentError,
-              "Cannot start server because auth_token was provided but is empty or whitespace-only: " \
-              "no usable authentication token was supplied. " \
-              "To fix, pass a non-empty auth_token (or unset --token / RUBIK_WEB_TOKEN to run " \
-              "loopback without authentication)."
-      end
-
-      def validate_host!
-        return unless @host.empty?
-
-        raise ArgumentError,
-              "Cannot start server because host is empty. To fix, pass a valid host such as 127.0.0.1."
-      end
-
-      def validate_root!
-        return if File.directory?(@root)
-
-        raise ArgumentError,
-              "Cannot start server because workspace root '#{@root}' does not exist or is not a directory. " \
-              "To fix, pass an existing directory via --root."
-      end
-
-      def validate_binding!
-        return if loopback?
-
-        token_present = !@auth_token.to_s.strip.empty?
-        return if @allow_remote && token_present && strong_token?
-
-        raise ArgumentError,
-              "Cannot bind to non-loopback host '#{@host}' without explicit remote opt-in and authentication token. " \
-              "To fix, pass allow_remote: true with an auth_token of at least #{MIN_REMOTE_TOKEN_LENGTH} characters, " \
-              "or bind to 127.0.0.1."
-      end
-
-      # Remote tokens must be long enough to resist online guessing (#58);
-      # short tokens raise a dedicated error before the generic
-      # remote-opt-in check so the operator sees the real problem.
-      def validate_token_strength!
-        return unless @allow_remote
-        return if loopback?
-        return if @auth_token.empty?
-        return if strong_token?
-
-        raise ArgumentError,
-              "Cannot start server because auth_token is too short for non-loopback binding: " \
-              "#{@auth_token.length} characters supplied, at least #{MIN_REMOTE_TOKEN_LENGTH} required. " \
-              "To fix, pass an auth_token of at least #{MIN_REMOTE_TOKEN_LENGTH} characters " \
-              "(or omit it and bind to 127.0.0.1 for loopback-only use)."
-      end
-
-      def strong_token?
-        @auth_token.length >= MIN_REMOTE_TOKEN_LENGTH
       end
 
       def install_signal_traps(write_io)
