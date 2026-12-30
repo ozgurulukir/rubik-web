@@ -5,6 +5,7 @@ require "rack/utils"
 require "roda"
 require "securerandom"
 require_relative "content_security_policy"
+require_relative "audit_log"
 require_relative "request_size_limit"
 
 module Rubik
@@ -37,10 +38,11 @@ module Rubik
           opts[:sse_keepalive_interval] = sse_keepalive_interval
           opts[:sessions_dir] = sessions_dir
           opts[:max_request_bytes] = max_request_bytes
-          @middleware = @middleware.reject { |entry| entry.first.first == Rack::Protection::HostAuthorization }
+          @middleware = @middleware.reject { |entry| entry.first.first == SecurityAuditMiddleware }
           @middleware = @middleware.reject { |entry| entry.first.first == RequestSizeLimit }
           use RequestSizeLimit, max_bytes: max_request_bytes
-          use Rack::Protection::HostAuthorization, permitted_hosts: hosts, logging: false
+          use SecurityAuditMiddleware, mode: :host_authorization, permitted_hosts: hosts
+          use SecurityAuditMiddleware
         end
       end
 
@@ -60,7 +62,12 @@ module Rubik
       end
 
       use RequestSizeLimit, max_bytes: RequestSizeLimit::DEFAULT_LIMIT
-      use Rack::Protection::HostAuthorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS, logging: false
+      use SecurityAuditMiddleware, mode: :host_authorization, permitted_hosts: PERMITTED_LOOPBACK_HOSTS
+      # Inner audit wrap: CSRF rejections halt with an empty 403 from
+      # route_csrf inside the Roda app (#65). This middleware sits
+      # inside HostAuthorization's sentinel, so its 403s are seen by
+      # the outer host-audit layer, which skips already-emitted events.
+      use SecurityAuditMiddleware
 
       plugin :default_headers,
              "x-content-type-options" => "nosniff",

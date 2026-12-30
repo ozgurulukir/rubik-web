@@ -4,6 +4,7 @@ require "digest"
 require "openssl"
 require "rack/utils"
 require "securerandom"
+require_relative "audit_log"
 require_relative "content_security_policy"
 
 module Rubik
@@ -57,16 +58,21 @@ module Rubik
 
         if bearer && !secure_token?(bearer)
           record_failed_attempt(env)
+          AuditLog.emit(event: :auth_failed, result: :deny, env: env, detail: :bearer)
           return unauthorized(env)
         end
 
         if bearer || valid_cookie?(env)
-          reset_failed_attempts(env) if bearer
+          if bearer
+            AuditLog.emit(event: :auth_succeeded, result: :allow, env: env, detail: :bearer)
+            reset_failed_attempts(env)
+          end
           status, headers, body = @app.call(env)
           set_auth_cookie(headers, env) if bearer && !valid_cookie?(env)
           return [status, headers, body]
         end
 
+        AuditLog.emit(event: :auth_failed, result: :deny, env: env, detail: :missing_credentials)
         unauthorized(env)
       end
 
@@ -90,9 +96,11 @@ module Rubik
         unless !csrf.empty? && Rack::Utils.secure_compare(csrf, cookie_csrf) &&
                !token.empty? && secure_token?(token) && origin_allowed?(env)
           record_failed_attempt(env)
+          AuditLog.emit(event: :auth_failed, result: :deny, env: env, detail: :login_form)
           return login_page(env, error: "Invalid token")
         end
 
+        AuditLog.emit(event: :auth_succeeded, result: :allow, env: env, detail: :login_form)
         reset_failed_attempts(env)
         headers = SECURITY_HEADERS.merge("content-type" => "text/plain; charset=utf-8")
         set_auth_cookie(headers, env)
@@ -101,6 +109,7 @@ module Rubik
       end
 
       def too_many_requests(env)
+        AuditLog.emit(event: :auth_throttled, result: :deny, env: env, detail: :too_many_failed_attempts)
         retry_after = FAILED_LOGIN_WINDOW_SECONDS - (Time.now.to_i - failed_window_start(env).to_i)
         retry_after = 1 if retry_after < 1
         [

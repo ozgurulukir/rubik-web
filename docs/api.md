@@ -27,6 +27,16 @@ Back to [Documentation Index](index.md) | [README](../README.md)
   `Origin` check, `303` redirect to `/`). Unauthenticated requests return `401 Unauthorized`; cookie-authenticated
   state-mutating requests still require Roda's CSRF token. Auth responses also send `Content-Security-Policy`,
   `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Cache-Control: no-store`.
+- **Security audit logging:** Security-relevant events are recorded as structured, single-line audit entries
+  (`[AuditLog] ts=... event=... result=allow|deny|anomaly ...`) via the upstream `Rubik::Log` sink when present
+  (e.g. `Rubik::Web::AuditLog`; see `lib/rubik/web/audit_log.rb`). Events covered: failed and successful
+  authentication (`auth_failed`, `auth_succeeded`), login throttling (`auth_throttled`, HTTP 429), CSRF rejections
+  (`csrf_rejected`), `Host` validation rejections (`host_validation_rejected`), session disposal with an active
+  turn (`session_disposal_active_turn`), and disposal worker timeouts (`session_disposal_timeout`). Lines carry
+  only the event, result, client IP, method, path (never the query string), and small sanitized detail fields —
+  tokens, cookies, `Authorization`/CSRF values, request bodies, and `SecretStore` material are never logged, and
+  untrusted fields are single-line sanitized and redacted so crafted `Host`/path values cannot forge log lines.
+  Logging is best-effort: if `Rubik::Log` is absent or raises, requests are unaffected.
 
 ## Endpoints
 

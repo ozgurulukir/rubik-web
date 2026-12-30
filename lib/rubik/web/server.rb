@@ -2,7 +2,6 @@
 
 require "puma"
 require "puma/server"
-require "rack/protection/host_authorization"
 require "rbconfig"
 require "socket"
 
@@ -141,7 +140,7 @@ module Rubik
                 else
                   auth = BrowserAuth.new(@app, token: @auth_token)
                   # HostAuthorization must also cover the unauthenticated /auth login page.
-                  Rack::Protection::HostAuthorization.new(auth, permitted_hosts: @permitted_hosts, logging: false)
+                  SecurityAuditMiddleware.new(auth, mode: :host_authorization, permitted_hosts: @permitted_hosts)
                 end
         capped(inner)
       end

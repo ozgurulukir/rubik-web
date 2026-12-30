@@ -79,13 +79,17 @@ class TestSessionLifecycle < Minitest::Test
     end
 
     # Warn-and-proceed (existing behavior): runtime torn down even though
-    # the worker is still alive and blocked in the provider.
+    # the worker is still alive and blocked in the provider. The timeout
+    # note is now a structured #65 audit entry (plus the active-turn
+    # disposal anomaly entry emitted by the same dispose! call).
     assert_predicate worker, :alive?
     assert_predicate session.runtime_manager, :disposed?
-    timeout_warns = captured.select { |message| message.include?("did not stop within") }
+    timeout_warns = captured.select { |message| message.include?("event=session_disposal_timeout") }
     assert_equal 1, timeout_warns.size
-    assert_includes timeout_warns[0], "[Session] turn worker for session #{session.id}"
-    assert_includes timeout_warns[0], "did not stop within 0.3s dispose timeout"
+    assert_includes timeout_warns[0], "[AuditLog]"
+    assert_includes timeout_warns[0], "result=anomaly"
+    assert_includes timeout_warns[0], "session=#{session.id}"
+    assert_includes timeout_warns[0], "timeout_seconds=0.3"
   ensure
     release << true
     worker&.join(5)
