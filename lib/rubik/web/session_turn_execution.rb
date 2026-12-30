@@ -23,14 +23,11 @@ module Rubik
             record_user_prompt!(prompt) unless autonomous
             compact_history_window!(apply_plan: false)
             token = register_turn_cancel_token
-            activate_loop = nil
             wrapped_on_step = lambda do |ev|
-              activate_loop&.call
               record_step_event!(ev)
               on_step&.call(ev)
             end
             loop_runner = build_loop_runner(active_provider, active_model, wrapped_on_step)
-            activate_loop = once_activate_loop_callback(loop_runner)
             merge_pre_loop_notices_into!(history_snapshot)
 
             run_loop_with_cleanup(
@@ -82,9 +79,9 @@ module Rubik
 
       def build_loop_runner(provider, model, on_step, max_steps: 40, warn_at_ratio: 0.75,
                             context_limit: nil, max_output_tokens: nil)
-        # @active_loop is intentionally activated on the loop's first on_step
-        # rather than here, because Loop#run resets subagent_notice_inbox at
-        # run start and would drop notices enqueued before that reset.
+        # @active_loop is intentionally activated from Loop#run's on_run_ready:
+        # hook rather than here, because Loop#run resets subagent_notice_inbox
+        # at run start and would drop notices enqueued before that reset.
         Rubik::Orchestrator::Loop.new(
           provider: provider,
           tool_registry: @tool_registry,
@@ -106,7 +103,8 @@ module Rubik
           plan_only: plan_only,
           goal_mode: goal_mode,
           conversation_history: history,
-          cancellation_token: token
+          cancellation_token: token,
+          on_run_ready: ->(ready_loop) { activate_active_loop!(ready_loop) }
         )
         # A cancel that landed while the loop was finishing its last call
         # must not record a completed turn: raising here still runs the
