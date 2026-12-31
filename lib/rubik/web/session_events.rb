@@ -21,22 +21,36 @@ module Rubik
         :subagent_question
       ].freeze
 
+      # Both carry applied_files: completion-time auto-apply (0.27) and
+      # mid-run AutoApply.report_applied flushes (0.28, informational/non-waking).
+      AUTO_APPLY_APPLIED_EVENTS = [
+        Rubik::Events::SUBAGENT_COMPLETED,
+        Rubik::Events::SUBAGENT_AUTO_APPLIED
+      ].freeze
+
       FORWARDED_BUS_EVENTS = (
         [Rubik::Events::TURN_FINISHED, Rubik::Events::GOAL_FINISHED, Rubik::Events::GOAL_SUSPENDED] +
         SUBAGENT_BUS_EVENTS
       ).freeze
 
+      # SUBAGENT_AUTO_APPLIED is informational/non-waking with no client-side
+      # handler; subscribe only to synthesize buffer_updated, never forward raw.
+      AUTO_APPLY_ONLY_EVENTS = (AUTO_APPLY_APPLIED_EVENTS - FORWARDED_BUS_EVENTS).freeze
+
       private
 
       def subscribe_event_bus!
-        FORWARDED_BUS_EVENTS.each do |event_name|
+        (FORWARDED_BUS_EVENTS + AUTO_APPLY_ONLY_EVENTS).each do |event_name|
+          forwards = FORWARDED_BUS_EVENTS.include?(event_name)
+          tracks = SUBAGENT_BUS_EVENTS.include?(event_name)
+          auto_applies = AUTO_APPLY_APPLIED_EVENTS.include?(event_name)
           @event_bus.subscribe(event_name, context: @context) do |payload|
             next if disposed?
 
             normalized = normalize_bus_event(event_name, payload)
-            @subagent_tracker.record(event_name, normalized[:data], sanitized: true) if SUBAGENT_BUS_EVENTS.include?(event_name)
-            @broadcaster.publish(normalized)
-            publish_subagent_auto_apply_buffer_updated(normalized[:data]) if event_name == Rubik::Events::SUBAGENT_COMPLETED
+            @subagent_tracker.record(event_name, normalized[:data], sanitized: true) if tracks
+            @broadcaster.publish(normalized) if forwards
+            publish_subagent_auto_apply_buffer_updated(normalized[:data]) if auto_applies
           end
         end
       end
