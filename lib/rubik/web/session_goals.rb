@@ -33,7 +33,7 @@ module Rubik
         raise ArgumentError, "Goal cannot be blank" if goal.strip.empty?
 
         goal_steps = normalize_goal_steps(steps)
-        acquire_turn_slot!(require_model_apply: true)
+        acquire_turn_slot!
         @state_mutex.synchronize { @goal_active = true }
         committed = false
         begin
@@ -56,17 +56,6 @@ module Rubik
       end
 
       private
-
-      def ensure_goal_mode_allowed_locked!
-        return if @auto_apply_mode != "manual" && !@config_forbids_model_apply
-
-        message = if @config_forbids_model_apply
-                    "#{PartialPresenters::GOAL_MODE_CONFIG_DISABLED_TITLE}. To fix, enable buffer.model_can_apply in your config or environment and start a new session."
-                  else
-                    "#{PartialPresenters::GOAL_MODE_MANUAL_TITLE}. To fix, switch Auto-apply to on_test, on_finish, or always."
-                  end
-        raise ArgumentError, message
-      end
 
       def normalize_goal_steps(steps)
         return goal_max_steps if steps.nil? || steps.to_s.strip.empty?
@@ -92,19 +81,21 @@ module Rubik
       end
 
       def run_async_goal(goal_text, model:, steps:)
-        raise Session::TurnCancelledError if cancel_requested?
-
         goal_state = Rubik::Orchestrator::GoalState.new(event_bus: @event_bus)
         goal_state.start!(goal_text, steps)
         @state_mutex.synchronize { @active_goal_state = goal_state }
         goal_ledger = nil
 
         begin
+          raise Session::TurnCancelledError if cancel_requested?
+
           goal_ledger = install_goal_coeffects!(goal_text, goal_state)
           compact_history_window!(apply_plan: true)
           record_goal_prompt!(goal_text)
           compact_history_window!(apply_plan: false)
-          publish_goal_started!(goal_text, steps: steps, ledger_enabled: !goal_ledger.nil?)
+          publish_goal_started!(
+            goal_text, steps: steps, ledger_enabled: !goal_ledger.nil?, contract: goal_apply_contract
+          )
           @broadcaster.publish(
             event: "turn_started",
             data: { session_id: @id, prompt: PayloadSanitizer.redact_text(goal_text), goal_mode: true }
@@ -197,8 +188,10 @@ module Rubik
         end
 
         output = extract_assistant_text(result)
+        contract = goal_apply_contract
+        warning = Rubik::Buffer::ApplyContract.unapplied_goal_warning(contract[:dirty_files]) if contract[:unapplied_edits_blocked]
         finalize_goal_terminal!(goal_state, goal_ledger, :completed, output, tokens: result[:tokens])
-        publish_goal_completed!(status: "completed", output: output)
+        publish_goal_completed!(status: "completed", output: output, warning: warning)
         record_terminal_reply!(output)
         apply_auto_apply_on_finish!
       end

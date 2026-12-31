@@ -12,8 +12,10 @@ module Rubik
         "always" => "Always"
       }.freeze
       GOAL_MODE_ENABLED_TITLE = "Goal mode: autonomous multi-step run with live progress and goal ledger"
-      GOAL_MODE_MANUAL_TITLE = "Goal mode requires Auto-apply (on_test, on_finish, or always) because buffer.model_can_apply is disabled in manual mode"
-      GOAL_MODE_CONFIG_DISABLED_TITLE = "Goal mode unavailable: buffer.model_can_apply is disabled by config"
+      GOAL_STAGED_ONLY_WARNING = "buffer.model_can_apply is false: staged edits remain in the virtual buffer for operator review/apply " \
+                                 "(`!diff` / `!apply`); disk-dependent verification and commits will not see them"
+      GOAL_MODE_MANUAL_TITLE = "Goal mode (staged only) — Auto-apply is Manual. #{GOAL_STAGED_ONLY_WARNING}".freeze
+      GOAL_MODE_CONFIG_DISABLED_TITLE = "Goal mode (staged only) — buffer.model_can_apply is disabled by config. #{GOAL_STAGED_ONLY_WARNING}".freeze
 
       module_function
 
@@ -50,7 +52,7 @@ module Rubik
         selected_id = resolve_selected_snapshot_id(snapshots, selected_snapshot_id)
         auto_apply_mode = read_auto_apply_mode(session)
         model_apply_forbidden = model_apply_forbidden?(session)
-        model_can_apply = model_can_apply?(session, auto_apply_mode, model_apply_forbidden)
+        model_can_apply = model_can_apply?(session)
         busy = session.respond_to?(:turn_active?) && session.turn_active? == true
         disabled = snapshots.empty? || busy
 
@@ -181,14 +183,13 @@ module Rubik
         session.respond_to?(:model_apply_forbidden_by_config?) && session.model_apply_forbidden_by_config? == true
       end
 
-      def model_can_apply?(session, auto_apply_mode, model_apply_forbidden)
-        # Derive from the single auto_apply_mode snapshot only when config
-        # prohibition is also observable; otherwise respect model_can_apply?
-        # so duck-type stubs remain fail-closed.
-        return auto_apply_mode != "manual" && !model_apply_forbidden if session.respond_to?(:auto_apply_mode) && session.respond_to?(:model_apply_forbidden_by_config?)
+      def model_can_apply?(session)
         return session.model_can_apply? == true if session.respond_to?(:model_can_apply?)
 
-        false
+        # Duck-type stubs without the session policy method stay fail-closed.
+        return false unless session.respond_to?(:auto_apply_mode) && session.respond_to?(:model_apply_forbidden_by_config?)
+
+        session.auto_apply_mode.to_s != "manual" && session.model_apply_forbidden_by_config? != true
       end
 
       def fetch_field(hash, key)

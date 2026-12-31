@@ -280,4 +280,34 @@ class TestAutoApplySync < Minitest::Test
     assert_equal true, Rubik::Config.get(session2.config, "buffer.model_can_apply")
     assert_equal "always", Rubik::Config.get(session2.config, "buffer.auto_apply")
   end
+
+  def test_shared_config_always_session_does_not_silence_manual_session_goal_warnings
+    shared_config = Rubik::Config.new(root_dir: @workspace, home_dir: @home_dir)
+    manual_session = create_session(id: "shared-manual", config: shared_config)
+    always_session = create_session(id: "shared-always", config: shared_config)
+    assert_equal "always", always_session.set_auto_apply_mode!("always")
+    assert_equal "manual", manual_session.auto_apply_mode
+    assert_equal true, Rubik::Config.get(shared_config, "buffer.model_can_apply")
+    assert_equal false, manual_session.model_can_apply?
+    assert_equal false, manual_session.goal_apply_contract[:model_can_apply]
+
+    manual_session.buffer_manager.write("staged.txt", "staged\n")
+    queue = manual_session.broadcaster.subscribe
+    worker = manual_session.start_goal("Ship staged edits")
+    assert worker.join(5)
+    events = []
+    events << queue.pop until queue.empty?
+
+    started = events.find { |ev| ev[:event] == "goal_started" }
+    refute_nil started
+    assert_equal false, started[:data][:model_can_apply]
+    assert_equal true, started[:data][:staged_only]
+    assert_equal Rubik::Web::PartialPresenters::GOAL_MODE_MANUAL_TITLE, started[:data][:warning]
+    completed = events.find { |ev| ev[:event] == "goal_completed" }
+    refute_nil completed
+    assert_equal Rubik::Buffer::ApplyContract.unapplied_goal_warning(["staged.txt"]), completed[:data][:warning]
+    refute File.exist?(File.join(@workspace, "staged.txt")), "Manual session must not flush staged edits to disk"
+  ensure
+    manual_session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
 end

@@ -7,11 +7,18 @@ module Rubik
     module SessionGoalEvents
       private
 
-      def publish_goal_started!(goal_text, steps:, ledger_enabled:)
-        publish_goal_sse(
-          "goal_started",
-          goal: goal_text, max_steps: steps, ledger_enabled: ledger_enabled
-        )
+      def publish_goal_started!(goal_text, steps:, ledger_enabled:, contract: {})
+        staged_only = contract[:model_can_apply] == false
+        data = {
+          goal: goal_text, max_steps: steps, ledger_enabled: ledger_enabled,
+          model_can_apply: contract.fetch(:model_can_apply, true), staged_only: staged_only
+        }
+        if staged_only
+          data[:warning] = PartialPresenters.goal_mode_title(
+            model_can_apply: false, model_apply_forbidden: @config_forbids_model_apply == true
+          )
+        end
+        publish_goal_sse("goal_started", **data)
       end
 
       def publish_goal_progress!(goal_state)
@@ -35,13 +42,14 @@ module Rubik
         )
       end
 
-      def publish_goal_completed!(status:, output: "", reason: "")
+      def publish_goal_completed!(status:, output: "", reason: "", warning: nil)
         snap = goal_snapshot || {}
-        publish_goal_sse(
-          "goal_completed",
+        data = {
           status: status, steps: snap[:steps], max_steps: snap[:max_steps],
           output: output, reason: reason
-        )
+        }
+        data[:warning] = warning if warning && !warning.empty?
+        publish_goal_sse("goal_completed", **data)
         @broadcaster.publish(
           event: "turn_completed",
           data: { session_id: @id, output: PayloadSanitizer.redact_text(output.to_s) }

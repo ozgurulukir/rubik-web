@@ -22,21 +22,21 @@ class TestFrontendEvents < Minitest::Test
     @app_class.app
   end
 
-  # CodeQL js/superfluous-trailing-arguments: the zero-parameter goal handlers
-  # must be called without the unused `data` argument.
-  def test_goal_event_handlers_are_called_without_superfluous_arguments
+  # CodeQL js/superfluous-trailing-arguments: handlers that declare `data`
+  # must receive it from events.js, and zero-parameter handlers must not.
+  def test_goal_event_handlers_receive_declared_arguments_only
     events_js = File.read(File.expand_path("../public/js/events.js", __dir__))
     goal_js = File.read(File.expand_path("../public/js/goal.js", __dir__))
 
-    assert_includes goal_js, "export function handleGoalStarted() {"
+    assert_includes goal_js, "export function handleGoalStarted(_data) {"
     assert_includes goal_js, "export function handleGoalProgress() {"
-    assert_includes events_js, 'if (eventName === "goal_started") handleGoalStarted();'
+    assert_includes events_js, 'if (eventName === "goal_started") handleGoalStarted(data);'
     assert_includes events_js, 'else if (eventName === "goal_progress") handleGoalProgress();'
-    refute_includes events_js, "handleGoalStarted(data)"
+    refute_includes events_js, "handleGoalStarted()"
     refute_includes events_js, "handleGoalProgress(data)"
   end
 
-  def test_goal_mode_availability_syncs_on_buffer_recovery_swap
+  def test_goal_mode_staged_only_warning_syncs_on_buffer_recovery_swap
     goal_js = File.read(File.expand_path("../public/js/goal.js", __dir__))
     main_js = File.read(File.expand_path("../public/js/main.js", __dir__))
     palette_js = File.read(File.expand_path("../public/js/palette.js", __dir__))
@@ -45,16 +45,23 @@ class TestFrontendEvents < Minitest::Test
 
     assert_includes goal_js, "export function readGoalModeAvailability()"
     assert_includes goal_js, "export function syncGoalModeAvailability()"
-    assert_includes goal_js, "if (!select) return { available: false, forbidden: false, reason: GOAL_MODE_MANUAL_TITLE };"
-    assert_includes goal_js, 'const available = select.dataset.modelCanApply === "true" && !forbidden;'
+    assert_includes goal_js, "if (!select) return { modelCanApply: false, forbidden: false, reason: GOAL_MODE_MANUAL_TITLE };"
+    assert_includes goal_js, 'const modelCanApply = select.dataset.modelCanApply === "true" && !forbidden;'
     assert_includes goal_js, "select.dataset.goalModeTitle"
     refute_includes goal_js, "els.btnGoalMode.disabled"
-    assert_includes goal_js, 'els.btnGoalMode.setAttribute("aria-disabled", "true");'
+    refute_includes goal_js, 'els.btnGoalMode.setAttribute("aria-disabled", "true");'
     assert_includes goal_js, 'els.btnGoalMode.removeAttribute("aria-disabled");'
+    assert_includes goal_js, "els.btnGoalMode.dataset.goalStagedOnly = String(!modelCanApply);"
+    refute_includes goal_js, 'if (data && data.warning) appendNotice(data.warning, "warning");'
+    assert_includes goal_js, 'const notice = data.warning || (status === "completed"'
+
+    started_fn = goal_js[/export function handleGoalStarted\(_data\) \{.*?\n\}/m]
+    refute_nil started_fn, "Expected handleGoalStarted in goal.js"
+    refute_includes started_fn, "appendNotice"
 
     sync_fn = goal_js[/export function syncGoalModeAvailability\(\) \{.*?\n\}/m]
     refute_nil sync_fn, "Expected syncGoalModeAvailability in goal.js"
-    assert_includes sync_fn, 'showToast(reason, "warning");'
+    refute_includes sync_fn, "showToast"
 
     {
       "GOAL_MODE_ENABLED_TITLE" => Rubik::Web::PartialPresenters::GOAL_MODE_ENABLED_TITLE,
@@ -74,9 +81,8 @@ class TestFrontendEvents < Minitest::Test
     assert_includes reset_fn, "planOnly: false,"
     assert_includes reset_fn, "goalMode: false,"
 
+    assert_includes composer_css, '.mode-pill[data-goal-staged-only="true"]:not([aria-pressed="true"])'
     assert_includes composer_css, '.mode-pill:hover:not(:disabled):not([aria-disabled="true"])'
-    assert_includes composer_css, ".mode-pill:disabled,"
-    assert_includes composer_css, '.mode-pill[aria-disabled="true"]'
   end
 
   def test_events_reconnect_resyncs_transcript_and_history_with_stale_guards

@@ -224,6 +224,11 @@
   cursor: not-allowed;
 }
 
+.mode-pill[data-goal-staged-only="true"]:not([aria-pressed="true"]) {
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+
 .mode-pill[aria-pressed="true"] {
   background: var(--ruby-soft);
   border-color: var(--ruby-ring);

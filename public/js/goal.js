@@ -4,41 +4,35 @@ import { els, state } from "./context.js";
 import { appendNotice, setTurnBusy } from "./timeline.js";
 import { refreshBuffer } from "./buffer.js";
 import { refreshHistory } from "./sessions.js";
-import { showToast } from "./toast.js";
 
 export const GOAL_COMPOSER_HINT = "Goal mode — autonomous multi-step run · Esc to stop";
 export const GOAL_MODE_ENABLED_TITLE = "Goal mode: autonomous multi-step run with live progress and goal ledger";
-export const GOAL_MODE_MANUAL_TITLE = "Goal mode requires Auto-apply (on_test, on_finish, or always) because buffer.model_can_apply is disabled in manual mode";
-export const GOAL_MODE_CONFIG_DISABLED_TITLE = "Goal mode unavailable: buffer.model_can_apply is disabled by config";
+export const GOAL_MODE_MANUAL_TITLE = "Goal mode (staged only) — Auto-apply is Manual. buffer.model_can_apply is false: staged edits remain in the virtual buffer for operator review/apply (`!diff` / `!apply`); disk-dependent verification and commits will not see them";
+export const GOAL_MODE_CONFIG_DISABLED_TITLE = "Goal mode (staged only) — buffer.model_can_apply is disabled by config. buffer.model_can_apply is false: staged edits remain in the virtual buffer for operator review/apply (`!diff` / `!apply`); disk-dependent verification and commits will not see them";
 const DEFAULT_HINT = els.composerHint ? els.composerHint.textContent : "";
 
 export function readGoalModeAvailability() {
   const select = document.getElementById("buffer-auto-apply");
-  if (!select) return { available: false, forbidden: false, reason: GOAL_MODE_MANUAL_TITLE };
+  if (!select) return { modelCanApply: false, forbidden: false, reason: GOAL_MODE_MANUAL_TITLE };
   const forbidden = select.dataset.modelApplyForbidden === "true";
-  const available = select.dataset.modelCanApply === "true" && !forbidden;
+  const modelCanApply = select.dataset.modelCanApply === "true" && !forbidden;
   const serverTitle = (select.dataset.goalModeTitle || "").trim();
-  const fallbackReason = available
+  const fallbackReason = modelCanApply
     ? GOAL_MODE_ENABLED_TITLE
     : forbidden
       ? GOAL_MODE_CONFIG_DISABLED_TITLE
       : GOAL_MODE_MANUAL_TITLE;
-  return { available, forbidden, reason: serverTitle || fallbackReason };
+  return { modelCanApply, forbidden, reason: serverTitle || fallbackReason };
 }
 
 export function syncGoalModeAvailability() {
-  const { available, reason } = readGoalModeAvailability();
+  const { modelCanApply, reason } = readGoalModeAvailability();
   if (els.btnGoalMode) {
     els.btnGoalMode.title = reason;
-    if (available) els.btnGoalMode.removeAttribute("aria-disabled");
-    else els.btnGoalMode.setAttribute("aria-disabled", "true");
+    els.btnGoalMode.dataset.goalStagedOnly = String(!modelCanApply);
+    els.btnGoalMode.removeAttribute("aria-disabled");
   }
-  if (!available && state.goalMode) {
-    state.goalMode = false;
-    syncComposerMode();
-    showToast(reason, "warning");
-  }
-  return available;
+  return { modelCanApply, reason };
 }
 
 export function syncComposerMode() {
@@ -56,15 +50,6 @@ export function syncComposerMode() {
 }
 
 export function setGoalMode(enabled) {
-  if (enabled === true) {
-    const { available, reason } = readGoalModeAvailability();
-    if (!available) {
-      state.goalMode = false;
-      syncComposerMode();
-      showToast(reason, "warning");
-      return false;
-    }
-  }
   state.goalMode = enabled === true;
   if (state.goalMode) state.planOnly = false;
   syncComposerMode();
@@ -81,9 +66,10 @@ export function cancelGoalRun() {
   if (btn) btn.click();
 }
 
-export function handleGoalStarted() {
+export function handleGoalStarted(_data) {
   state.goalActive = true;
   setTurnBusy(true);
+  // #goal-banner renders the staged-only warning once via hx-trigger="goal_started".
 }
 
 export function handleGoalProgress() {
@@ -102,10 +88,11 @@ export function handleGoalCompleted(data) {
   state.goalProgress = null;
   setTurnBusy(false);
   const status = data.status || "completed";
-  const notice = status === "completed"
+  const notice = data.warning || (status === "completed"
     ? "Goal completed."
-    : `Goal stopped: ${data.reason || "not marked complete"}`;
-  appendNotice(notice, status === "completed" ? "success" : "warning");
+    : `Goal stopped: ${data.reason || "not marked complete"}`);
+  const kind = data.warning || status !== "completed" ? "warning" : "success";
+  appendNotice(notice, kind);
   refreshBuffer();
   refreshHistory();
 }

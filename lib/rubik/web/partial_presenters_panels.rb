@@ -79,6 +79,8 @@ module Rubik
           steps = snapshot ? snapshot[:steps].to_i : 0
           max_steps = snapshot ? snapshot[:max_steps] : nil
 
+          staged_warning = active ? staged_only_goal_title(session) : nil
+
           detail = if snapshot && snapshot[:last_error] && status == "suspended"
                      PayloadSanitizer.redact_text(snapshot[:last_error].to_s)[0, 180].to_s
                    elsif !goal_text.empty?
@@ -86,14 +88,32 @@ module Rubik
                    else
                      "Autonomous goal run"
                    end
+          detail = "#{staged_warning} — #{detail}" if staged_warning
 
           {
             session_id: session.id.to_s,
             active: active,
-            title: status == "suspended" ? "Goal suspended" : "Goal in progress",
+            title: if status == "suspended"
+                     "Goal suspended"
+                   elsif staged_warning
+                     "Goal in progress (staged only)"
+                   else
+                     "Goal in progress"
+                   end,
             detail: detail,
             progress: max_steps ? "#{steps} / #{max_steps} steps" : ""
           }
+        end
+
+        # Honest staged-only warning for the goal banner when model apply is off.
+        def staged_only_goal_title(session)
+          return nil unless session.respond_to?(:goal_apply_contract)
+          return nil if session.goal_apply_contract[:model_can_apply] != false
+
+          PartialPresenters.goal_mode_title(
+            model_can_apply: false,
+            model_apply_forbidden: PartialPresenters.model_apply_forbidden?(session)
+          )
         end
 
         def quality_actions_locals(result = nil, error: nil)

@@ -6,7 +6,7 @@ require "fileutils"
 require_relative "test_helper"
 require_relative "support/scripted_provider"
 
-# Auto-apply gating surface: buffer-recovery attributes, state-lock rejection, mode broadcasts.
+# Auto-apply surface: buffer-recovery attributes, staged-only goal runs, mode broadcasts.
 class TestGoalAutoApply < Minitest::Test
   include Rack::Test::Methods
 
@@ -82,18 +82,11 @@ class TestGoalAutoApply < Minitest::Test
     assert_equal Rubik::Web::PartialPresenters::GOAL_MODE_MANUAL_TITLE, locals[:goal_mode_title]
   end
 
-  def test_start_goal_rejects_under_state_lock_without_taking_turn_slot
-    err = assert_raises(ArgumentError) { @session.start_goal("Must not run") }
-    assert_includes err.message, "Auto-apply"
-    refute @session.turn_active?
-    refute @session.goal_active?
-    assert_empty @provider.calls
-
-    session_turns_src = File.read(File.expand_path("../lib/rubik/web/session_turns.rb", __dir__))
-    assert_match(
-      /def acquire_turn_slot!\(.*require_model_apply: false\).*?@state_mutex\.synchronize do.*?ensure_goal_mode_allowed_locked! if require_model_apply/m,
-      session_turns_src
-    )
+  def test_start_goal_acquires_turn_slot_without_model_apply_gate
+    assert_equal false, @session.model_can_apply?
+    worker = @session.start_goal("Staged-only goal")
+    assert worker.join(5)
+    assert_equal 1, @provider.calls.size
   end
 
   def test_set_auto_apply_mode_broadcasts_buffer_updated_only_on_success

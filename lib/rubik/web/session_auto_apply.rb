@@ -52,8 +52,31 @@ module Rubik
       end
 
       # True when the model is permitted to invoke apply_buffer in this session.
+      # Authority lives in rubik's ApplyContract, gated by this session's own
+      # policy: a shared Rubik::Config's session_layer can be written by other
+      # sessions, so config alone must never override a manual session.
       def model_can_apply?
-        @state_mutex.synchronize { @auto_apply_mode != "manual" && !@config_forbids_model_apply }
+        return false if auto_apply_mode == "manual" || @config_forbids_model_apply == true
+
+        Rubik::Buffer::ApplyContract.model_can_apply?(
+          shell_config: @config, manager_config: buffer_manager_config
+        )
+      end
+
+      # Upstream goal preflight/completion contract: model apply permission plus
+      # the dirty staged files that disk-dependent steps cannot observe.
+      def goal_apply_contract
+        contract = Rubik::Buffer::ApplyContract.goal_apply_contract(
+          shell_config: @config, manager_config: buffer_manager_config, buffer_manager: @buffer_manager
+        )
+        allowed = model_can_apply?
+        contract.merge(model_can_apply: allowed, unapplied_edits_blocked: !allowed && contract[:dirty_files].any?)
+      end
+
+      private
+
+      def buffer_manager_config
+        @buffer_manager.respond_to?(:config) ? @buffer_manager.config : nil
       end
     end
   end

@@ -41,7 +41,9 @@ Every change in this repository MUST preserve these invariants:
   inventory below is the maintained record — when a change adds a new `Rubik::…` reference under `lib/rubik/web/`,
   update this inventory in the same PR (re-audit with
   `grep -rhoE 'Rubik::[A-Z][A-Za-z0-9_:]*' lib/rubik/web | sort -u`):
-  - **Buffer / platform:** `Rubik::Buffer::SnapshotStore` (+`SNAPSHOT_ID_PATTERN`, `buffer_service.rb:6`),
+  - **Buffer / platform:** `Rubik::Buffer::ApplyContract` (`model_can_apply?`, `goal_apply_contract`,
+    `unapplied_goal_warning`; `session_auto_apply.rb:61,69`, `session_goals.rb:192`),
+    `Rubik::Buffer::SnapshotStore` (+`SNAPSHOT_ID_PATTERN`, `buffer_service.rb:6`),
     `Rubik::Buffer::InvalidPathError` / `Rubik::Buffer::ApplyFailedError` (`buffer_service.rb:77,244`),
     `Rubik::Orchestrator::AutoApply` (`buffer_service.rb:156`, `session_auto_apply.rb:46`), `Rubik::ShellSync`
     (`buffer_service.rb:260`, `session.rb:62`), `Rubik::Platform` (`resolved_path_under?`, `popen_capture`, `which`,
