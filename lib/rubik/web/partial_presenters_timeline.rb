@@ -125,7 +125,7 @@ module Rubik
                 name: entry[:name].to_s,
                 role: entry[:role].to_s,
                 selected: idx == active_idx,
-                hx_vals: JSON.generate({ role: entry[:role].to_s, model: entry[:name].to_s })
+                hx_vals: PayloadSanitizer.json_safe({ role: entry[:role].to_s, model: entry[:name].to_s })
               }
             end,
             active_model: active_model,
@@ -229,7 +229,7 @@ module Rubik
             end
             return extract_tool_preview(parsed) if parsed.is_a?(Hash)
 
-            return args.strip.lines.first.to_s[0, 72].to_s
+            return PayloadSanitizer.scrub_text(args.strip.lines.first)[0, 72]
           end
 
           return "" unless args.is_a?(Hash)
@@ -239,7 +239,7 @@ module Rubik
             next if val.nil?
 
             str = val.to_s.strip
-            return str.lines.first.to_s[0, 72].to_s unless str.empty?
+            return PayloadSanitizer.scrub_text(str.lines.first)[0, 72] unless str.empty?
           end
           ""
         end
@@ -251,11 +251,9 @@ module Rubik
         end
 
         def format_json(value)
-          return value if value.is_a?(String)
+          return PayloadSanitizer.scrub_text(value) if value.is_a?(String)
 
-          JSON.pretty_generate(value)
-        rescue JSON::GeneratorError, TypeError
-          value.to_s
+          PayloadSanitizer.json_safe(value, pretty: true)
         end
 
         def format_conversation_title(raw)

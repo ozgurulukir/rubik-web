@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
+require_relative "payload_sanitizer"
 
 module Rubik
   module Web
@@ -12,8 +12,8 @@ module Rubik
       CLOSE_SENTINEL = :close
 
       def self.format_sse(event_name, payload = {})
-        safe_event = event_name.to_s.gsub(/[\r\n]+/, "")
-        json = JSON.generate(payload)
+        safe_event = PayloadSanitizer.scrub_text(event_name).gsub(/[\r\n]+/, "")
+        json = PayloadSanitizer.json_safe(payload)
         "event: #{safe_event}\ndata: #{json}\n\n"
       end
 

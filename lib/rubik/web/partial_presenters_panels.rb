@@ -19,7 +19,7 @@ module Rubik
           details = entry[:details].is_a?(Hash) && !entry[:details].empty? ? entry[:details] : nil
           is_multi = is_ask_user && details && (details[:multi_select] == true || details["multi_select"] == true)
           options = Array(entry[:options]).map { |opt| PayloadSanitizer.redact_text(opt.to_s) }
-          details_json = details ? JSON.pretty_generate(PayloadSanitizer.sanitize(details)) : ""
+          details_json = details ? PayloadSanitizer.json_safe(details, pretty: true) : ""
 
           decision, status_label, badge_class = format_approval_status(resolved)
           kind_label = if is_ask_user

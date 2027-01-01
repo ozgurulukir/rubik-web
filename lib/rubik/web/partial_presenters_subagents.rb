@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
 require "time"
 
 module Rubik
@@ -167,7 +166,7 @@ module Rubik
               label: EVENT_LABELS.fetch(event_name, event_name.empty? ? "Event" : event_name),
               badge_class: badge_class(classify_state(entry[:status].to_s)),
               summary: PayloadSanitizer.redact_text(entry[:summary].to_s),
-              details_json: payload.is_a?(Hash) && !payload.empty? ? JSON.pretty_generate(PayloadSanitizer.sanitize(payload)) : ""
+              details_json: payload.is_a?(Hash) && !payload.empty? ? PayloadSanitizer.json_safe(payload, pretty: true) : ""
             }
           end
         end
@@ -232,7 +231,7 @@ module Rubik
           return "" unless operation.is_a?(Hash)
 
           raw = operation[:name] || operation["name"] || operation[:tool] || operation["tool"] ||
-                operation[:action] || operation["action"] || JSON.generate(PayloadSanitizer.sanitize(operation))
+                operation[:action] || operation["action"] || PayloadSanitizer.json_safe(operation)
           PayloadSanitizer.redact_text(raw.to_s)[0, 120].to_s
         end
 
