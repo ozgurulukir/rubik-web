@@ -34,7 +34,10 @@ module Rubik
 
         goal_steps = normalize_goal_steps(steps)
         acquire_turn_slot!
-        @state_mutex.synchronize { @goal_active = true }
+        @state_mutex.synchronize do
+          @goal_active = true
+          @goal_usage = { input: 0, output: 0 }
+        end
         committed = false
         begin
           thread = Thread.new do
@@ -81,12 +84,14 @@ module Rubik
       end
 
       def run_async_goal(goal_text, model:, steps:)
-        goal_state = Rubik::Orchestrator::GoalState.new(event_bus: @event_bus)
-        goal_state.start!(goal_text, steps)
-        @state_mutex.synchronize { @active_goal_state = goal_state }
+        goal_state = nil
         goal_ledger = nil
 
         begin
+          goal_state = Rubik::Orchestrator::GoalState.new(event_bus: @event_bus)
+          goal_state.start!(goal_text, steps)
+          @state_mutex.synchronize { @active_goal_state = goal_state }
+
           raise Session::TurnCancelledError if cancel_requested?
 
           goal_ledger = install_goal_coeffects!(goal_text, goal_state)
@@ -104,16 +109,17 @@ module Rubik
           result = execute_goal_loop(goal_text, model: model, steps: steps, goal_state: goal_state)
           finish_goal_run!(result, goal_state: goal_state, goal_ledger: goal_ledger)
         rescue Rubik::Orchestrator::CancelledError => e
-          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, e.reason)
-          publish_goal_cancelled!(e.reason)
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, e.reason) if goal_state
+          publish_goal_cancelled!(e.reason, max_steps: steps)
         rescue Session::TurnCancelledError
           reason = SessionTurns::CANCEL_REASON
-          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
-          publish_goal_cancelled!(reason)
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason) if goal_state
+          publish_goal_cancelled!(reason, max_steps: steps)
         rescue => e
           message = sanitize_error_message(e)
-          finalize_goal_terminal!(goal_state, goal_ledger, :failed, message)
-          publish_goal_failed!(message)
+          finalize_goal_terminal!(goal_state, goal_ledger, :failed, message) if goal_state
+          publish_goal_failed!(message, max_steps: steps)
+          @state_mutex.synchronize { @active_goal_state = nil if @active_goal_state.equal?(goal_state) }
         ensure
           revoke_goal_ledger!(goal_ledger)
         end
@@ -159,9 +165,10 @@ module Rubik
       end
 
       def finish_goal_run!(result, goal_state:, goal_ledger:)
+        result_tokens = result.is_a?(Hash) ? result[:tokens] : nil
         if cancel_requested? || (result.is_a?(Hash) && result[:reason] == :cancelled)
           reason = SessionTurns::CANCEL_REASON
-          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
+          finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason, tokens: result_tokens)
           publish_goal_cancelled!(reason)
           return
         end
@@ -177,7 +184,7 @@ module Rubik
         else
           reason = result.is_a?(Hash) ? result[:error].to_s : result.to_s
           reason = "Goal did not complete" if reason.strip.empty?
-          finalize_goal_terminal!(goal_state, goal_ledger, :failed, reason)
+          finalize_goal_terminal!(goal_state, goal_ledger, :failed, reason, tokens: result_tokens)
           publish_goal_failed!(reason)
           record_terminal_reply!("[Goal failed: #{PayloadSanitizer.error_message_for(reason)}]")
         end
@@ -185,7 +192,7 @@ module Rubik
 
       def complete_goal_run!(result, goal_state:, goal_ledger:)
         active = active_goal_subagents
-        if active.positive?
+        if active != :disposed && active.positive?
           reason = "Goal loop concluded with #{active} active subagent(s) still running — not marked complete"
           finalize_goal_terminal!(goal_state, goal_ledger, :stopped, reason)
           publish_goal_completed!(status: "stopped", reason: reason)
@@ -218,6 +225,11 @@ module Rubik
         return supervisor.dispatched_count.to_i if supervisor.respond_to?(:dispatched_count)
 
         supervisor&.active_count.to_i
+      rescue Rubik::Runtime::ContextDisposedError
+        # Context teardown won the race with the terminal status check; no
+        # supervisor count is available, so do not fabricate an active count
+        # that would mislabel a completed goal as stopped.
+        :disposed
       rescue StandardError
         # Fail conservative: an unreadable supervisor must not produce a false
         # "Goal Achieved" while units are still running.
@@ -225,10 +237,13 @@ module Rubik
       end
 
       def finalize_goal_terminal!(goal_state, goal_ledger, status, reason, tokens: nil)
+        merged_tokens = goal_terminal_tokens(tokens)
         case status
-        when :completed then goal_state.complete!(reason, tokens: tokens)
-        when :failed then goal_state.fail!(reason, tokens: tokens)
-        else goal_state.stop!(reason)
+        when :completed then goal_state.complete!(reason, tokens: merged_tokens)
+        when :failed then goal_state.fail!(reason, tokens: merged_tokens)
+        else
+          goal_state.stop!(reason)
+          restore_goal_tokens!(goal_state, merged_tokens)
         end
         finalize_goal_ledger!(goal_ledger, goal_state, status)
         revoke_goal_ledger!(goal_ledger)

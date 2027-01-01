@@ -110,6 +110,7 @@ module Rubik
         @finalizing_turn = false
         @goal_active = false
         @active_goal_state = nil
+        @goal_usage = { input: 0, output: 0 }
         @worker_thread = nil
         @active_loop = nil
         @pre_loop_notices = nil

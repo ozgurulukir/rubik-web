@@ -23,7 +23,8 @@ class ScriptedProvider < Rubik::LLM::BaseProvider
 
     if block
       chunks.each { |chunk| block.call(chunk) }
-      Rubik::LLM::Response.new(text: chunks.filter_map(&:text_delta).join, streamed: true)
+      usage = chunks.filter_map(&:usage).last || {}
+      Rubik::LLM::Response.new(text: chunks.filter_map(&:text_delta).join, usage: usage, streamed: true)
     else
       chunks.to_enum
     end

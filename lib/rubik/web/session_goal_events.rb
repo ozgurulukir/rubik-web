@@ -26,8 +26,13 @@ module Rubik
         publish_goal_sse(
           "goal_progress",
           status: snap[:status].to_s, steps: snap[:steps], max_steps: snap[:max_steps],
-          extensions: snap[:extensions], usage: snap[:tokens]
+          extensions: snap[:extensions], usage: goal_terminal_tokens
         )
+      end
+
+      def goal_progress_counts(fallback_max_steps: nil)
+        snap = goal_snapshot || {}
+        { steps: snap[:steps].to_i, max_steps: snap[:max_steps] || fallback_max_steps || 0 }
       end
 
       def publish_goal_ledger_update!(goal_state)
@@ -43,10 +48,9 @@ module Rubik
       end
 
       def publish_goal_completed!(status:, output: "", reason: "", warning: nil)
-        snap = goal_snapshot || {}
         data = {
-          status: status, steps: snap[:steps], max_steps: snap[:max_steps],
-          output: output, reason: reason
+          status: status, **goal_progress_counts,
+          output: output, reason: reason, usage: goal_terminal_tokens
         }
         data[:warning] = warning if warning && !warning.empty?
         publish_goal_sse("goal_completed", **data)
@@ -56,17 +60,25 @@ module Rubik
         )
       end
 
-      def publish_goal_cancelled!(reason)
-        publish_goal_sse("goal_cancelled", reason: reason)
+      def publish_goal_cancelled!(reason, max_steps: nil)
+        publish_goal_sse(
+          "goal_cancelled", reason: reason,
+                            **goal_progress_counts(fallback_max_steps: max_steps),
+                            usage: goal_terminal_tokens
+        )
         @broadcaster.publish(
           event: "turn_cancelled",
           data: { session_id: @id, reason: PayloadSanitizer.redact_text(reason.to_s) }
         )
       end
 
-      def publish_goal_failed!(reason)
+      def publish_goal_failed!(reason, max_steps: nil)
         message = PayloadSanitizer.error_message_for(reason)
-        publish_goal_sse("goal_failed", reason: message)
+        publish_goal_sse(
+          "goal_failed", reason: message,
+                         **goal_progress_counts(fallback_max_steps: max_steps),
+                         usage: goal_terminal_tokens
+        )
         @broadcaster.publish(
           event: "turn_error",
           data: { session_id: @id, error: "GoalFailed", message: message }
