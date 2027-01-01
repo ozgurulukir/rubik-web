@@ -4,7 +4,7 @@ import { els, state, getActiveSessionId } from "./context.js";
 import { escapeHtml, prefersReducedMotion } from "./util.js";
 import { setDiffPaneOpen, openPaneTab } from "./pane.js";
 import { closeMobileSidebar } from "./sidebar.js";
-import { resetNewSessionConfirm } from "./sessions.js";
+import { resetDirtyNewSessionConfirm } from "./sessions.js";
 
 const DISCARD_CONFIRM_MS = 3000;
 const RENAME_ARROW = " → "; // diff2html filenameDiff separator (U+2192)
@@ -99,7 +99,7 @@ export function applyBufferState(dirtyFiles) {
   }
   if (count === 0 && !state.busy) state.diffAutoOpenPending = false;
   if (!hasDirty) {
-    resetNewSessionConfirm();
+    resetDirtyNewSessionConfirm();
     resetDiscardAllConfirm();
   }
 

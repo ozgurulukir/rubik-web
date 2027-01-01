@@ -189,4 +189,82 @@ class TestFrontendHtmxPartials < Minitest::Test
       assert_operator lines, :<=, 300, "#{File.basename(path)} exceeds the 300-line guideline (#{lines} lines)"
     end
   end
+
+  # Issue #94: switching away from a conversation with running work must warn
+  # truthfully about parked background execution and staged changes, and idle
+  # conversations must keep the existing two-click staged-changes confirm.
+  def test_switch_confirm_tracks_running_work_with_truthful_copy
+    public_root = File.expand_path("../public/js", __dir__)
+    views_root = File.expand_path("../views", __dir__)
+
+    context_js = File.read(File.join(public_root, "context.js"))
+    assert_includes context_js, "runningSubagents: 0,"
+    assert_includes context_js, "runningTasks: 0,"
+    assert_equal 2, context_js.scan("pendingApprovals: new Map(),").length
+
+    lifecycle_js = File.read(File.join(public_root, "htmx_lifecycle.js"))
+    assert_includes lifecycle_js, "state.runningTasks = Number.isFinite(running) && running > 0 ? running : 0;"
+    assert_includes lifecycle_js, "state.runningSubagents = Number.isFinite(running) && running > 0 ? running : 0;"
+
+    approvals_js = File.read(File.join(public_root, "approvals.js"))
+    assert_includes approvals_js, "export function setPendingApprovals(sessionId, approvals)"
+    assert_includes approvals_js, "export function trackApprovalEvent(eventName, data)"
+    assert_includes approvals_js, "state.pendingApprovals.set(key, ids);"
+    assert_includes approvals_js, 'eventName === "approval_requested"'
+    assert_includes approvals_js, 'eventName === "approval_resolved"'
+
+    events_js = File.read(File.join(public_root, "events.js"))
+    assert_includes events_js, "setPendingApprovals(activeSessionId, pending);"
+    assert_includes events_js, "trackApprovalEvent(eventName, data);"
+    assert_operator events_js.index("trackApprovalEvent(eventName, data);"),
+                    :<, events_js.index("if (!isActiveSessionEvent(data)) return;")
+
+    sessions_js = File.read(File.join(public_root, "sessions.js"))
+    assert_includes sessions_js, "state.runningSubagents > 0 || state.runningTasks > 0 || Boolean(pending && pending.size > 0)"
+    assert_includes sessions_js, "setPendingApprovals(activeSessionId, pending);"
+    assert_includes sessions_js, "export function resetNewSessionConfirm()"
+    assert_includes sessions_js, "export function resetDirtyNewSessionConfirm()"
+    assert_includes sessions_js, 'btn.dataset.confirmKind = "dirty";'
+    assert_includes sessions_js, 'btn.dataset.confirmKind = "running";'
+    assert_includes sessions_js, "delete btn.dataset.confirmKind;"
+    assert_includes sessions_js, 'armRunningWorkConfirm(src, "Leave running & start new");'
+    assert_includes sessions_js, 'armRunningWorkConfirm(src, "Park & switch");'
+    assert_includes sessions_js, '"Leave running & start new?"'
+    assert_includes sessions_js, '"Park & switch?"'
+    assert_includes sessions_js, 'src.dataset.confirmSwitch === "true"'
+    assert_includes sessions_js, 'showToast(PARKED_WORK_WARNING, "warning");'
+    assert_includes sessions_js, "announceConfirmation(`Activate ${actionLabel} again to switch.`);"
+    refute_includes sessions_js, "will be discarded"
+    refute_includes sessions_js, "Discard changes & start new?"
+    assert_includes sessions_js, "Staged changes stay with this conversation. Activate New conversation again to start a new conversation."
+
+    buffer_js = File.read(File.join(public_root, "buffer.js"))
+    assert_includes buffer_js, "resetDirtyNewSessionConfirm();"
+
+    parked_copy = sessions_js[/const PARKED_WORK_WARNING =(.*?)\n\n/m, 1]
+    refute_nil parked_copy
+    [
+      "keep running in the background, out of sight",
+      "16-session eviction limit",
+      "only idle ones are evicted",
+      "deleting this conversation cancels its parked work",
+      "Staged changes stay with this conversation."
+    ].each { |phrase| assert_includes parked_copy, phrase }
+    refute_includes parked_copy, "deleting this conversation stops its work"
+
+    transcript_js = File.read(File.join(public_root, "transcript.js"))
+    assert_includes transcript_js, "state.approvalCards.clear();"
+    refute_includes transcript_js, "state.pendingApprovals.clear();"
+
+    history_erb = File.read(File.join(views_root, "partials", "_history.erb"))
+    resume_tag = history_erb.lines.drop_while { |line| !line.include?("class=\"btn btn-ghost btn-xs history-resume\"") }
+                            .take_while { |line| !line.include?("Resume</button>") }.join
+    refute_empty resume_tag
+    assert_includes resume_tag, 'data-confirm-switch="true"'
+    assert_includes resume_tag, 'data-conversation-label="<%= h(entry[:label]) %>"'
+    assert_includes resume_tag, 'hx-post="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>/resume"'
+    assert_includes resume_tag, 'hx-swap="none"'
+    csp_surface = [sessions_js, context_js, lifecycle_js, approvals_js, events_js, buffer_js, transcript_js, history_erb].join("\n")
+    refute_match(/\bhx-confirm\b|\bhx-on:|<script|<style/i, csp_surface)
+  end
 end

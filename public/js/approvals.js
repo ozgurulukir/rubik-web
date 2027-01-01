@@ -7,6 +7,34 @@ import { announceConfirmation } from "./toast.js";
 
 const MAX_RESOLVED_TOMBSTONES = 200;
 
+// Pending approval ids are tracked per session, independent of which transcript
+// is on screen: viewing another conversation must never clear the active
+// session's parked approval count.
+export function setPendingApprovals(sessionId, approvals) {
+  const key = String(sessionId || "");
+  if (!key) return;
+  const ids = new Set();
+  (Array.isArray(approvals) ? approvals : []).forEach((item) => {
+    if (item && item.id) ids.add(String(item.id));
+  });
+  state.pendingApprovals.set(key, ids);
+}
+
+export function trackApprovalEvent(eventName, data) {
+  const eventSessionId = data && data.session_id ? String(data.session_id) : getActiveSessionId();
+  const id = data && data.id ? String(data.id) : "";
+  if (!eventSessionId || !id) return;
+  const ids = state.pendingApprovals.get(eventSessionId) || new Set();
+  if (eventName === "approval_requested") {
+    ids.add(id);
+  } else if (eventName === "approval_resolved") {
+    ids.delete(id);
+  } else {
+    return;
+  }
+  state.pendingApprovals.set(eventSessionId, ids);
+}
+
 function focusApprovalCard(card) {
   if (!card || isPaletteOpen()) return;
   const active = document.activeElement;

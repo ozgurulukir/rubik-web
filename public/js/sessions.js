@@ -4,10 +4,19 @@ import { els, state, getActiveSessionId } from "./context.js";
 import { showToast, announceConfirmation, resetConfirmAnnouncement } from "./toast.js";
 import { setTurnBusy, showTranscriptLoading, hideTranscriptLoading } from "./timeline.js";
 import { loadTranscriptPartial, restoreEmptyHeroIfTimelineEmpty } from "./transcript.js";
-import { renderApprovalCard } from "./approvals.js";
+import { renderApprovalCard, setPendingApprovals } from "./approvals.js";
 import { closeMobileSidebar } from "./sidebar.js";
 
 const CONFIRM_TIMEOUT_MS = 8000;
+
+// Parked work stays inside its conversation: subagents/tasks keep running
+// invisibly and pending approvals keep waiting. Busy sessions are protected
+// from the 16-session LRU eviction limit (#93); staged changes belong to the
+// parked conversation's buffer and are never discarded by switching.
+const PARKED_WORK_WARNING =
+  "Parked subagents and tasks keep running in the background, out of sight; pending approvals keep waiting. " +
+  "Busy conversations are protected from the 16-session eviction limit (only idle ones are evicted); " +
+  "deleting this conversation cancels its parked work. Staged changes stay with this conversation.";
 
 export async function hydrateActiveSession() {
   const requestId = ++state.hydrateRequestId;
@@ -37,6 +46,7 @@ export async function hydrateActiveSession() {
       const aData = await approvalsRes.json();
       if (isStale()) return;
       const pending = Array.isArray(aData.approvals) ? aData.approvals : [];
+      setPendingApprovals(activeSessionId, pending);
       pending.forEach((item) => renderApprovalCard(item));
     }
   } catch (_err) {
@@ -93,27 +103,68 @@ function resetDeleteConfirm(btn) {
   btn.setAttribute("aria-label", name ? `Delete conversation: ${name}` : "Delete conversation");
 }
 
-export function resetNewSessionConfirm() {
-  const btn = document.getElementById("btn-new-session");
+function resetNewSessionConfirmButton(btn) {
   if (!btn) return;
   if (btn._confirmTimer) {
     clearTimeout(btn._confirmTimer);
     btn._confirmTimer = null;
   }
   delete btn.dataset.confirming;
+  delete btn.dataset.confirmKind;
   btn.classList.remove("confirming");
-  const label = btn.querySelector("span");
-  if (label) label.textContent = "New conversation";
+  if (btn.id === "btn-new-session") {
+    const label = btn.querySelector("span");
+    if (label) label.textContent = "New conversation";
+  } else if (btn.classList.contains("history-resume")) {
+    btn.textContent = "Resume";
+    const name = btn.getAttribute("data-conversation-label");
+    btn.setAttribute("aria-label", name ? `Resume conversation: ${name}` : "Resume conversation");
+  }
+}
+
+export function resetNewSessionConfirm() {
+  resetNewSessionConfirmButton(document.getElementById("btn-new-session") || els.btnNewSession);
+}
+
+// A buffer refresh can arrive while a running-work arm is active; only the
+// staged-changes arm depends on the buffer being clean.
+export function resetDirtyNewSessionConfirm() {
+  const btn = document.getElementById("btn-new-session") || els.btnNewSession;
+  if (btn && btn.dataset.confirmKind === "dirty") resetNewSessionConfirmButton(btn);
 }
 
 function armNewSessionConfirm(btn) {
   btn.dataset.confirming = "true";
+  btn.dataset.confirmKind = "dirty";
   btn.classList.add("confirming");
   const label = btn.querySelector("span");
-  if (label) label.textContent = "Discard changes & start new?";
-  announceConfirmation("Unsaved changes will be discarded. Activate New conversation again to discard changes and start a new conversation.");
+  if (label) label.textContent = "Leave staged changes & start new?";
+  announceConfirmation("Staged changes stay with this conversation. Activate New conversation again to start a new conversation.");
   if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
   btn._confirmTimer = window.setTimeout(resetNewSessionConfirm, CONFIRM_TIMEOUT_MS);
+}
+
+function armRunningWorkConfirm(btn, actionLabel) {
+  btn.dataset.confirming = "true";
+  btn.dataset.confirmKind = "running";
+  btn.classList.add("confirming");
+  if (btn.id === "btn-new-session") {
+    const label = btn.querySelector("span");
+    if (label) label.textContent = "Leave running & start new?";
+  } else {
+    btn.textContent = "Park & switch?";
+    const name = btn.getAttribute("data-conversation-label");
+    btn.setAttribute("aria-label", name ? `Confirm switch to conversation: ${name}` : "Confirm switch to conversation");
+  }
+  showToast(PARKED_WORK_WARNING, "warning");
+  announceConfirmation(`Activate ${actionLabel} again to switch.`);
+  if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
+  btn._confirmTimer = window.setTimeout(() => resetNewSessionConfirmButton(btn), CONFIRM_TIMEOUT_MS);
+}
+
+function hasRunningWork() {
+  const pending = state.pendingApprovals.get(getActiveSessionId());
+  return state.runningSubagents > 0 || state.runningTasks > 0 || Boolean(pending && pending.size > 0);
 }
 
 function armDeleteConfirm(btn) {
@@ -143,6 +194,7 @@ export function refreshHistory() {
 export function resetConfirmTimers() {
   resetConfirmAnnouncement();
   resetNewSessionConfirm();
+  document.querySelectorAll("[data-confirm-switch='true']").forEach(resetNewSessionConfirmButton);
   document.querySelectorAll("[data-confirm-delete='true']").forEach(resetDeleteConfirm);
 }
 
@@ -168,12 +220,30 @@ export function bindSessions() {
         ev.preventDefault();
         return;
       }
-      if (state.dirtyFiles.length > 0 && !src.dataset.confirming) {
-        ev.preventDefault();
-        armNewSessionConfirm(src);
-        return;
+      if (!src.dataset.confirming) {
+        if (hasRunningWork()) {
+          ev.preventDefault();
+          armRunningWorkConfirm(src, "Leave running & start new");
+          return;
+        }
+        if (state.dirtyFiles.length > 0) {
+          ev.preventDefault();
+          armNewSessionConfirm(src);
+          return;
+        }
       }
       resetNewSessionConfirm();
+    } else if (src.dataset && src.dataset.confirmSwitch === "true") {
+      if (state.busy) {
+        ev.preventDefault();
+        return;
+      }
+      if (!src.dataset.confirming && hasRunningWork()) {
+        ev.preventDefault();
+        armRunningWorkConfirm(src, "Park & switch");
+        return;
+      }
+      resetNewSessionConfirmButton(src);
     } else if (src.dataset && src.dataset.confirmDelete === "true") {
       if (!src.dataset.confirming) {
         ev.preventDefault();

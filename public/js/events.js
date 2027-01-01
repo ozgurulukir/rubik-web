@@ -11,7 +11,7 @@ import { refreshBuffer } from "./buffer.js";
 import { appendQualityOutput, handleQualityCompleted, resetQualityFailureDedup } from "./quality_actions.js";
 import { refreshHistory } from "./sessions.js";
 import { loadTranscriptPartial } from "./transcript.js";
-import { renderApprovalCard, resolveApprovalCard } from "./approvals.js";
+import { renderApprovalCard, resolveApprovalCard, setPendingApprovals, trackApprovalEvent } from "./approvals.js";
 import { handleSubagentSseEvent, refreshSubagents } from "./subagents.js";
 import {
   handleGoalStarted, handleGoalProgress, handleGoalLedgerUpdated,
@@ -80,6 +80,7 @@ async function refreshPendingApprovals(activeSessionId, isStale) {
     const data = await res.json();
     if (isStale()) return;
     const pending = Array.isArray(data.approvals) ? data.approvals : [];
+    setPendingApprovals(activeSessionId, pending);
     pending.forEach((item) => renderApprovalCard(item));
   } catch (_err) {
     // Non-fatal; the next SSE event or reconnect will retry.
@@ -296,7 +297,13 @@ export function bindEvents() {
     const msg = ev.detail && ev.detail.message;
     if (!msg || !msg.event) return;
     const data = parsePayload(msg.data);
+    const eventName = String(msg.event);
+    // Track pending approvals for the active session even while another
+    // transcript is displayed, so parked approvals still block switching.
+    if (eventName === "approval_requested" || eventName === "approval_resolved") {
+      trackApprovalEvent(eventName, data);
+    }
     if (!isActiveSessionEvent(data)) return;
-    dispatchSseMessage(String(msg.event), data);
+    dispatchSseMessage(eventName, data);
   });
 }

@@ -16,6 +16,8 @@
     <span class="active-dot" title="Active session"></span>
 <% else -%>
     <button type="button" class="btn btn-ghost btn-xs history-resume" title="Resume this conversation" aria-label="Resume conversation: <%= h(entry[:label]) %>"
+            data-confirm-switch="true"
+            data-conversation-label="<%= h(entry[:label]) %>"
             hx-post="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>/resume"
             hx-swap="none"
             hx-disable="this"<%= busy ? " disabled" : "" %>>Resume</button>

@@ -189,11 +189,13 @@ export function bindHtmxLifecycle() {
   });
   document.addEventListener("rubik:tasks-updated", (ev) => {
     const running = ev && ev.detail ? Number(ev.detail.running || 0) : 0;
-    if (els.btnToggleStatus) els.btnToggleStatus.classList.toggle("has-changes", running > 0);
+    state.runningTasks = Number.isFinite(running) && running > 0 ? running : 0;
+    if (els.btnToggleStatus) els.btnToggleStatus.classList.toggle("has-changes", state.runningTasks > 0);
   });
   document.addEventListener("rubik:subagents-updated", (ev) => {
     const running = ev && ev.detail ? Number(ev.detail.running || 0) : 0;
-    if (els.btnToggleSubagents) els.btnToggleSubagents.classList.toggle("has-changes", running > 0);
+    state.runningSubagents = Number.isFinite(running) && running > 0 ? running : 0;
+    if (els.btnToggleSubagents) els.btnToggleSubagents.classList.toggle("has-changes", state.runningSubagents > 0);
   });
 
   registerSwapHandler((target) => {
