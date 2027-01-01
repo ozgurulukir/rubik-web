@@ -124,14 +124,7 @@ module Rubik
         check_csrf!
 
         r.root do
-          r.get do
-            response["content-type"] = "text/html; charset=utf-8"
-            session = self.class.session_manager.default_session
-            self.class.view_renderer.render_index(
-              session: session,
-              csrf_token: csrf_token
-            )
-          end
+          r.get { handle_root }
         end
 
         r.on "health" do
@@ -149,6 +142,19 @@ module Rubik
             render_workspace_session(workspace_id, session_id)
           end
         end
+      end
+
+      def handle_root
+        session = self.class.session_manager.default_session
+        response["content-type"] = "text/html; charset=utf-8"
+        self.class.view_renderer.render_index(
+          session: session,
+          csrf_token: csrf_token
+        )
+      rescue SessionManager::SessionLimitError
+        error_response(429, "Too many sessions")
+      rescue SessionManager::ShutdownError
+        error_response(503, "Server shutting down")
       end
 
       def render_workspace_session(workspace_id, session_id)

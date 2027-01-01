@@ -7,17 +7,42 @@ module Rubik
     # Disposal / worker shutdown for Session: cooperative cancellation of
     # the turn worker and teardown of the per-session runtime.
     module SessionDisposal
+      # Marks the session disposed immediately (so concurrent requests observe
+      # it via #disposed?) and serializes the full teardown. A second dispose!
+      # blocks on @dispose_mutex until teardown has actually finished rather
+      # than returning while a worker or runtime is still alive.
       def dispose!
-        had_active_turn = false
-        already_disposed = @state_mutex.synchronize do
-          next true if @disposed
+        # Self-disposal from the turn worker: an outer disposer is waiting for
+        # this thread to exit, so blocking on @dispose_mutex would deadlock.
+        # @dispose_owner is set before #disposed? flips true, so checking only
+        # #disposed? leaves a window where the worker self-deadlocks.
+        return nil if @dispose_owner == Thread.current
 
-          @disposed = true
-          had_active_turn = true if @turn_active
-          @cancel_requested = true if @turn_active && !@finalizing_turn
-          false
+        worker = @state_mutex.synchronize { @worker_thread }
+        return nil if (@dispose_owner || disposed?) && Thread.current == worker
+
+        @dispose_mutex.synchronize do
+          return nil if @disposed
+
+          @dispose_owner = Thread.current
+          begin
+            dispose_teardown!
+          ensure
+            @dispose_owner = nil
+          end
         end
-        return nil if already_disposed
+        nil
+      end
+
+      private
+
+      def dispose_teardown!
+        had_active_turn = @state_mutex.synchronize do
+          @disposed = true
+          active = @turn_active
+          @cancel_requested = true if active && !@finalizing_turn
+          active
+        end
 
         # #65: disposing a session with a live turn is a potential anomaly.
         if had_active_turn
@@ -35,10 +60,7 @@ module Rubik
         await_worker_shutdown
         @context&.dispose
         @runtime_manager&.dispose!
-        nil
       end
-
-      private
 
       # Waits until the turn slot is released AND the worker thread has
       # exited, so a registration racing with dispose! cannot join after the

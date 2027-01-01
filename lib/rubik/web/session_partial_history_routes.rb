@@ -112,6 +112,11 @@ module Rubik
         ""
       rescue Session::DisposedError
         partial_error_response(410, "Session disposed")
+      rescue SessionManager::SessionLimitError, SessionManager::ShutdownError => e
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
+        response.status = e.is_a?(SessionManager::SessionLimitError) ? 429 : 503
+        write_html_headers
+        ""
       rescue TranscriptReader::LimitExceededError => e
         write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         response.status = 422

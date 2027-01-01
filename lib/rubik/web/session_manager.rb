@@ -2,10 +2,23 @@
 
 require "digest"
 require_relative "session"
+require_relative "session_capacity"
 
 module Rubik
   module Web
     class SessionManager
+      include SessionCapacity
+
+      # Upper bound on simultaneously registered sessions. Each session owns a
+      # runtime context, EventBus subscriptions, recorder, buffer, and warmup
+      # work, so unbounded creation grows threads/memory/disk without limit.
+      MAX_SESSIONS = 16
+
+      class SessionLimitError < Rubik::Web::Error; end
+      class ShutdownError < Rubik::Web::Error; end
+
+      SHUTDOWN_MESSAGE = "Cannot create a session because the server is shutting down."
+
       attr_reader :default_root_dir, :sessions_dir
 
       # Deterministic, path-safe workspace identifier (short SHA-256 prefix).
@@ -29,26 +42,35 @@ module Rubik
         @mutex = Mutex.new
         @sessions = {}
         @default_id = nil
+        @shutting_down = false
+        initialize_capacity
       end
 
       def create(root_dir: @default_root_dir, id: nil, **opts)
-        session = Session.new(root_dir: root_dir, id: id, **@default_session_opts.merge(opts))
-        replaced = @mutex.synchronize do
-          previous = @sessions[session.id]
-          @sessions[session.id] = session
-          @default_id ||= session.id
-          previous
+        reserve_session_slot!
+        session = begin
+          Session.new(root_dir: root_dir, id: id, **@default_session_opts.merge(opts))
+        rescue StandardError
+          release_slot!
+          raise
         end
-        replaced.dispose! if replaced && replaced != session
-        session
+        register_session(session, set_default_if_missing: true)
       end
 
       def [](id)
-        @mutex.synchronize { @sessions[id.to_s] }
+        @mutex.synchronize do
+          session = @sessions[id.to_s]
+          touch_locked(id.to_s) if session && !session.disposed?
+          session
+        end
       end
 
       def fetch(id)
-        @mutex.synchronize { @sessions.fetch(id.to_s) }
+        @mutex.synchronize do
+          session = @sessions.fetch(id.to_s)
+          touch_locked(id.to_s) unless session.disposed?
+          session
+        end
       end
 
       def default_config
@@ -57,24 +79,40 @@ module Rubik
 
       def default_session
         existing = @mutex.synchronize do
-          @default_id && @sessions[@default_id]
+          current = default_session_locked
+          touch_locked(current.id) if current
+          current
         end
-        return existing if existing && !existing.disposed?
+        return existing if existing
 
-        candidate = Session.new(root_dir: @default_root_dir, **@default_session_opts)
-        winner = nil
-        @mutex.synchronize do
-          current = @default_id && @sessions[@default_id]
-          if current && !current.disposed?
-            winner = current
+        reserve_session_slot!
+        candidate = begin
+          Session.new(root_dir: @default_root_dir, **@default_session_opts)
+        rescue StandardError
+          release_slot!
+          raise
+        end
+
+        winner = @mutex.synchronize do
+          release_slot_locked!
+          raise ShutdownError, SHUTDOWN_MESSAGE if @shutting_down
+
+          current = default_session_locked
+          if current
+            touch_locked(current.id)
+            current
           else
             @sessions[candidate.id] = candidate
             @default_id = candidate.id
-            winner = candidate
+            touch_locked(candidate.id)
+            candidate
           end
         end
         candidate.dispose! unless winner.equal?(candidate)
         winner
+      rescue ShutdownError
+        candidate&.dispose!
+        raise
       end
 
       # Makes +id+ the default session served at "/". Returns [session, fresh]
@@ -83,7 +121,7 @@ module Rubik
       # dropped implicitly); a running turn blocks the switch.
       def activate(id)
         key = id.to_s
-        current = default_session
+        current = @mutex.synchronize { default_session_locked } || default_session
         return [current, false] if current.id == key
 
         raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
@@ -92,15 +130,21 @@ module Rubik
         fresh = target.nil? || target.disposed?
         target = create(id: key, root_dir: current.root_dir) if fresh
         @mutex.synchronize do
+          if @shutting_down
+            drop_registration_locked(key, target) if fresh && @sessions[key].equal?(target)
+            raise ShutdownError, SHUTDOWN_MESSAGE
+          end
+
           if current.status[:turn_active]
-            @sessions.delete(key) if fresh && @sessions[key].equal?(target)
+            drop_registration_locked(key, target) if fresh && @sessions[key].equal?(target)
             raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}."
           end
 
           @default_id = key
+          touch_locked(key)
         end
         [target, fresh]
-      rescue Session::TurnInProgressError
+      rescue Session::TurnInProgressError, ShutdownError
         target&.dispose! if fresh
         raise
       end
@@ -108,18 +152,21 @@ module Rubik
       # Creates a brand-new session and makes it the active default session.
       # Refuses to switch while a turn is active in the current session.
       def create_and_activate(root_dir: @default_root_dir, **)
-        current = default_session
+        current = @mutex.synchronize { default_session_locked } || default_session
         raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}." if current.status[:turn_active]
 
         session = create(root_dir: root_dir, **)
         @mutex.synchronize do
-          active = @default_id && @sessions[@default_id]
+          raise ShutdownError, SHUTDOWN_MESSAGE if @shutting_down || session.disposed?
+
+          active = default_session_locked
           if active&.status&.dig(:turn_active)
-            @sessions.delete(session.id)
+            drop_registration_locked(session.id, session)
             raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{active.id}."
           end
 
           @default_id = session.id
+          touch_locked(session.id)
         end
         session
       rescue Session::TurnInProgressError
@@ -142,22 +189,89 @@ module Rubik
           raise Session::TurnInProgressError, "Cannot delete a session while its turn is active." if reject_active_turn && existing&.status&.dig(:turn_active)
 
           removed = @sessions.delete(key)
+          @last_used.delete(key)
           @default_id = nil if @default_id == key
           removed
         end
         session&.dispose!
+        delete_snapshot_dir(key, except_session: session) if session.nil? || session.default_snapshot_dir?
         session
       end
 
-      def dispose_all!
-        sessions = @mutex.synchronize do
-          list = @sessions.values
-          @sessions.clear
-          @default_id = nil
-          list
+      # Removes the web-managed default snapshot directory for an explicitly
+      # deleted session. Never called on dispose or LRU eviction so crash-durable
+      # resume (which reuses web-<id>) keeps its staged buffer intact.
+      # A different live registration with the same id (e.g. in another root)
+      # owns that snapshot and is never affected.
+      def delete_snapshot_dir(id, except_session: nil)
+        key = id.to_s
+        return false unless Session::ID_PATTERN.match?(key)
+
+        # Hold @mutex across the recheck and removal so a concurrent create
+        # cannot register the same id in the middle of deleting its directory.
+        @mutex.synchronize do
+          existing = @sessions[key]
+          if existing && !existing.disposed?
+            return false unless existing.equal?(except_session)
+            return false unless existing.default_snapshot_dir?
+          end
+          SessionBoot.remove_default_snapshot_dir(key)
         end
-        sessions.each(&:dispose!)
-        sessions.size
+      end
+
+      def dispose_all!
+        @mutex.synchronize { @shutting_down = true }
+        total = 0
+        # Loop until a full snapshot yields nothing: an in-flight request may
+        # insert a freshly booted session after an earlier pass cleared the map.
+        loop do
+          sessions = @mutex.synchronize do
+            list = @sessions.values
+            @sessions.clear
+            @last_used.clear
+            @default_id = nil
+            list
+          end
+          break if sessions.empty?
+
+          total += sessions.size
+          sessions.each(&:dispose!)
+        end
+        total
+      end
+
+      private
+
+      def max_sessions
+        self.class::MAX_SESSIONS
+      end
+
+      def default_session_locked
+        current = @default_id && @sessions[@default_id]
+        current unless current.nil? || current.disposed?
+      end
+
+      def drop_registration_locked(id, session)
+        @sessions.delete(id) if @sessions[id].equal?(session)
+        @last_used.delete(id)
+      end
+
+      def register_session(session, set_default_if_missing: false)
+        replaced = @mutex.synchronize do
+          release_slot_locked!
+          raise ShutdownError, SHUTDOWN_MESSAGE if @shutting_down
+
+          previous = @sessions[session.id]
+          @sessions[session.id] = session
+          @default_id = session.id if set_default_if_missing && !default_session_locked
+          touch_locked(session.id)
+          previous
+        end
+        replaced.dispose! if replaced && replaced != session
+        session
+      rescue ShutdownError
+        session.dispose!
+        raise
       end
     end
   end

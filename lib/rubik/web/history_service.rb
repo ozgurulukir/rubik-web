@@ -98,7 +98,11 @@ module Rubik
         files = persisted_candidate_files(id)
         raise SessionNotFoundError, "Session '#{id}' not found." unless files.any? || active
 
-        @session_manager.delete(id, reject_active_turn: true) if active
+        if active
+          @session_manager.delete(id, reject_active_turn: true)
+        else
+          @session_manager.delete_snapshot_dir(id)
+        end
         base_dirs = persisted_session_base_dirs
         files.each { |file| delete_persisted_file(file, base_dirs) }
         { deleted: true, session_id: id }

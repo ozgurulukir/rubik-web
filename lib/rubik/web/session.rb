@@ -89,7 +89,11 @@ module Rubik
                   :subagent_notice_router, :recorder, :storage_store, :vakanuvis_harness,
                   :pruner_harness, :created_at, :ui_dialog, :ui_approval, :headless_commands,
                   :dmesg, :task_manager, :skill_manager, :lsp_manager, :mcp_manager, :warmup,
-                  :adapter_registry
+                  :adapter_registry, :snapshot_dir
+
+      def default_snapshot_dir?
+        @snapshot_dir_default == true
+      end
 
       def initialize(root_dir:, id: nil, config: nil, llm_router: nil, provider: nil,
                      model: nil, role: nil, snapshot_dir: nil, event_bus: nil, sessions_dir: nil,
@@ -103,6 +107,8 @@ module Rubik
         @provider = provider
         @turn_mutex = Mutex.new
         @state_mutex = Mutex.new
+        @dispose_mutex = Mutex.new
+        @dispose_owner = nil
         @config_sync_mutex = Mutex.new
         @state_cv = ConditionVariable.new
         @turn_active = false

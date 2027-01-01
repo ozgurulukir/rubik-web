@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require_relative "workspace_warmup"
 require_relative "session_config"
 require_relative "session_coeffects"
@@ -16,6 +17,38 @@ module Rubik
         "subagents.auto_apply_buffer",
         "buffer.auto_apply"
       ].freeze
+
+      module_function
+
+      def default_snapshot_root
+        File.expand_path(File.join(Rubik::Platform.home_dir, ".rubik", "snapshots"))
+      end
+
+      def default_snapshot_dir_for(id)
+        File.join(default_snapshot_root, "web-#{id}")
+      end
+
+      # Removes only a web-managed default snapshot directory on explicit
+      # session deletion. Refuses symlinks and anything outside the default
+      # snapshots root so an embedder-supplied or tampered path is never erased.
+      def remove_default_snapshot_dir(id)
+        return false unless Session::ID_PATTERN.match?(id.to_s)
+
+        root = default_snapshot_root
+        expected_name = "web-#{id}"
+        target = File.join(root, expected_name)
+        return false unless File.exist?(target) && !File.symlink?(target)
+
+        real_root = File.realpath(root)
+        real_target = File.realpath(target)
+        return false unless File.directory?(real_target)
+        return false unless File.basename(real_target) == expected_name && File.dirname(real_target) == real_root
+
+        FileUtils.rm_rf(real_target)
+        true
+      rescue SystemCallError
+        false
+      end
 
       private
 
@@ -186,7 +219,9 @@ module Rubik
         # and sandbox so security.approval_mode reaches the shell approval path.
         @guard = Rubik::Security::Guard.for_config(@config, root_dir: @root_dir)
         @buffer_manager = Rubik::Buffer::Manager.new(root_dir: @root_dir, event_bus: @event_bus, config: @config, guard: @guard)
-        @snapshot_store = Rubik::Buffer::SnapshotStore.new(storage_dir: snapshot_dir || default_snapshot_dir)
+        @snapshot_dir_default = snapshot_dir.nil?
+        @snapshot_dir = snapshot_dir ? File.expand_path(snapshot_dir) : default_snapshot_dir
+        @snapshot_store = Rubik::Buffer::SnapshotStore.new(storage_dir: @snapshot_dir)
         @buffer_manager.snapshot_store = @snapshot_store
       end
 
@@ -253,7 +288,7 @@ module Rubik
       end
 
       def default_snapshot_dir
-        File.join(Rubik::Platform.home_dir, ".rubik", "snapshots", "web-#{@id}")
+        SessionBoot.default_snapshot_dir_for(@id)
       end
     end
   end

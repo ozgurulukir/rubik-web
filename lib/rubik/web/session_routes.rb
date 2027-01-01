@@ -276,6 +276,10 @@ module Rubik
         error_response(409, "Turn already in progress")
       rescue Session::DisposedError
         error_response(410, "Session disposed")
+      rescue SessionManager::SessionLimitError
+        error_response(429, "Too many sessions")
+      rescue SessionManager::ShutdownError
+        error_response(503, "Server shutting down")
       rescue HistoryService::InvalidSessionIdError, Rubik::Error => e
         error_response(400, e)
       end
