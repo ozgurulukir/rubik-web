@@ -74,12 +74,15 @@ module Rubik
 
         raise ArgumentError,
               "Cannot bind to non-loopback host '#{@host}' without explicit remote opt-in and authentication token. " \
-              "To fix, pass allow_remote: true with an auth_token of at least #{Server::MIN_REMOTE_TOKEN_LENGTH} characters, " \
+              "To fix, pass allow_remote: true with a strong auth_token " \
+              "(at least #{Server::MIN_REMOTE_TOKEN_LENGTH} characters with sufficient diversity) " \
               "or bind to 127.0.0.1."
       end
 
-      # Remote tokens must be long enough to resist online guessing (#58);
-      # short tokens raise a dedicated error before the generic
+      # Remote tokens must resist online guessing (#58): length alone accepts
+      # predictable strings like "aaaaaaaaaaaaaaaa" or "1234567890123456", so
+      # require distinct characters and at least two character classes too.
+      # Short/low-diversity tokens raise a dedicated error before the generic
       # remote-opt-in check so the operator sees the real problem.
       def validate_token_strength!
         return unless @allow_remote
@@ -88,14 +91,21 @@ module Rubik
         return if strong_token?
 
         raise ArgumentError,
-              "Cannot start server because auth_token is too short for non-loopback binding: " \
-              "#{@auth_token.length} characters supplied, at least #{Server::MIN_REMOTE_TOKEN_LENGTH} required. " \
-              "To fix, pass an auth_token of at least #{Server::MIN_REMOTE_TOKEN_LENGTH} characters " \
+              "Cannot start server because auth_token is too weak for non-loopback binding: " \
+              "requires at least #{Server::MIN_REMOTE_TOKEN_LENGTH} characters, " \
+              "#{Server::MIN_REMOTE_TOKEN_DISTINCT_CHARS} distinct characters, and " \
+              "#{Server::MIN_REMOTE_TOKEN_CHAR_CLASSES} character classes " \
+              "(lowercase, uppercase, digits, symbols). " \
+              "To fix, pass a randomly generated auth_token meeting these requirements " \
               "(or omit it and bind to 127.0.0.1 for loopback-only use)."
       end
 
       def strong_token?
-        @auth_token.length >= Server::MIN_REMOTE_TOKEN_LENGTH
+        token = @auth_token
+        return false if token.length < Server::MIN_REMOTE_TOKEN_LENGTH
+        return false if token.chars.uniq.size < Server::MIN_REMOTE_TOKEN_DISTINCT_CHARS
+
+        Server::REMOTE_TOKEN_CHAR_CLASSES.count { |pattern| token.match?(pattern) } >= Server::MIN_REMOTE_TOKEN_CHAR_CLASSES
       end
     end
   end

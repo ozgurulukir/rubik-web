@@ -18,9 +18,12 @@ module Rubik
 
       LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"].freeze
       # #58: a token configured for non-loopback/remote use must meet this
-      # minimum length. Loopback-only mode (no token, or a local token) is
-      # intentionally exempt and unchanged.
+      # minimum length and basic diversity. Loopback-only mode (no token, or
+      # a local token) is intentionally exempt and unchanged.
       MIN_REMOTE_TOKEN_LENGTH = 16
+      MIN_REMOTE_TOKEN_DISTINCT_CHARS = 8
+      MIN_REMOTE_TOKEN_CHAR_CLASSES = 2
+      REMOTE_TOKEN_CHAR_CLASSES = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].freeze
       PORT_RANGE = (0..65_535)
       BrowserAuth = Rubik::Web::BrowserAuth
 
@@ -63,6 +66,7 @@ module Rubik
 
         validate_options!
         @permitted_hosts = permitted_hosts
+        @custom_app = !app.nil?
         if app
           @session_manager = session_manager
           @app = app
@@ -102,35 +106,50 @@ module Rubik
       end
 
       def start
-        @shutdown_mutex.synchronize { @shutdown_called = false }
-        puma = Puma::Server.new(@rack_app)
-        puma.add_tcp_listener(@host, @port)
-        read_io, write_io = IO.pipe
-        signal_thread = Thread.new do
-          if read_io.read(1)
-            run_shutdown_callback
-            puma.stop
-          end
-        rescue IOError
-          nil
+        puma = @shutdown_mutex.synchronize do
+          @shutdown_called = false
+          Puma::Server.new(@rack_app).tap { |server| @puma_server = server }
         end
-        previous_traps = install_signal_traps(write_io)
-        @puma_server = puma
-        server_thread = puma.run(true)
-        open_browser if @open_browser
-        server_thread.join
-      ensure
-        restore_signal_traps(previous_traps) if previous_traps
-        write_io&.close unless write_io&.closed?
-        signal_thread&.join(1)
-        read_io&.close unless read_io&.closed?
-        @puma_server = nil
-        run_shutdown_callback
+        read_io, write_io = IO.pipe
+        signal_thread = nil
+        previous_traps = nil
+        begin
+          # Listener creation and run decision must be atomic relative to
+          # #stop: otherwise a stop after Puma::Server.new but before #run
+          # leaves the bound listener open with no server thread to close it.
+          server_thread = @shutdown_mutex.synchronize do
+            next if @shutdown_called
+
+            puma.add_tcp_listener(@host, @port)
+            signal_thread = Thread.new do
+              if read_io.read(1)
+                run_shutdown_callback
+                puma.stop
+              end
+            rescue IOError
+              nil
+            end
+            previous_traps = install_signal_traps(write_io)
+            puma.run(true)
+          end
+          return unless server_thread
+
+          open_browser if @open_browser
+          server_thread.join
+        ensure
+          restore_signal_traps(previous_traps) if previous_traps
+          write_io&.close unless write_io&.closed?
+          signal_thread&.join(1)
+          read_io&.close unless read_io&.closed?
+          @shutdown_mutex.synchronize { @puma_server = nil if @puma_server.equal?(puma) }
+          run_shutdown_callback
+        end
       end
 
       def stop
+        puma = @shutdown_mutex.synchronize { @puma_server }
         run_shutdown_callback
-        @puma_server&.stop(true)
+        puma&.stop(true)
       end
 
       private
@@ -139,10 +158,12 @@ module Rubik
         inner = if @auth_token.empty?
                   @app
                 else
-                  auth = BrowserAuth.new(@app, token: @auth_token, trust_forwarded_proto: @trust_forwarded_proto)
-                  # HostAuthorization must also cover the unauthenticated /auth login page.
-                  SecurityAuditMiddleware.new(auth, mode: :host_authorization, permitted_hosts: @permitted_hosts)
+                  BrowserAuth.new(@app, token: @auth_token, trust_forwarded_proto: @trust_forwarded_proto)
                 end
+        # App.build embeds HostAuthorization; a custom app passed via
+        # Server.new(app:) does not. Also cover the unauthenticated /auth
+        # login page. Every request must be host-validated (AGENTS §4).
+        inner = SecurityAuditMiddleware.new(inner, mode: :host_authorization, permitted_hosts: @permitted_hosts) if @custom_app || !@auth_token.empty?
         capped(inner)
       end
 
