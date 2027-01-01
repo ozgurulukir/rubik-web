@@ -51,6 +51,10 @@ module Rubik
         @mutex.synchronize { @sessions.fetch(id.to_s) }
       end
 
+      def default_config
+        @default_session_opts[:config]
+      end
+
       def default_session
         existing = @mutex.synchronize do
           @default_id && @sessions[@default_id]

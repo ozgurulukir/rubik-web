@@ -101,9 +101,12 @@ class TestPartialPhase2 < Minitest::Test
 
     post "/sessions/#{@session.id}/partials/history/sess_hist_p2/resume", {}, headers
     assert_equal 200, last_response.status
-    assert_equal "/sessions/sess_hist_p2", last_response.headers["hx-redirect"]
+    redirect = last_response.headers["hx-redirect"]
+    assert_match %r{\A/sessions/[a-zA-Z0-9_-]+\z}, redirect
+    refute_equal "/sessions/sess_hist_p2", redirect
 
     active = @session_manager.default_session
+    assert_equal redirect, "/sessions/#{active.id}"
     delete "/sessions/#{active.id}/partials/history/#{active.id}", {}, headers
     assert_equal 200, last_response.status
     assert_equal "/", last_response.headers["hx-redirect"]

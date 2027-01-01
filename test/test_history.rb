@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "fileutils"
 require "json"
+require "timeout"
 require "tmpdir"
 
 class TestHistory < Minitest::Test
@@ -37,6 +38,7 @@ class TestHistory < Minitest::Test
 
   def teardown
     @session_manager&.dispose_all!
+    @cross_workspace_manager&.dispose_all!
     FileUtils.rm_rf(@tmpdir) if @tmpdir
     (@outside_dirs || []).each { |dir| FileUtils.rm_rf(dir) }
   end
@@ -339,16 +341,26 @@ class TestHistory < Minitest::Test
     assert_equal "It is a Ruby web UI.", history[1][:content]
   end
 
-  def test_activate_resume_makes_persisted_session_the_default
+  def test_activate_resume_makes_a_fresh_workspace_session_the_default
     csrf = fetch_csrf_token
     post "/sessions/past_sess_42/resume", JSON.generate(activate: true), json_headers(csrf)
+    source_file = File.join(@sessions_dir, "past_sess_42.jsonl")
+    original_content = File.read(source_file)
 
     assert_equal 200, last_response.status
     body = JSON.parse(last_response.body)
     assert_equal true, body["activated"]
-    assert_equal "past_sess_42", body["session_id"]
-    assert_equal "past_sess_42", @session_manager.default_session.id
+    assert_equal "past_sess_42", body["resumed_from"]
+    refute_equal "past_sess_42", body["session_id"], "Activating must not reuse the source session id"
+    assert_equal body["session_id"], @session_manager.default_session.id
     assert_equal 2, @session_manager.default_session.conversation_history.size
+
+    @session_manager.default_session.recorder.record_user_turn("Fresh workspace turn")
+    assert_equal original_content, File.read(source_file), "Resumed turns must not append into the source transcript"
+    fresh_file = @session_manager.default_session.recorder.session_file
+    assert_includes fresh_file, "/#{body['session_id']}.jsonl"
+    assert File.exist?(fresh_file)
+    assert_includes File.read(fresh_file), "Fresh workspace turn"
   end
 
   def test_activate_resume_rejects_unknown_session_without_switching
@@ -399,7 +411,327 @@ class TestHistory < Minitest::Test
     assert_equal 403, last_response.status
   end
 
+  def test_cross_workspace_transcripts_are_not_listed_read_or_resumed
+    other_root = Dir.mktmpdir("rubik_web_other_ws_")
+    @outside_dirs ||= []
+    @outside_dirs << other_root
+    other_sessions = File.join(other_root, ".rubik", "sessions")
+    FileUtils.mkdir_p(other_sessions)
+    write_session_file(other_sessions, "foreign_sess_99", "Foreign workspace secret")
+
+    home = Dir.mktmpdir("rubik_web_home_")
+    @outside_dirs << home
+    global_sessions = File.join(home, ".rubik", "sessions")
+    FileUtils.mkdir_p(global_sessions)
+    write_session_file(global_sessions, "global_sess_88", "Global scope secret")
+
+    manager = Rubik::Web::SessionManager.new(default_root_dir: @tmpdir)
+    @app = Rubik::Web::App.build(session_manager: manager).freeze.app
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    ids = JSON.parse(last_response.body)["sessions"].map { |s| s["id"] }
+    refute_includes ids, "foreign_sess_99"
+    refute_includes ids, "global_sess_88"
+    refute_includes last_response.body, "Foreign workspace secret"
+    refute_includes last_response.body, "Global scope secret"
+
+    get "/sessions/foreign_sess_99/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 404, last_response.status
+    refute_includes last_response.body, "Foreign workspace secret"
+
+    get "/sessions/global_sess_88/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 404, last_response.status
+    refute_includes last_response.body, "Global scope secret"
+
+    csrf = fetch_csrf_token
+    before = manager.default_session.id
+    post "/sessions/foreign_sess_99/resume", JSON.generate(activate: true), json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_equal before, manager.default_session.id
+    assert_empty manager.default_session.conversation_history
+
+    post "/sessions/foreign_sess_99/resume", JSON.generate(target_session_id: manager.default_session.id), json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_empty manager.default_session.conversation_history
+
+    delete "/sessions/foreign_sess_99", {}, json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert File.exist?(File.join(other_sessions, "foreign_sess_99.jsonl"))
+  end
+
+  def test_resume_rejects_active_session_from_another_root
+    other_root = Dir.mktmpdir("rubik_web_active_other_")
+    (@outside_dirs ||= []) << other_root
+    other_manager = Rubik::Web::SessionManager.new(default_root_dir: other_root)
+    foreign = other_manager.create(id: "foreign_active_1")
+    foreign.load_history!([{ role: "user", content: "Foreign active secret" }])
+    @cross_workspace_manager = other_manager
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, sessions_dir: @sessions_dir)
+    @session_manager.instance_variable_get(:@sessions)["foreign_active_1"] = foreign
+
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) do
+      service.resume(target_session: @session, source_session_id: "foreign_active_1")
+    end
+    assert_empty @session.conversation_history
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("foreign_active_1") }
+  end
+
+  def test_symlinked_sessions_dir_escaping_workspace_is_rejected
+    outside = create_outside_transcript("symlinked-dir-secret")
+    outside_sessions = File.dirname(outside)
+    link = File.join(@tmpdir, ".rubik", "sessions")
+    FileUtils.mkdir_p(File.dirname(link))
+    File.symlink(outside_sessions, link)
+
+    service = Rubik::Web::HistoryService.new(session_manager: @session_manager, root_dir: @tmpdir, home_dir: @tmpdir)
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("outside_secret") }
+    refute_includes service.list_sessions.map { |s| s[:id] }, "outside_secret"
+    refute_includes service.list_sessions.map { |s| s[:last_prompt] }.join("\n"), "symlinked-dir-secret"
+  end
+
+  def test_read_transcript_reads_from_confined_descriptor_not_reopened_path
+    service = @app.history_service
+    seen = nil
+    capture = lambda do |io|
+      seen = io
+      []
+    end
+    Rubik::Web::TranscriptReader.stub(:read, capture) do
+      service.read_transcript("past_sess_42")
+    end
+    assert_respond_to seen, :gets, "TranscriptReader.read must receive the opened descriptor"
+
+    outside = create_outside_transcript("swap-before-read-secret")
+    alias_path = File.join(@sessions_dir, "swap_read_sess_1.jsonl")
+    File.symlink(outside, alias_path)
+    seen = nil
+    Rubik::Web::TranscriptReader.stub(:read, capture) do
+      assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("swap_read_sess_1") }
+    end
+    assert_nil seen, "Escaping symlink must not reach TranscriptReader.read"
+  end
+
+  def test_open_confined_file_rejects_descriptor_outside_sessions_dir
+    outside = create_outside_transcript("descriptor-escape-secret")
+    alias_path = File.join(@sessions_dir, "swap_sess_1.jsonl")
+    File.symlink(outside, alias_path)
+
+    service = @app.history_service
+    base_dirs = service.send(:persisted_session_base_dirs)
+    assert_nil service.send(:open_confined_file, alias_path, base_dirs)
+
+    service.send(:delete_persisted_file, alias_path)
+    assert File.symlink?(alias_path)
+    assert File.exist?(outside)
+    assert_includes File.read(outside), "descriptor-escape-secret"
+  end
+
+  def test_transcript_read_is_bounded_by_size_lines_and_string_length
+    oversize = File.join(@sessions_dir, "oversize_sess_1.jsonl")
+    File.open(oversize, "wb") { |f| f.truncate(Rubik::Web::TranscriptReader::MAX_FILE_BYTES + 1) }
+    get "/sessions/oversize_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 422, last_response.status
+
+    too_many_lines = File.join(@sessions_dir, "lines_sess_1.jsonl")
+    File.open(too_many_lines, "w") do |f|
+      (Rubik::Web::TranscriptReader::MAX_LINES + 1).times do
+        f.puts(JSON.generate(type: "user_turn", payload: { content: "x" }))
+      end
+    end
+    assert_raises(Rubik::Web::TranscriptReader::LimitExceededError) do
+      Rubik::Web::TranscriptReader.read(too_many_lines)
+    end
+
+    long_line = File.join(@sessions_dir, "linebytes_sess_1.jsonl")
+    File.write(long_line, "{\"payload\":\"#{'x' * (Rubik::Web::TranscriptReader::MAX_LINE_BYTES + 1)}\"}\n")
+    assert_raises(Rubik::Web::TranscriptReader::LimitExceededError) do
+      Rubik::Web::TranscriptReader.read(long_line)
+    end
+
+    long_string = "#{'a' * (Rubik::Web::TranscriptReader::MAX_STRING_CHARS + 50)}TAIL_SECRET"
+    write_persisted_session("longstr_sess_1", [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "content" => long_string } }
+                            ])
+    get "/sessions/longstr_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    content = JSON.parse(last_response.body)["messages"].first["content"]
+    assert_equal Rubik::Web::TranscriptReader::MAX_STRING_CHARS + "[truncated]".length, content.length
+    assert_includes content, "[truncated]"
+    refute_includes content, "TAIL_SECRET"
+  end
+
+  def test_active_last_user_prompt_is_truncated
+    @session.load_history!([{ role: "user", content: "#{'p' * 3_000}PROMPT_TAIL" }])
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    active = JSON.parse(last_response.body)["sessions"].find { |s| s["id"] == @session.id }
+    assert_operator active["last_prompt"].length, :<=, Rubik::Web::TranscriptReader::MAX_PREVIEW_CHARS + "[truncated]".length
+    assert_includes active["last_prompt"], "[truncated]"
+    refute_includes active["last_prompt"], "PROMPT_TAIL"
+  end
+
+  def test_duplicate_ids_across_base_dirs_list_read_and_delete_consistently
+    config = Rubik::Config.new(root_dir: @tmpdir)
+    config.set("storage.root", File.join(@tmpdir, "absorbed_storage"))
+    config.set("storage.absorb_artifacts", true)
+    manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @tmpdir, config: config, snapshot_dir: File.join(@tmpdir, "snapshots_dup")
+    )
+    primary = Rubik::Storage::Layout.sessions_dir_for(@tmpdir, config)
+    secondary = Rubik::Session::Manager.project_sessions_dir(@tmpdir)
+    FileUtils.mkdir_p(primary)
+    FileUtils.mkdir_p(secondary)
+    write_session_file(primary, "dup_sess_1", "PRIMARY_CONTENT_70")
+    write_session_file(secondary, "dup_sess_1", "SECONDARY_CONTENT_70")
+    service = Rubik::Web::HistoryService.new(session_manager: manager, root_dir: @tmpdir, config: config)
+
+    listed = service.list_sessions.select { |s| s[:id] == "dup_sess_1" }
+    assert_equal 1, listed.size
+    assert_includes listed.first[:last_prompt], "PRIMARY_CONTENT_70"
+    refute_includes listed.first[:last_prompt], "SECONDARY_CONTENT_70"
+
+    transcript = service.read_transcript("dup_sess_1")
+    contents = transcript[:messages].map { |m| m[:content] }.join("\n")
+    assert_includes contents, "PRIMARY_CONTENT_70"
+    refute_includes contents, "SECONDARY_CONTENT_70"
+
+    service.delete_session("dup_sess_1")
+    refute File.exist?(File.join(primary, "dup_sess_1.jsonl"))
+    refute File.exist?(File.join(secondary, "dup_sess_1.jsonl"))
+    refute_includes service.list_sessions.map { |s| s[:id] }, "dup_sess_1"
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("dup_sess_1") }
+  ensure
+    manager&.dispose_all!
+  end
+
+  def test_foreign_root_active_session_is_not_listed_or_deleted
+    other_root = Dir.mktmpdir("rubik_web_active_other_list_")
+    (@outside_dirs ||= []) << other_root
+    other_manager = Rubik::Web::SessionManager.new(default_root_dir: other_root)
+    foreign = other_manager.create(id: "foreign_active_list_1")
+    foreign.load_history!([{ role: "user", content: "Foreign active listing secret" }])
+    @cross_workspace_manager = other_manager
+    @session_manager.instance_variable_get(:@sessions)["foreign_active_list_1"] = foreign
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    refute_includes last_response.body, "foreign_active_list_1"
+    refute_includes last_response.body, "Foreign active listing secret"
+
+    csrf = fetch_csrf_token
+    delete "/sessions/foreign_active_list_1", {}, json_headers(csrf)
+    assert_equal 404, last_response.status
+    refute foreign.disposed?
+    assert_same foreign, @session_manager["foreign_active_list_1"]
+  end
+
+  def test_activate_resume_failure_restores_original_default_session
+    csrf = fetch_csrf_token
+    failing = @app.history_service
+    failing.define_singleton_method(:resume) { |**| raise Rubik::Error, "resume import failed" }
+
+    @app.stub(:history_service, failing) do
+      post "/sessions/past_sess_42/resume", JSON.generate(activate: true), json_headers(csrf)
+    end
+
+    assert_equal 400, last_response.status
+    assert_same @session, @session_manager.default_session
+    assert_equal "active_sess_1", @session_manager.default_session.id
+
+    get "/", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "active_sess_1"
+  end
+
+  def test_symlinked_ancestor_of_absorbed_dirs_is_rejected
+    storage_root = File.join(@tmpdir, "storage")
+    FileUtils.mkdir_p(storage_root)
+    config = Rubik::Config.new(root_dir: @tmpdir)
+    config.set("storage.root", storage_root)
+    config.set("storage.absorb_artifacts", true)
+    slug = Rubik::Storage::Layout.project_slug(@tmpdir, config)
+    absorbed = File.join(storage_root, slug, "sessions")
+    FileUtils.mkdir_p(absorbed)
+    write_session_file(absorbed, "absorbed_ok_1", "Legit absorbed prompt")
+
+    outside_dir = Dir.mktmpdir("rubik_web_ancestor_outside_")
+    (@outside_dirs ||= []) << outside_dir
+    outside_sessions = File.join(outside_dir, "sessions")
+    FileUtils.mkdir_p(outside_sessions)
+    write_session_file(outside_sessions, "ancestor_leak_1", "ancestor-symlink-secret")
+
+    manager = Rubik::Web::SessionManager.new(
+      default_root_dir: @tmpdir, config: config, snapshot_dir: File.join(@tmpdir, "snapshots_ancestor")
+    )
+    service = Rubik::Web::HistoryService.new(session_manager: manager, root_dir: @tmpdir, config: config)
+    assert_includes service.list_sessions.map { |s| s[:id] }, "absorbed_ok_1"
+
+    FileUtils.rm_rf(File.join(storage_root, slug))
+    File.symlink(outside_dir, File.join(storage_root, slug))
+
+    refute_includes service.list_sessions.map { |s| s[:id] }, "ancestor_leak_1"
+    refute_includes service.list_sessions.map { |s| s[:last_prompt] }.join("\n"), "ancestor-symlink-secret"
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.read_transcript("ancestor_leak_1") }
+  ensure
+    manager&.dispose_all!
+  end
+
+  def test_fifo_in_sessions_dir_does_not_block_list_read_or_delete
+    Timeout.timeout(5) do
+      fifo = File.join(@sessions_dir, "fifo_sess_1.jsonl")
+      File.mkfifo(fifo)
+
+      get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+      assert_equal 200, last_response.status
+      refute_includes JSON.parse(last_response.body)["sessions"].map { |s| s["id"] }, "fifo_sess_1"
+
+      get "/sessions/fifo_sess_1/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+      assert_equal 404, last_response.status
+
+      csrf = fetch_csrf_token
+      delete "/sessions/fifo_sess_1", {}, json_headers(csrf)
+      assert_equal 404, last_response.status
+      assert File.exist?(fifo)
+    end
+  end
+
+  def test_descriptor_swap_between_find_and_open_rejects_outside_content
+    outside = create_outside_transcript("swap-after-find-secret")
+    write_persisted_session("swap_after_find_1", [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Original prompt" } }
+                            ])
+    service = @app.history_service
+    target = File.join(@sessions_dir, "swap_after_find_1.jsonl")
+    original_find = service.method(:find_persisted_file)
+    service.define_singleton_method(:find_persisted_file) do |id|
+      found = original_find.call(id)
+      File.delete(target)
+      File.symlink(outside, target)
+      found
+    end
+
+    transcript = service.read_transcript("swap_after_find_1")
+    assert_empty transcript[:messages]
+    refute_includes transcript.inspect, "swap-after-find-secret"
+
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) { service.delete_session("swap_after_find_1") }
+    assert File.exist?(outside)
+    assert_includes File.read(outside), "swap-after-find-secret"
+  end
+
   private
+
+  def write_session_file(dir, session_id, prompt)
+    path = File.join(dir, "#{session_id}.jsonl")
+    File.open(path, "w") do |f|
+      f.puts(JSON.generate(
+               { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => prompt } }
+             ))
+    end
+  end
 
   def json_headers(csrf)
     { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json", "HTTP_X_CSRF_TOKEN" => csrf }

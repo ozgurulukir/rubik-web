@@ -56,12 +56,17 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/sessions` | List active and persisted historical sessions |
+| `GET` | `/sessions` | List active and persisted historical sessions scoped to the workspace root (active sessions from other roots are omitted; duplicate transcript ids across search directories resolve to the first confined directory) |
 | `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
 | `GET` | `/sessions/:id/status` | Return a JSON session status snapshot (`id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `disposed`, `created_at`, `history_size`); `404` if unknown |
-| `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found) |
+| `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found, `422` if the transcript exceeds the bounded size/line/string limits) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
-| `DELETE` | `/sessions/:id` | Delete a persisted session transcript and dispose the in-memory session (`400` if the id is invalid, `404` if unknown, `409` if its turn is active, CSRF required) |
+| `DELETE` | `/sessions/:id` | Delete every confined persisted transcript matching the id and dispose the in-memory session (`400` if the id is invalid, `404` if unknown or from another root, `409` if its turn is active, CSRF required) |
+
+History listing and transcript reads are workspace-scoped: only active sessions whose `root_dir` matches the default
+workspace root and persisted transcripts confined to that workspace's session directories are visible. Transcript reads
+are bounded (8 MiB total, 5,000 lines, 256 KiB per line, 8,192 chars per string); oversized transcripts return
+`422 Unprocessable Entity` rather than being parsed.
 
 ### Turns & Streaming
 
@@ -239,4 +244,4 @@ Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
 | `409` | Overlapping turn, active-turn conflict, apply conflict, or already-resolved approval |
 | `410` | Session has been disposed |
 | `413` | Request body exceeds the configured `max_request_bytes` cap (default 1 MiB) |
-| `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, or path outside workspace) |
+| `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, path outside workspace, or oversized transcript) |

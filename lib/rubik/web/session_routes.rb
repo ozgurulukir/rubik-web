@@ -81,12 +81,19 @@ module Rubik
 
       def handle_activate_resume(source_id)
         self.class.history_service.read_transcript(source_id) # raises on invalid or unknown ids before any switch
-        session, fresh = self.class.session_manager.activate(source_id)
-        result = if fresh
-                   self.class.history_service.resume(target_session: session, source_session_id: source_id)
-                 else
-                   { session_id: session.id, resumed_from: source_id, message_count: session.conversation_history.size }
-                 end
+        current = self.class.session_manager.default_session
+        previous_id = current.id
+        session = self.class.session_manager.create_and_activate(root_dir: current.root_dir)
+        result = begin
+          self.class.history_service.resume(target_session: session, source_session_id: source_id)
+        rescue StandardError
+          begin
+            self.class.session_manager.delete(session.id)
+          ensure
+            self.class.session_manager.activate(previous_id)
+          end
+          raise
+        end
         result.merge(activated: true)
       end
 
@@ -259,6 +266,8 @@ module Rubik
         error_response(argument_error_status, e)
       rescue HistoryService::SessionNotFoundError => e
         error_response(404, e)
+      rescue TranscriptReader::LimitExceededError => e
+        error_response(422, e)
       rescue ApprovalBroker::NotFoundError
         error_response(404, "Approval not found")
       rescue ApprovalBroker::AlreadyResolvedError

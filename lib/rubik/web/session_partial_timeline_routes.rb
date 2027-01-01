@@ -41,13 +41,15 @@ module Rubik
         req.get do
           target_id = req.params["target"].to_s
           target_id = session.id if target_id.empty?
-          data = self.class.history_service.read_transcript(target_id)
+          data = self.class.history_service.read_transcript(target_id, root_dir: session.root_dir)
           locals = PartialPresenters::Timeline.transcript_locals(session, data[:messages])
           locals[:is_preview] = target_id != session.id
           locals[:preview_session_id] = target_id
           html_partial_response("transcript", locals)
         rescue HistoryService::SessionNotFoundError => e
           partial_error_response(404, e)
+        rescue TranscriptReader::LimitExceededError => e
+          partial_error_response(422, e)
         rescue HistoryService::InvalidSessionIdError, ArgumentError => e
           partial_error_response(400, e)
         end

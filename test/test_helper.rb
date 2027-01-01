@@ -5,6 +5,7 @@ ENV["RUBIK_TEST"] = "1"
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 
 require "minitest/autorun"
+require "minitest/mock"
 require "tmpdir"
 require "fileutils"
 require "rack/test"

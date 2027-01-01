@@ -64,6 +64,8 @@ module Rubik
       def self.history_service
         HistoryService.new(
           session_manager: session_manager,
+          root_dir: session_manager.default_root_dir,
+          config: session_manager.default_config,
           sessions_dir: opts[:sessions_dir]
         )
       end
