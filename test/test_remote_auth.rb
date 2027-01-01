@@ -266,6 +266,120 @@ class TestRemoteAuth < Minitest::Test
     assert_equal 401, session.last_response.status
   end
 
+  # #79: forged CSRF/Origin POSTs must not accrue throttle failures for a
+  # shared NAT IP, so legitimate logins and Bearer requests still succeed.
+  def test_forged_origin_and_csrf_posts_do_not_throttle_login_or_bearer
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.40" }
+    attempts = Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT + 3
+
+    attempts.times do |index|
+      csrf = csrf_for(session, host)
+      if index.even?
+        session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                     host.merge("HTTP_ORIGIN" => "http://evil.example.com")
+      else
+        session.post "/auth", { "csrf" => "forged", "token" => TOKEN }, host
+      end
+      assert_equal 401, session.last_response.status
+    end
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN }, host
+    assert_equal 303, session.last_response.status
+
+    session.get "/health", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+    assert_equal 200, session.last_response.status
+  end
+
+  def test_csrf_and_origin_rejections_do_not_record_failed_attempts
+    auth = build_browser_auth
+    session = rack_session(auth)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.42" }
+    entries = failed_attempts_of(auth)
+
+    csrf_for(session, host)
+    session.post "/auth", { "csrf" => "forged", "token" => TOKEN }, host
+    assert_equal 401, session.last_response.status
+    assert_empty entries
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                 host.merge("HTTP_ORIGIN" => "http://evil.example.com")
+    assert_equal 401, session.last_response.status
+    assert_empty entries
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" },
+                 host.merge("HTTP_ORIGIN" => "http://127.0.0.1:4567")
+    assert_equal 401, session.last_response.status
+    assert_equal 1, entries.size, "only a wrong token with valid CSRF/Origin should accrue a failure"
+  end
+
+  def test_wrong_token_with_valid_csrf_and_origin_still_throttles
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "REMOTE_ADDR" => "203.0.113.41" }
+
+    Rubik::Web::Server::BrowserAuth::FAILED_LOGIN_LIMIT.times do
+      csrf = csrf_for(session, host)
+      session.post "/auth", { "csrf" => csrf, "token" => "wrong-token" },
+                   host.merge("HTTP_ORIGIN" => "http://127.0.0.1:4567")
+      assert_equal 401, session.last_response.status
+    end
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                 host.merge("HTTP_ORIGIN" => "http://127.0.0.1:4567")
+    assert_equal 429, session.last_response.status
+  end
+
+  # #79: the per-IP failure hash must stay bounded for long-running servers
+  # facing failures from many distinct source addresses.
+  def test_failed_attempts_table_is_bounded_and_prunes_expired_ips
+    auth = build_browser_auth
+    cap = Rubik::Web::BrowserAuth::MAX_FAILED_ATTEMPT_IPS
+    entries = failed_attempts_of(auth)
+
+    (cap + 25).times do |index|
+      ip = "198.51.#{index / 256}.#{index % 256}"
+      status, = auth.call(failed_bearer_env(ip))
+      assert_equal 401, status
+    end
+
+    assert_equal cap, entries.size
+    refute entries.key?("198.51.0.0"), "oldest IP should be evicted deterministically"
+    assert entries.key?("198.51.#{cap / 256}.#{cap % 256}"), "newest failure should be recorded"
+
+    # A purged IP must not be locked out by stale state.
+    status, = auth.call(valid_bearer_env("198.51.0.0"))
+    assert_equal 200, status
+
+    expired = Time.now.to_i - Rubik::Web::BrowserAuth::FAILED_LOGIN_WINDOW_SECONDS - 1
+    entries.each_value { |entry| entry[:window_start] = expired }
+    status, = auth.call(failed_bearer_env("198.51.255.250"))
+    assert_equal 401, status
+    assert_equal 1, entries.size, "expired entries should be purged on the next failure"
+    assert entries.key?("198.51.255.250")
+  end
+
+  def build_browser_auth
+    inner = ->(_env) { [200, { "content-type" => "text/plain" }, ["ok"]] }
+    Rubik::Web::BrowserAuth.new(inner, token: TOKEN)
+  end
+
+  def failed_bearer_env(ip)
+    Rack::MockRequest.env_for("/", "REMOTE_ADDR" => ip, "HTTP_AUTHORIZATION" => "Bearer wrong-token")
+  end
+
+  def valid_bearer_env(ip)
+    Rack::MockRequest.env_for("/", "REMOTE_ADDR" => ip, "HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+  end
+
+  def failed_attempts_of(auth)
+    auth.instance_variable_get(:@failed_attempts)
+  end
+
   def test_https_sets_secure_cookie
     server = build_server
     env = Rack::MockRequest.env_for("/", "rack.url_scheme" => "https", "HTTP_HOST" => "127.0.0.1:4567",
