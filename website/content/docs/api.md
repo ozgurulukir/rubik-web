@@ -40,7 +40,7 @@ in v0.6.1.
 | :--- | :--- | :--- |
 | `GET` | `/sessions` | List active and persisted historical sessions |
 | `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
-| `GET` | `/sessions/:id/status` | JSON snapshot: `id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `disposed`, `created_at`, `history_size`; `404` if unknown |
+| `GET` | `/sessions/:id/status` | JSON snapshot: `id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `goal_active`, `disposed`, `created_at`, `history_size`, plus live running-work counts (`running_subagents`, `running_tasks`, `pending_approvals`); `404` if unknown, `410` if disposed |
 | `GET` | `/sessions/:id/transcript` | Read persisted transcript entries (`404` if not found) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
 | `DELETE` | `/sessions/:id` | Delete a persisted transcript and dispose the session (`400` invalid id, `404` unknown, `409` active turn; CSRF required) |

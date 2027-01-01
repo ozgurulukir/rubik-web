@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Live running-work counts in `Session#status` / `GET /sessions/:id/status`** (#92). The status payload now carries
+  `running_subagents` (counted directly and uncapped over the session supervisor's `list`, without the
+  `live_snapshot` serialization cap), `running_tasks`
+  (`TaskManager` entries still `:running`), and `pending_approvals` (approval broker pending entries) as integers
+  >= 0, computed live on every read outside the session state mutex. Disposed sessions report zeros and broken
+  subsystems degrade to 0 instead of raising, so parked-session warnings and eviction protection can build on
+  truthful counts without breaking existing status consumers.
+
 ### Changed
 
 - **Bounded `rubik` dependency to `~> 0.28.0` and synced all compatibility docs.** The gemspec previously allowed any

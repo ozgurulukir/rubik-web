@@ -58,7 +58,7 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 | :--- | :--- | :--- |
 | `GET` | `/sessions` | List active and persisted historical sessions scoped to the workspace root (active sessions from other roots are omitted; duplicate transcript ids across search directories resolve to the first confined directory) |
 | `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
-| `GET` | `/sessions/:id/status` | Return a JSON session status snapshot (`id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `disposed`, `created_at`, `history_size`); `404` if unknown |
+| `GET` | `/sessions/:id/status` | Return a JSON session status snapshot (`id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `goal_active`, `disposed`, `created_at`, `history_size`) plus live running-work counts (`running_subagents`, `running_tasks`, `pending_approvals`, integers >= 0; `0` for disposed sessions); `404` if unknown, `410` if disposed |
 | `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found, `422` if the transcript exceeds the bounded size/line/string limits) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
 | `DELETE` | `/sessions/:id` | Delete every confined persisted transcript matching the id and dispose the in-memory session (`400` if the id is invalid, `404` if unknown or from another root, `409` if its turn is active, CSRF required) |

@@ -8,6 +8,7 @@ require_relative "session_model_assignment"
 require_relative "session_disposal"
 require_relative "session_auto_apply"
 require_relative "session_history"
+require_relative "session_running_counts"
 
 module Rubik
   module Web
@@ -24,6 +25,7 @@ module Rubik
       include SessionDisposal
       include SessionAutoApply
       include SessionHistory
+      include SessionRunningCounts
 
       ID_PATTERN = /\A[a-zA-Z0-9_-]+\z/
       AUTO_APPLY_MODES = ["manual", "on_test", "on_finish", "always"].freeze
@@ -151,7 +153,7 @@ module Rubik
       end
 
       def status
-        @state_mutex.synchronize do
+        snapshot = @state_mutex.synchronize do
           {
             id: @id,
             root_dir: @root_dir,
@@ -165,6 +167,13 @@ module Rubik
             history_size: @conversation_history.size
           }
         end
+        # Live running-work counts (issue #92) are computed outside
+        # @state_mutex: each subsystem takes its own lock, so holding
+        # the session lock across them could stall turn teardown.
+        # running_counts re-checks disposed? after its lock-free
+        # count pass, so a teardown landing in between yields
+        # disposed:true with zero counts rather than stale positives.
+        snapshot.merge(running_counts(snapshot[:disposed]))
       end
 
       def active_model

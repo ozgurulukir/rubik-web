@@ -147,6 +147,149 @@ class TestHistory < Minitest::Test
     refute_includes last_response.body, "sk-leaked-in-payload"
   end
 
+  # Issue #92: Session#status exposes live running-work counts.
+  def test_status_includes_running_counts_as_non_negative_integers
+    get "/sessions/#{@session.id}/status", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+
+    body = JSON.parse(last_response.body)
+    # Existing fields are preserved (additive-only change).
+    assert_equal @session.id, body["id"]
+    assert_equal false, body["disposed"]
+    ["running_subagents", "running_tasks", "pending_approvals"].each do |field|
+      assert_kind_of Integer, body[field], "expected #{field} to be an Integer"
+      assert_operator body[field], :>=, 0
+    end
+    assert_equal 0, body["running_subagents"]
+    assert_equal 0, body["running_tasks"]
+    assert_equal 0, body["pending_approvals"]
+  end
+
+  def test_status_running_counts_track_live_work
+    fake_subagent = Struct.new(:prompt, keyword_init: true) do
+      def to_h
+        { id: "live-92", role: "reviewer", state: "running" }
+      end
+    end.new(prompt: "review")
+    done_subagent = Struct.new(:prompt, keyword_init: true) do
+      def to_h
+        { id: "done-92", role: "reviewer", state: "completed" }
+      end
+    end.new(prompt: "review")
+    @session.subagent_supervisor.define_singleton_method(:list) { [fake_subagent, done_subagent] }
+
+    task = @session.task_manager.start("sleep 5")
+    worker = nil
+    worker = Thread.new do
+      @session.request_approval(kind: "shell_command", title: "Run it?", timeout: 5)
+    end
+    wait_until(timeout: 2.0) { @session.approval_broker.pending.first }
+
+    counts = @session.status
+    assert_equal 1, counts[:running_subagents]
+    assert_equal 1, counts[:running_tasks]
+    assert_equal 1, counts[:pending_approvals]
+
+    get "/sessions/#{@session.id}/status", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal 1, body["running_subagents"]
+    assert_equal 1, body["running_tasks"]
+    assert_equal 1, body["pending_approvals"]
+
+    pending = @session.approval_broker.pending.first
+    @session.approval_broker.resolve(pending[:id], decision: "approve")
+    join_or_kill(worker)
+    @session.task_manager.kill(task.id)
+    wait_until(timeout: 2.0) { @session.task_manager.get(task.id).status != :running }
+
+    counts = @session.status
+    assert_equal 0, counts[:running_tasks]
+    assert_equal 0, counts[:pending_approvals]
+  ensure
+    join_or_kill(worker) if worker
+  end
+
+  # Issue #92 review: still-dispatched subagents count as running
+  # work; queued/spawning/paused variants follow the classifier.
+  def test_status_running_subagents_count_dispatched_states
+    running_states = ["running", "active", "executing", "pending", "queued", "spawning", "waiting", "canceling"]
+    fake_for = lambda do |id, state|
+      Struct.new(:prompt, keyword_init: true) do
+        define_method(:initialize) { |prompt:| @prompt = prompt }
+        define_method(:state) { state }
+        define_method(:to_h) { { id: id, role: "reviewer", state: state.to_s } }
+      end.new(prompt: "review #{id}")
+    end
+    entries = running_states.each_with_index.map { |state, idx| fake_for.call("run-92-#{idx}", state) }
+    @session.subagent_supervisor.define_singleton_method(:list) { entries }
+
+    assert_equal running_states.size, @session.status[:running_subagents]
+  end
+
+  def test_status_running_subagents_exclude_terminal_paused_and_error_states
+    excluded_states = ["paused", "completed", "failed", "disposed", "reaped",
+                       "paused_error", "budget_exhausted", "waiting_budget", "canceled", "unknown_state"]
+    fake_for = lambda do |id, state|
+      Struct.new(:prompt, keyword_init: true) do
+        define_method(:initialize) { |prompt:| @prompt = prompt }
+        define_method(:state) { state }
+        define_method(:to_h) { { id: id, role: "reviewer", state: state.to_s } }
+      end.new(prompt: "review #{id}")
+    end
+    entries = excluded_states.each_with_index.map { |state, idx| fake_for.call("done-92-#{idx}", state) }
+    @session.subagent_supervisor.define_singleton_method(:list) { entries }
+
+    assert_equal 0, @session.status[:running_subagents]
+  end
+
+  def test_status_running_subagents_count_is_not_capped_at_live_limit
+    fake = Struct.new(:prompt, keyword_init: true) do
+      define_method(:initialize) { |prompt:| @prompt = prompt }
+      define_method(:state) { "running" }
+      define_method(:to_h) { { id: "bulk-92", role: "reviewer", state: "running" } }
+    end.new(prompt: "bulk review")
+    entries = Array.new(60) { fake }
+    @session.subagent_supervisor.define_singleton_method(:list) { entries }
+
+    assert_equal 60, @session.status[:running_subagents]
+  end
+
+  def test_status_counts_are_safe_for_disposed_and_unknown_sessions
+    disposed = @session_manager.create(id: "sess_status_disposed_92")
+    disposed.dispose!
+
+    counts = disposed.status
+    assert_equal true, counts[:disposed]
+    assert_equal 0, counts[:running_subagents]
+    assert_equal 0, counts[:running_tasks]
+    assert_equal 0, counts[:pending_approvals]
+
+    get "/sessions/#{disposed.id}/status", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 410, last_response.status
+
+    get "/sessions/does_not_exist_92/status", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 404, last_response.status
+  end
+
+  def test_status_counts_degrade_to_zero_when_subsystems_raise
+    @session.subagent_supervisor.define_singleton_method(:list) { raise "supervisor boom" }
+    @session.task_manager.define_singleton_method(:list) { raise "task manager boom" }
+    @session.approval_broker.define_singleton_method(:pending) { raise "broker boom" }
+
+    counts = @session.status
+    assert_equal 0, counts[:running_subagents]
+    assert_equal 0, counts[:running_tasks]
+    assert_equal 0, counts[:pending_approvals]
+
+    get "/sessions/#{@session.id}/status", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal 0, body["running_subagents"]
+    assert_equal 0, body["running_tasks"]
+    assert_equal 0, body["pending_approvals"]
+  end
+
   def test_transcript_and_resume_strip_sensitive_keys_from_tool_payloads
     canaries = {
       "cookie" => "CANARY_COOKIE_71",
