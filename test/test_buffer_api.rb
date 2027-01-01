@@ -188,6 +188,20 @@ class TestBufferAPI < Minitest::Test
     assert_equal "staged edit\n", File.read(@file_path)
   end
 
+  def test_apply_force_accepts_form_encoded_true_over_baseline_conflict
+    @session.buffer_manager.write("hello.txt", "staged edit\n")
+    File.write(@file_path, "external edit\n")
+    headers = { "HTTP_HOST" => "127.0.0.1", "HTTP_X_CSRF_TOKEN" => fetch_csrf_token }
+
+    post "/sessions/buf-session/buffer/apply", { "force" => "false" }, headers
+    assert_equal 409, last_response.status
+    assert_equal "external edit\n", File.read(@file_path)
+
+    post "/sessions/buf-session/buffer/apply", { "force" => "true" }, headers
+    assert_equal 200, last_response.status
+    assert_equal "staged edit\n", File.read(@file_path)
+  end
+
   def test_discard_requires_csrf_and_clears_staged_edits_without_modifying_disk
     @session.buffer_manager.write("hello.txt", "discard me\n")
 

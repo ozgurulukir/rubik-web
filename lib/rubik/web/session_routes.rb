@@ -197,7 +197,7 @@ module Rubik
           session.start_turn(
             prompt,
             model: req.params["model"],
-            plan_only: req.params["plan_only"] == true
+            plan_only: ["true", true].include?(req.params["plan_only"])
           )
           response.status = 202
           { status: "accepted", session_id: session.id }

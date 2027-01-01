@@ -37,7 +37,7 @@ module Rubik
         req.on "apply" do
           req.post do
             with_session_errors(argument_error_status: 422) do
-              result = buffer_service.apply(paths: req.params["paths"], force: req.params["force"] == true)
+              result = buffer_service.apply(paths: req.params["paths"], force: ["true", true].include?(req.params["force"]))
               response.status = result[:conflicts].empty? ? 200 : 409
               result
             end

@@ -187,6 +187,42 @@ class TestSseRoutes < Minitest::Test
     gate&.push(true)
   end
 
+  def test_post_turns_plan_only_true_from_form_and_json_stays_read_only
+    cases = [
+      [{ "prompt" => "Form plan", "plan_only" => "true" }, false, true],
+      [{ prompt: "JSON plan", plan_only: true }, true, true],
+      [{ "prompt" => "Form writable", "plan_only" => "false" }, false, false]
+    ]
+    cases.each_with_index do |(params, json, expect_plan_only), index|
+      provider = ScriptedProvider.new(["Done"])
+      session = @session_manager.create(id: "plan_#{index}", provider: provider)
+      session.set_auto_apply_mode!("on_finish")
+      File.write(File.join(@tmpdir, "hello.txt"), "original\n")
+      session.buffer_manager.write("hello.txt", "staged\n")
+      queue = session.broadcaster.subscribe
+      begin
+        headers = { "HTTP_HOST" => "127.0.0.1", "HTTP_X_CSRF_TOKEN" => fetch_csrf_token }
+        if json
+          headers["CONTENT_TYPE"] = "application/json"
+          post "/sessions/#{session.id}/turns", JSON.generate(params), headers
+        else
+          post "/sessions/#{session.id}/turns", params, headers
+        end
+
+        assert_equal 202, last_response.status
+        wait_until { !session.turn_active? }
+        events = []
+        events << queue.pop(true) until queue.empty?
+        started = events.find { |event| event[:event] == "turn_started" }
+        assert_equal expect_plan_only, started[:data][:plan_only]
+        assert_equal !expect_plan_only, provider.calls.first[:opts].key?(:tools)
+        assert_equal(expect_plan_only ? "original\n" : "staged\n", File.read(File.join(@tmpdir, "hello.txt")))
+      ensure
+        session.broadcaster.unsubscribe(queue)
+      end
+    end
+  end
+
   def test_get_events_returns_404_for_unknown_session
     get "/sessions/missing/events", {}, { "HTTP_HOST" => "127.0.0.1" }
     assert_equal 404, last_response.status
