@@ -19,6 +19,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scrub `--token` from argv and the process title after CLI parsing**, and document `RUBIK_WEB_TOKEN` as the preferred
   token source in quickstarts so secrets are not exposed in `/proc/<pid>/cmdline` at startup.
 - **Package `SECURITY.md` in the built gem** so installed copies ship the vulnerability reporting policy.
+- **Browser `!allow-cmd --global` is now rejected.** The registered allowlist command previously persisted `--global`
+  entries into the shared config, widening approvals for every session; the web handler now refuses global scope
+  before any write, while session and `--project` scopes remain available.
+- **Transcript redaction unified on `PayloadSanitizer`.** The transcript reader's weaker sensitive-key pattern let
+  `cookie`, `auth`, `private_key`, `passwd`, and `access_key` values reach the browser verbatim; readers now delegate
+  to the sanitizer, whose pattern also covers `bearer` and `session[_-]?id` keys. The app's own routing `session_id`
+  is merged after sanitizing so live envelopes keep it.
+- **Absolute workspace paths no longer leak in error responses.** JSON errors and `hx-trigger` toasts scrubbed absolute
+  path tokens (including `file://` URIs), and path-policy failures are genericized to `Invalid path` instead of echoing
+  upstream messages that disclose the workspace root.
+- **Trusted `X-Forwarded-Proto` support for Secure cookies.** Behind TLS-terminating proxies, `--trust-forwarded-proto`
+  (or `Server.new(trust_forwarded_proto: true)`) honors an `https` first hop for the `Secure` flag on auth, login CSRF,
+  and `roda.session` cookies and for HTTPS login origins; forwarded headers stay ignored by default.
+- **Server hardening.** Remote auth tokens now require diversity (minimum length plus distinct characters across at
+  least two character classes); IPv4 link-local (`169.254.0.0/16`), unspecified, and broadcast addresses are excluded
+  from the `Host` allowlist; custom apps served without a token are now always wrapped in host authorization; and the
+  start/stop listener race that could leak a bound socket is closed.
+- **Persisted history is confined to the workspace.** Transcript read/resume/delete only searches the target
+  workspace's session dirs (the global sessions dir is no longer searched), files are opened once and confinement is
+  re-verified on the descriptor before read/delete, activate-resume mints a fresh session id instead of reusing the
+  source recorder id, and transcript size/lines/string lengths are capped (`422` when exceeded).
 
 ### Fixed
 
@@ -27,6 +48,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI help and version no longer load the full runtime stack.** `bin/rubik-web` requires only the version and request
   size limit before parsing options, so `--help` / `--version` stay fast and work even when runtime dependencies are
   unavailable.
+- **Non-object JSON bodies no longer crash mutating routes.** `plugin :json_parser` now uses `wrap: :unless_hash`, so
+  array/scalar/null JSON roots reach routes as a wrapped Hash instead of raising `TypeError` in CSRF param handling.
+- **Form-encoded `plan_only=true` and `force=true` are honored.** Both endpoints now parse booleans with the same
+  `["true", true]` check as the partial routes, so form posts no longer silently downgrade plan turns to writable
+  turns or drop `force` on apply.
+- **Disposed sessions return `410` on every active-session route.** The guard now runs right after the existence
+  check, so JSON routes and the SSE `/events` stream terminate with `410` instead of serving `200`s and reconnecting
+  forever.
+- **HTML partial endpoints return HTML errors, not JSON.** All partial-route errors now share
+  `partial_error_response`: `text/html`, an empty body (safe for htmx 4xx DOM swaps), and an escaped `rubik:toast`
+  trigger — including unmatched verbs and unknown partial paths. JSON API errors are unchanged.
+- **Presenter serialization survives hostile payloads.** Tool cards no longer 500 on NUL bytes in paths, and timeline,
+  panels, subagents, and the SSE broadcaster share a depth- and node-bounded JSON-safe serializer that scrubs
+  non-finite floats, cycles, shared-reference blowups, and invalid UTF-8 instead of raising.
+- **Cancelled turns can no longer auto-apply or report completion.** Turn and goal finalization claims its terminal
+  outcome atomically before chronicling/auto-apply (including bang turns), so a late cancel is either honored through
+  the cancelled path with no disk flush or explicitly refused — never acknowledged and then violated.
+- **Goal observability fixed.** Token usage now accumulates into `goal_progress` and persists on failure/cancel paths
+  (previously always zero), setup failures publish `goal_failed` + `turn_error` instead of stranding the UI,
+  cancelled/failed payloads include `steps`/`max_steps`, and a disposed runtime context no longer fabricates a
+  "stopped" reason.
+- **Autonomous subagent wakes are no longer dropped, and notice reasons are redacted.** Drain plus turn-slot claim is
+  now one critical section with a re-drain on turn exit, and secret-shaped `reason` text is redacted at the notice
+  router boundary before reaching history.
+- **Approval broker isolates callback failures; idle cancel spares background approvals.** A raising `on_event`
+  callback is rescued and logged instead of leaking a pending approval, and `/cancel` only drains approvals when a
+  turn is actually being cancelled.
+- **Login throttling is bounded and counts only token failures.** The failed-attempts table prunes expired entries and
+  caps distinct IPs, and CSRF/Origin rejections no longer accrue strikes that locked out shared NAT IPs.
+- **History compaction always trims, and history rows are mutation-isolated.** A pruner failure now falls back to
+  deterministic trimming, `TURN_FINISHED` survives a nil loop activity, and conversation rows are deep-duped on
+  insertion and return.
+- **Quality actions honor `paths` from partials and re-confine before disk reads.** Partial quality runs forward the
+  requested paths like the JSON route, and syntax checks re-run confinement into a confined temp copy so a symlink
+  swapped after capture is never followed; directory/FIFO targets behave like missing files instead of `500`s.
+- **Approval cards, focus, and live regions fixed in the frontend.** Resolved approvals are tombstoned so a late GET
+  cannot resurrect a live card, focus moves to the resolved status badge with a live-region announcement, and
+  `goal-banner`, `quality-status`, history, and conflict live regions keep stable nodes with `innerHTML` swaps.
+- **Per-session config isolation for embedders sharing one `Rubik::Config`.** Sessions now boot on a scoped child
+  config with their own `event_bus` and overrides, so toggling auto-apply on one session no longer changes another
+  session's effective `model_can_apply?` or flushes its staged edits; persisted project/global writes still forward to
+  the parent and refresh sibling listeners.
+- **Session lifecycle bounded and disposal serialized.** At most 16 sessions are kept in memory with LRU eviction of
+  idle non-default sessions (`429 Too many sessions` when nothing is evictable), default snapshot dirs are removed
+  only on explicit session deletion, concurrent `dispose!` callers block until teardown completes, and shutdown
+  drains late registrations (`503 Server shutting down` for new work).
+- **Empty-session guard for the workspace shell on a fresh manager.** `GET /` resolves the default session through
+  the same capacity/shutdown errors as the JSON routes (`429`/`503`) instead of surfacing a `500`.
 
 ## [0.6.1] - 2026-12-29
 

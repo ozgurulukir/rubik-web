@@ -162,7 +162,10 @@ Output is stripped of ANSI escape sequences and control characters, redacted wit
 
 Server-rendered HTML fragments live under `/sessions/:id/partials/*` (`Content-Type: text/html; charset=utf-8`,
 `Cache-Control: no-store`), leaving all JSON API endpoints above unchanged. Every `POST`/`DELETE` partial action
-requires CSRF (`403`), unknown sessions return `404`, and disposed sessions return `410`.
+requires CSRF (`403`), unknown sessions return `404`, and disposed sessions return `410`. Partial-route errors —
+including unknown partials and unmatched verbs — return an empty `text/html` body with an escaped `rubik:toast`
+trigger (`HX-Trigger`) instead of a JSON error body, so htmx 4xx DOM swaps never insert error markup. JSON API
+endpoints keep their JSON error shape.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
@@ -245,3 +248,5 @@ Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
 | `410` | Session has been disposed |
 | `413` | Request body exceeds the configured `max_request_bytes` cap (default 1 MiB) |
 | `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, path outside workspace, or oversized transcript) |
+| `429` | Login throttled after repeated failed auth attempts, or `Too many sessions` when the in-memory session cap is reached and no idle non-default session can be evicted |
+| `503` | `Server shutting down` — new sessions/work are refused while the server drains during shutdown |
