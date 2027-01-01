@@ -20,6 +20,7 @@ module Rubik
 
           session = self.class.session_manager[session_id]
           next error_response(404, "Session not found") unless session
+          next error_response(410, "Session disposed") if session.disposed?
 
           route_active_session(req, session)
         end

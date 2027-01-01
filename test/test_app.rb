@@ -228,4 +228,64 @@ class TestApp < Minitest::Test
 
     assert_equal 404, last_response.status
   end
+
+  def test_disposed_session_active_routes_return_410
+    host = "127.0.0.1"
+    env = { "HTTP_HOST" => host }
+    token = fetch_csrf_token(host: host)
+    headers = env.merge("HTTP_X_CSRF_TOKEN" => token)
+
+    disposed = @session_manager.create(id: "sess_disposed_routes", root_dir: @tmpdir)
+    disposed.dispose!
+
+    [
+      "/status", "/subagents", "/tasks", "/dmesg", "/models", "/goals",
+      "/approvals", "/events", "/buffer", "/buffer/snapshots", "/buffer/auto_apply",
+      "/partials/tasks"
+    ].each do |path|
+      get "/sessions/#{disposed.id}#{path}", {}, env
+      assert_equal 410, last_response.status, "Expected 410 for disposed GET #{path}"
+      assert_includes last_response.content_type, "application/json"
+      assert_equal "Session disposed", JSON.parse(last_response.body)["error"]
+    end
+
+    post_paths = [
+      ["/cancel", {}],
+      ["/goals/cancel", {}],
+      ["/approvals/approval_1", { "decision" => "allow" }],
+      ["/turns", { "prompt" => "hello" }],
+      ["/model", { "model" => "test-model" }],
+      ["/goals", { "goal" => "do something" }],
+      ["/quality_actions", { "action" => "lint" }],
+      ["/buffer/apply", {}],
+      ["/buffer/discard", {}],
+      ["/buffer/undo", {}],
+      ["/buffer/rollback", {}],
+      ["/buffer/auto_apply", { "mode" => "always" }]
+    ]
+    post_paths.each do |path, params|
+      post "/sessions/#{disposed.id}#{path}", params, headers
+      assert_equal 410, last_response.status, "Expected 410 for disposed POST #{path}"
+      assert_includes last_response.content_type, "application/json"
+      assert_equal "Session disposed", JSON.parse(last_response.body)["error"]
+    end
+  end
+
+  def test_live_session_active_routes_remain_accessible
+    session = @session_manager.default_session
+    env = { "HTTP_HOST" => "127.0.0.1" }
+
+    get "/sessions/#{session.id}/status", {}, env
+    assert_equal 200, last_response.status
+
+    get "/sessions/#{session.id}/goals", {}, env
+    assert_equal 200, last_response.status
+
+    get "/sessions/#{session.id}/buffer", {}, env
+    assert_equal 200, last_response.status
+
+    token = fetch_csrf_token(host: "127.0.0.1")
+    post "/sessions/#{session.id}/cancel", {}, env.merge("HTTP_X_CSRF_TOKEN" => token)
+    assert_equal 200, last_response.status
+  end
 end
