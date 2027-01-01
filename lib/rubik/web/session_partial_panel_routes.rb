@@ -42,10 +42,10 @@ module Rubik
       rescue ApprovalBroker::NotFoundError
         error_response(404, "Approval not found")
       rescue ArgumentError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
-        return error_response(422, e.message) unless entry
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
+        return error_response(422, e) unless entry
 
-        html_partial_response("approval_card", PartialPresenters::Panels.approval_card_locals(session, entry, error: e.message), status: 422)
+        html_partial_response("approval_card", PartialPresenters::Panels.approval_card_locals(session, entry, error: e), status: 422)
       end
 
       def extract_approval_answer(params)
@@ -78,9 +78,9 @@ module Rubik
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
-        quality_action_error_response(409, e.message)
+        quality_action_error_response(409, e)
       rescue ArgumentError, Rubik::Error => e
-        quality_action_error_response(422, e.message)
+        quality_action_error_response(422, e)
       end
 
       def quality_action_error_response(status, message)
@@ -137,10 +137,10 @@ module Rubik
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 409)
       rescue ArgumentError, Rubik::Error => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 422)
       end
 
@@ -171,10 +171,10 @@ module Rubik
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 409)
       rescue ArgumentError, Rubik::Error => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 422)
       end
 

@@ -179,11 +179,11 @@ module Rubik
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
-        recovery_error_html(session, 409, e.message)
+        recovery_error_html(session, 409, e)
       rescue ArgumentError => e
-        recovery_error_html(session, 422, e.message)
+        recovery_error_html(session, 422, e)
       rescue Rubik::Error => e
-        recovery_error_html(session, 400, e.message)
+        recovery_error_html(session, 400, e)
       end
 
       def recovery_error_html(session, status, message)
@@ -230,7 +230,7 @@ module Rubik
       end
 
       def toast_payload(message, kind)
-        safe = PayloadSanitizer.redact_text(message.to_s).gsub(/[[:cntrl:]]/, " ")[0, 300].to_s
+        safe = PayloadSanitizer.error_message_for(message, limit: 300).gsub(/[[:cntrl:]]/, " ")
         { message: safe, kind: kind }
       end
 

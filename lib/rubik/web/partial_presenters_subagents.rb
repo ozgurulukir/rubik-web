@@ -144,7 +144,7 @@ module Rubik
             add_row(rows, "Last activity", ago < 2 ? "just now" : "#{ago}s ago")
           end
           add_row(rows, "Note", PayloadSanitizer.redact_text(live[:state_note].to_s)) if live[:state_note]
-          add_row(rows, "Error", PayloadSanitizer.redact_text(live[:last_error].to_s), "is-error-text") if live[:last_error]
+          add_row(rows, "Error", PayloadSanitizer.error_message_for(live[:last_error]), "is-error-text") if live[:last_error]
           rows
         end
 

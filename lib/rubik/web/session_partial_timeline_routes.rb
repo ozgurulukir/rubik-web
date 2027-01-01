@@ -43,9 +43,9 @@ module Rubik
           locals[:preview_session_id] = target_id
           html_partial_response("transcript", locals)
         rescue HistoryService::SessionNotFoundError => e
-          error_response(404, e.message)
+          error_response(404, e)
         rescue HistoryService::InvalidSessionIdError, ArgumentError => e
-          error_response(400, e.message)
+          error_response(400, e)
         end
       end
 
@@ -75,7 +75,7 @@ module Rubik
         rescue Session::DisposedError
           error_response(410, "Session disposed")
         rescue ArgumentError, Rubik::Error => e
-          write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+          write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
           locals = PartialPresenters::Timeline.model_menu_locals(session)
           html_partial_response("model_menu", locals, status: 422)
         end
@@ -105,7 +105,7 @@ module Rubik
         rescue Session::TurnInProgressError
           partial_turn_error(409, "Turn already in progress")
         rescue ArgumentError, Rubik::Error => e
-          partial_turn_error(422, e.message)
+          partial_turn_error(422, e)
         end
       end
 
@@ -122,7 +122,7 @@ module Rubik
       end
 
       def partial_turn_error(status, message)
-        safe = PayloadSanitizer.redact_text(message.to_s).gsub(/[[:cntrl:]]/, " ")[0, 300].to_s
+        safe = PayloadSanitizer.error_message_for(message)
         response.status = status
         write_html_headers
         write_hx_trigger(

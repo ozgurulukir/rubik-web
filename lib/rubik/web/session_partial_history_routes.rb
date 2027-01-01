@@ -70,13 +70,13 @@ module Rubik
           render_history_partial(req, session, triggers: { "rubik:toast" => toast_payload("Conversation deleted", "info") })
         end
       rescue HistoryService::SessionNotFoundError => e
-        render_history_partial(req, session, status: 404, triggers: { "rubik:toast" => toast_payload(e.message, "error") })
+        render_history_partial(req, session, status: 404, triggers: { "rubik:toast" => toast_payload(e, "error") })
       rescue Session::TurnInProgressError => e
-        render_history_partial(req, session, status: 409, triggers: { "rubik:toast" => toast_payload(e.message, "error") })
+        render_history_partial(req, session, status: 409, triggers: { "rubik:toast" => toast_payload(e, "error") })
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue HistoryService::InvalidSessionIdError, ArgumentError, Rubik::Error => e
-        render_history_partial(req, session, status: 400, triggers: { "rubik:toast" => toast_payload(e.message, "error") })
+        render_history_partial(req, session, status: 400, triggers: { "rubik:toast" => toast_payload(e, "error") })
       end
 
       def handle_get_subagents_partial(req, session)
@@ -90,19 +90,19 @@ module Rubik
       def with_partial_action_errors
         yield
       rescue HistoryService::SessionNotFoundError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         response.status = 404
         write_html_headers
         ""
       rescue Session::TurnInProgressError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         response.status = 409
         write_html_headers
         ""
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue HistoryService::InvalidSessionIdError, ArgumentError, Rubik::Error => e
-        write_hx_trigger("rubik:toast" => toast_payload(e.message, "error"))
+        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         response.status = 400
         write_html_headers
         ""

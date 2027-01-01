@@ -65,10 +65,11 @@ module Rubik
       end
 
       def publish_goal_failed!(reason)
-        publish_goal_sse("goal_failed", reason: reason)
+        message = PayloadSanitizer.error_message_for(reason)
+        publish_goal_sse("goal_failed", reason: message)
         @broadcaster.publish(
           event: "turn_error",
-          data: { session_id: @id, error: "GoalFailed", message: PayloadSanitizer.redact_text(reason.to_s)[0, 300] }
+          data: { session_id: @id, error: "GoalFailed", message: message }
         )
       end
 

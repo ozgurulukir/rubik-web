@@ -163,7 +163,7 @@ class TestBangCommands < Minitest::Test
     output = completed_output(run_turn_with_events("!apply ../../etc/passwd"))
 
     assert_includes output, "Command !apply failed:"
-    assert_includes output, "Path traversal"
+    assert_includes output, "Invalid path"
     assert_empty @provider.calls
   end
 
@@ -197,6 +197,20 @@ class TestBangCommands < Minitest::Test
     assert_includes output, "Command !multiline_fail failed:"
     assert_includes output, "First line of failure"
     assert_includes output, "Second line with remediation"
+    assert_empty @provider.calls
+  end
+
+  def test_command_failure_scrubs_absolute_paths_but_preserves_multiline_detail
+    @session.headless_commands.registry.register_command("leaky_fail", description: "Raise path error") do |_args, _ctx|
+      raise "First line at #{@file_path}\nSecond line with remediation"
+    end
+
+    output = completed_output(run_turn_with_events("!leaky_fail"))
+
+    assert_includes output, "Command !leaky_fail failed: First line at [path]"
+    assert_includes output, "Second line with remediation"
+    refute_includes output, @workspace
+    refute_match(%r{/tmp/}, output)
     assert_empty @provider.calls
   end
 

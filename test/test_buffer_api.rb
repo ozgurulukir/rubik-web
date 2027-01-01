@@ -229,7 +229,8 @@ class TestBufferAPI < Minitest::Test
   def test_path_traversal_is_rejected_on_apply_and_discard
     post_json "/sessions/buf-session/buffer/apply", { paths: ["../../etc/passwd"] }, csrf: true
     assert_equal 422, last_response.status
-    assert_includes JSON.parse(last_response.body)["error"], "Path traversal"
+    assert_equal "Invalid path", JSON.parse(last_response.body)["error"]
+    refute_includes last_response.body, @workspace
 
     post_json "/sessions/buf-session/buffer/discard", { paths: ["../../etc/passwd"] }, csrf: true
     assert_equal 422, last_response.status

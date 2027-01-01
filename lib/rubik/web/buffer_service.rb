@@ -75,7 +75,7 @@ module Rubik
         publish_buffer_updated("apply", result) unless target_paths && target_paths.empty?
         result
       rescue Rubik::Buffer::InvalidPathError => e
-        raise ArgumentError, PayloadSanitizer.redact_error_message(e)
+        raise ArgumentError, PayloadSanitizer.error_message_for(e)
       end
 
       def discard(paths: nil)
@@ -101,7 +101,7 @@ module Rubik
             { discarded: discarded, dirty_files: sorted_dirty_files }
           end
         rescue Rubik::Buffer::InvalidPathError => e
-          raise ArgumentError, PayloadSanitizer.redact_error_message(e)
+          raise ArgumentError, PayloadSanitizer.error_message_for(e)
         end
 
         publish_buffer_updated("discard", result) if should_publish
@@ -175,7 +175,7 @@ module Rubik
 
         rel
       rescue Rubik::Buffer::InvalidPathError => e
-        raise ArgumentError, PayloadSanitizer.redact_error_message(e)
+        raise ArgumentError, PayloadSanitizer.error_message_for(e)
       end
 
       def ensure_mutable!

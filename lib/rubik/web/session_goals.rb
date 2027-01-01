@@ -173,7 +173,7 @@ module Rubik
           reason = "Goal did not complete" if reason.strip.empty?
           finalize_goal_terminal!(goal_state, goal_ledger, :failed, reason)
           publish_goal_failed!(reason)
-          record_terminal_reply!("[Goal failed: #{PayloadSanitizer.redact_text(reason)}]")
+          record_terminal_reply!("[Goal failed: #{PayloadSanitizer.error_message_for(reason)}]")
         end
       end
 

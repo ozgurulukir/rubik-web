@@ -155,13 +155,15 @@ class TestRedactionGaps < Minitest::Test
     end
 
     error = assert_raises(ArgumentError) { service.confine_target("hello.txt") }
+    assert_equal "Invalid path", error.message
     refute_includes error.message, CANARY
-    assert_includes error.message, MASK
 
     error = assert_raises(ArgumentError) { service.apply(paths: ["hello.txt"]) }
+    assert_equal "Invalid path", error.message
     refute_includes error.message, CANARY
 
     error = assert_raises(ArgumentError) { service.discard(paths: ["hello.txt"]) }
+    assert_equal "Invalid path", error.message
     refute_includes error.message, CANARY
   end
 
@@ -210,8 +212,7 @@ class TestRedactionGaps < Minitest::Test
     assert_equal 422, last_response.status
     refute_includes last_response.body, CANARY
     body = JSON.parse(last_response.body)
-    assert body.key?("error"), "expected error key in #{last_response.body.inspect}"
-    assert_includes body["error"], MASK
+    assert_equal "Invalid path", body["error"]
   end
 
   def test_string_step_event_published_masked

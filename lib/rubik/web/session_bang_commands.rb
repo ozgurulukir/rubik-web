@@ -61,7 +61,8 @@ module Rubik
         when :unknown, :unsupported, :not_command then result[:error].to_s
         else
           err = result[:error]
-          detail = err.respond_to?(:message) ? PayloadSanitizer.redact_text(err.message.to_s).to_s.strip : err.to_s.strip
+          raw_detail = err.respond_to?(:message) ? err.message.to_s : err.to_s
+          detail = PayloadSanitizer.redact_paths(PayloadSanitizer.redact_text(raw_detail).to_s).strip
           "Command !#{result[:command]} failed: #{detail.empty? ? err.class.name : detail}"
         end
       end

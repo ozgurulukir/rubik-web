@@ -43,7 +43,7 @@ module Rubik
             decision: decision,
             status_label: status_label,
             status_badge_class: badge_class,
-            error_message: error ? PayloadSanitizer.redact_text(error.to_s) : ""
+            error_message: error ? PayloadSanitizer.error_message_for(error, limit: 300) : ""
           }
         end
 
@@ -82,7 +82,7 @@ module Rubik
           staged_warning = active ? staged_only_goal_title(session) : nil
 
           detail = if snapshot && snapshot[:last_error] && status == "suspended"
-                     PayloadSanitizer.redact_text(snapshot[:last_error].to_s)[0, 180].to_s
+                     PayloadSanitizer.error_message_for(snapshot[:last_error], limit: 180)
                    elsif !goal_text.empty?
                      goal_text
                    else

@@ -25,6 +25,26 @@ module Rubik
       DEPTH_MARKER = "[max depth]"
       CYCLE_MARKER = "[cyclic]"
       TRUNCATION_MARKER = "[truncated]"
+      PATH_MARKER = "[path]"
+      PATH_ERROR_MESSAGE = "Invalid path"
+      # Absolute Unix/home/drive paths and file:// URIs in upstream error text
+      # can disclose workspace roots, allowed external dirs, or the user's home
+      # directory. Relative paths and other URL path segments are left intact.
+      ABSOLUTE_PATH_PATTERN = %r{
+        (?<![\w/\\])
+        (?:
+          file:(?:/{1,3}[\w.@+~%-]+(?:/[\w.@+~%-]+)*)
+          |
+          (?:~|[A-Za-z]:)?/[\w.@+~%-]+(?:/[\w.@+~%-]+)*/?
+          |
+          [A-Za-z]:\\[\w.@+~%-]+(?:\\[\w.@+~%-]+)*\\?
+        )
+      }x
+      PATH_ERROR_PREFIXES = [
+        "Path traversal attempt blocked:",
+        "Path must stay within workspace root:",
+        PATH_ERROR_MESSAGE
+      ].freeze
 
       module_function
 
@@ -85,16 +105,39 @@ module Rubik
         defined?(Rubik::Redactor) && Rubik::Redactor.respond_to?(:redact) ? Rubik::Redactor.redact(text) : text
       end
 
+      # Scrubs absolute filesystem paths and file:// URIs from arbitrary text,
+      # preserving relative paths and ordinary URL path segments.
+      def redact_paths(text)
+        text.to_s.gsub(ABSOLUTE_PATH_PATTERN, PATH_MARKER)
+      end
+
       # Single redaction point for exception text leaving the process via
       # SSE payloads, JSON errors, or logs: first line only (no multi-line
-      # dumps or backtraces), secret-shaped substrings masked, bounded.
+      # dumps or backtraces), secret-shaped substrings masked, absolute
+      # paths scrubbed, bounded.
       def redact_error_message(error, limit: 300)
         safe_limit = limit.nil? || !limit.respond_to?(:to_i) ? 300 : limit.to_i.clamp(0, 300)
         raw = (error.respond_to?(:message) ? error.message.to_s : error.to_s).dup.force_encoding(Encoding::UTF_8).scrub
-        first_line = raw.lines.first.to_s.strip
+        first_line = raw.lines.first.to_s.delete("\0").strip
         first_line = error.class.name.to_s if first_line.empty? && !error.is_a?(String)
 
-        redact_text(first_line).to_s[0, safe_limit].to_s
+        redact_paths(redact_text(first_line))[0, safe_limit].to_s
+      end
+
+      # User-facing error text: replaces upstream path/validation failures
+      # with a generic message and applies redact_error_message to everything
+      # else so no absolute filesystem path or secret reaches the browser.
+      def error_message_for(error, limit: 300)
+        return PATH_ERROR_MESSAGE if path_error?(error)
+
+        redact_error_message(error, limit: limit)
+      end
+
+      def path_error?(error)
+        return true if defined?(Rubik::Buffer::InvalidPathError) && error.is_a?(Rubik::Buffer::InvalidPathError)
+
+        text = redact_error_message(error, limit: 300)
+        PATH_ERROR_PREFIXES.any? { |prefix| text.start_with?(prefix) }
       end
 
       def normalize_key(key)

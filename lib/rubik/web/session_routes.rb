@@ -255,9 +255,9 @@ module Rubik
       def with_session_errors(argument_error_status: 400)
         yield
       rescue ArgumentError => e
-        error_response(argument_error_status, e.message)
+        error_response(argument_error_status, e)
       rescue HistoryService::SessionNotFoundError => e
-        error_response(404, e.message)
+        error_response(404, e)
       rescue ApprovalBroker::NotFoundError
         error_response(404, "Approval not found")
       rescue ApprovalBroker::AlreadyResolvedError
@@ -267,12 +267,12 @@ module Rubik
       rescue Session::DisposedError
         error_response(410, "Session disposed")
       rescue HistoryService::InvalidSessionIdError, Rubik::Error => e
-        error_response(400, e.message)
+        error_response(400, e)
       end
 
       def error_response(status, message)
         response.status = status
-        { error: PayloadSanitizer.redact_text(message.to_s)[0, 300].to_s }
+        { error: PayloadSanitizer.error_message_for(message) }
       end
     end
   end
