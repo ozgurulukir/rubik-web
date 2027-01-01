@@ -1,0 +1,92 @@
+    <aside id="sidebar" class="pane pane-sidebar" aria-label="Workspace sidebar">
+      <header class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
+              <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+              <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.5"/>
+              <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.88"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">Rubik</span>
+            <span class="brand-tagline">Your AI coding partner</span>
+          </span>
+        </div>
+        <div class="header-controls">
+          <button type="button" id="btn-theme-toggle" class="btn-icon" aria-label="Toggle color theme" aria-pressed="false" title="Toggle theme"></button>
+          <button type="button" id="btn-collapse-sidebar" class="btn-icon" aria-label="Collapse sidebar" title="Toggle sidebar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="sidebar-top-actions">
+        <button type="button" id="btn-new-session" class="btn-new-chat"
+                hx-post="/sessions/<%= h(session_id) %>/partials/sessions/new"
+                hx-swap="none"
+                hx-disable="this">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New conversation</span>
+        </button>
+
+        <button type="button" id="btn-open-palette" class="btn-palette-hint" aria-haspopup="dialog">
+          <span>Quick actions</span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <div class="workspace-pill" title="<%= h(workspace_root) %>">
+          <svg class="workspace-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+          <div class="workspace-meta">
+            <span class="workspace-label">Workspace</span>
+            <span class="workspace-name"><%= h(workspace_name) %></span>
+            <span id="workspace-root" class="workspace-path"><%= h(workspace_root) %></span>
+          </div>
+        </div>
+        <span id="active-model" class="sr-only"><%= h(active_model) %></span>
+      </div>
+
+      <div class="sidebar-scroll">
+        <section class="sidebar-group sidebar-history">
+          <div class="section-header">
+            <h2 class="section-title">Conversations</h2>
+          </div>
+          <div class="history-search-wrap">
+            <svg class="history-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="history-search" name="q" class="history-search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off"
+                   hx-get="/sessions/<%= h(session_id) %>/partials/history"
+                   hx-trigger="input changed delay:200ms, search"
+                   hx-target="#session-history-list"
+                   hx-swap="innerHTML"
+                   hx-sync="#session-history-list:replace"
+                   hx-include="#history-viewing-id">
+            <input type="hidden" id="history-viewing-id" name="viewing" value="<%= h(session_id) %>">
+          </div>
+          <ul id="session-history-list" class="nav-list history-list"
+              hx-get="/sessions/<%= h(session_id) %>/partials/history"
+              hx-trigger="load, rubik:refresh-history from:document"
+              hx-include="#history-search, #history-viewing-id"
+              hx-target="this"
+              hx-swap="innerHTML"
+              hx-sync="this:queue last">
+            <li class="list-empty">No past conversations</li>
+          </ul>
+          <span id="history-results-live" class="sr-only" aria-live="polite"></span>
+        </section>
+
+        <section class="sidebar-group sidebar-files hidden" id="sidebar-staged-group">
+          <div class="section-header">
+            <h2 class="section-title">Ready to review <span id="dirty-count" class="count-chip">0</span></h2>
+          </div>
+          <ul id="dirty-files-list" class="nav-list">
+            <li class="list-empty">Clean working buffer</li>
+          </ul>
+        </section>
+      </div>
+
+      <footer class="sidebar-footer">
+        <span id="sse-status" class="connection-badge status-connecting" aria-live="polite">Connecting</span>
+        <span class="sidebar-footer-note">Private · runs on your machine</span>
+      </footer>
+    </aside>

@@ -1,0 +1,99 @@
+    <aside id="diff-pane" class="pane pane-diff" aria-label="Changes and subagents">
+      <header class="pane-header diff-header">
+        <div class="pane-tabs" role="tablist" aria-label="Review panel">
+          <button type="button" id="tab-changes" class="pane-tab active" role="tab" aria-selected="true" aria-controls="changes-panel">
+            <span>Changes</span>
+            <span id="diff-file-count" class="count-chip">0</span>
+          </button>
+          <button type="button" id="tab-subagents" class="pane-tab" role="tab" aria-selected="false" aria-controls="subagents-panel" tabindex="-1">
+            <span>Subagents</span>
+            <span id="subagents-tab-count" class="count-chip hidden">0</span>
+          </button>
+          <button type="button" id="tab-tasks" class="pane-tab" role="tab" aria-selected="false" aria-controls="tasks-panel" tabindex="-1">
+            <span>Tasks</span>
+            <span id="tasks-tab-count" class="count-chip hidden">0</span>
+          </button>
+          <button type="button" id="tab-diagnostics" class="pane-tab" role="tab" aria-selected="false" aria-controls="diagnostics-panel" tabindex="-1">
+            <span>Diagnostics</span>
+          </button>
+        </div>
+        <div class="header-controls">
+          <div id="diff-view-controls" class="segmented-control" role="group" aria-label="Diff view mode">
+            <button type="button" id="btn-diff-unified" class="seg-btn active" aria-label="Unified diff view" aria-pressed="true">Unified</button>
+            <button type="button" id="btn-diff-sbs" class="seg-btn" aria-label="Side-by-side diff view" aria-pressed="false">Split</button>
+          </div>
+          <button type="button" id="btn-close-diff" class="btn-icon" aria-label="Close panel" title="Close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </header>
+
+<%= partial("changes_panel", session_id: session_id, buffer_recovery_html: buffer_recovery_html) -%>
+
+      <div id="subagents-panel" role="tabpanel" aria-labelledby="tab-subagents" class="hidden">
+        <div class="subagents-toolbar">
+          <span id="subagents-live-summary" class="subagents-live-summary">No subagents yet</span>
+          <button type="button" id="btn-refresh-subagents" class="btn btn-ghost btn-sm" aria-label="Refresh subagents"
+                  hx-get="/sessions/<%= h(session_id) %>/partials/subagents"
+                  hx-include="#subagent-selected-id"
+                  hx-target="#subagent-detail"
+                  hx-swap="innerHTML"
+                  hx-sync="#subagent-detail:replace">Refresh</button>
+        </div>
+        <input type="hidden" id="subagent-selected-id" name="selected" value="">
+        <div id="subagent-tabs" class="subagent-tabs hidden" role="group" aria-label="Subagents in this session"></div>
+        <div id="subagent-detail" class="subagent-detail"
+             hx-get="/sessions/<%= h(session_id) %>/partials/subagents"
+             hx-include="#subagent-selected-id"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:queue last"
+             hx-trigger="load, every 3s, rubik:refresh-subagents from:document, subagent_started from:document, subagent_state_changed from:document, subagent_completed from:document, subagent_error_paused from:document, subagent_message_to_parent from:document, unit_state_changed from:document, subagent_budget_exhausted from:document, subagent_context_compacted from:document, subagent_auto_apply_failed from:document, subagent_question from:document">
+          <div class="diff-empty">
+            <div class="diff-empty-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div class="diff-empty-title">No subagents yet</div>
+            <div class="diff-empty-sub">When Rubik delegates a task, you'll follow its progress here — live, from the moment it starts.</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tasks-panel" role="tabpanel" aria-labelledby="tab-tasks" class="hidden">
+        <div class="status-toolbar">
+          <span id="tasks-summary" class="status-live-summary">No background tasks</span>
+          <button type="button" id="btn-refresh-tasks" class="btn btn-ghost btn-sm" aria-label="Refresh tasks"
+                  hx-get="/sessions/<%= h(session_id) %>/partials/tasks"
+                  hx-target="#tasks-list"
+                  hx-swap="innerHTML"
+                  hx-sync="#tasks-list:replace">Refresh</button>
+        </div>
+        <div id="tasks-list" class="status-list"
+             hx-get="/sessions/<%= h(session_id) %>/partials/tasks"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:replace"
+             hx-trigger="load, every 3s, rubik:refresh-status from:document">
+          <div class="status-empty">No background tasks in this session.</div>
+        </div>
+      </div>
+
+      <div id="diagnostics-panel" role="tabpanel" aria-labelledby="tab-diagnostics" class="hidden">
+        <div class="status-toolbar">
+          <span id="dmesg-summary" class="status-live-summary">No diagnostics yet</span>
+          <button type="button" id="btn-refresh-dmesg" class="btn btn-ghost btn-sm" aria-label="Refresh diagnostics"
+                  hx-get="/sessions/<%= h(session_id) %>/partials/dmesg"
+                  hx-target="#dmesg-list"
+                  hx-swap="innerHTML"
+                  hx-sync="#dmesg-list:replace">Refresh</button>
+        </div>
+        <div id="dmesg-list" class="status-log-list"
+             hx-get="/sessions/<%= h(session_id) %>/partials/dmesg"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:replace"
+             hx-trigger="load, every 3s, rubik:refresh-status from:document">
+          <div class="status-empty">No kernel diagnostics recorded yet.</div>
+        </div>
+      </div>
+    </aside>

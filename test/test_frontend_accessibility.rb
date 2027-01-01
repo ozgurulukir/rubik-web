@@ -106,10 +106,13 @@ class TestFrontendAccessibility < Minitest::Test
     assert_includes timeline, "els.btnStop.focus()"
 
     erb = File.read(File.expand_path("../views/index.erb", __dir__))
+    sidebar_erb = File.read(File.expand_path("../views/partials/_sidebar.erb", __dir__))
+    stream_pane_erb = File.read(File.expand_path("../views/partials/_stream_pane.erb", __dir__))
+    page_footer_erb = File.read(File.expand_path("../views/partials/_page_footer.erb", __dir__))
     assert_match(%r{/js/theme-bootstrap\.js\?v=<%= h\(asset_version\) %>}, erb)
-    assert_includes erb, 'aria-describedby="composer-hint"'
-    assert_includes erb, 'id="history-results-live"'
-    assert_includes erb, 'id="confirm-live-region"'
+    assert_includes stream_pane_erb, 'aria-describedby="composer-hint"'
+    assert_includes sidebar_erb, 'id="history-results-live"'
+    assert_includes page_footer_erb, 'id="confirm-live-region"'
     assert erb.index("theme-bootstrap.js") < erb.index("/app.css"),
            "Expected theme bootstrap to load before the main stylesheet (no FOUC)"
     favicon_line = erb.lines.find { |line| line.include?('rel="icon"') }

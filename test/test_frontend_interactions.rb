@@ -313,19 +313,20 @@ class TestFrontendInteractions < Minitest::Test
   def test_history_and_conflict_live_regions_use_inner_html_oob
     views_root = File.expand_path("../views", __dir__)
     public_root = File.expand_path("../public/js", __dir__)
-    index_erb = File.read(File.join(views_root, "index.erb"))
+    sidebar_erb = File.read(File.join(views_root, "partials", "_sidebar.erb"))
+    changes_panel_erb = File.read(File.join(views_root, "partials", "_changes_panel.erb"))
     history_erb = File.read(File.join(views_root, "partials", "_history.erb"))
     buffer_erb = File.read(File.join(views_root, "partials", "_buffer_panel.erb"))
     buffer_js = File.read(File.join(public_root, "buffer.js"))
     main_js = File.read(File.join(public_root, "main.js"))
 
-    assert_includes index_erb, '<span id="history-results-live" class="sr-only" aria-live="polite"></span>'
+    assert_includes sidebar_erb, '<span id="history-results-live" class="sr-only" aria-live="polite"></span>'
     assert_includes history_erb,
                     '<span id="history-results-live" class="sr-only" aria-live="polite" hx-swap-oob="innerHTML"><span><%= h(announcement) %></span></span>'
     refute_includes history_erb, 'hx-swap-oob="true"'
 
-    assert_includes index_erb, '<div id="conflict-banner" role="alert">'
-    assert_includes index_erb, '<div class="conflict-banner hidden">'
+    assert_includes changes_panel_erb, '<div id="conflict-banner" role="alert">'
+    assert_includes changes_panel_erb, '<div class="conflict-banner hidden">'
     conflict_oob = buffer_erb.lines.find { |line| line.include?('id="conflict-banner"') }
     assert_includes conflict_oob, 'hx-swap-oob="innerHTML"'
     refute_includes conflict_oob, 'hx-swap-oob="true"'
@@ -349,19 +350,20 @@ class TestFrontendInteractions < Minitest::Test
   # swaps) instead of being replaced by outerHTML.
   def test_live_region_containers_persist_across_goal_and_quality_updates
     views_root = File.expand_path("../views", __dir__)
-    index_erb = File.read(File.join(views_root, "index.erb"))
+    stream_pane_erb = File.read(File.join(views_root, "partials", "_stream_pane.erb"))
+    changes_panel_erb = File.read(File.join(views_root, "partials", "_changes_panel.erb"))
     goal_erb = File.read(File.join(views_root, "partials", "_goal_banner.erb"))
     quality_erb = File.read(File.join(views_root, "partials", "_quality_actions.erb"))
 
-    goal_tag = index_erb.lines.drop_while { |line| !line.include?('<div id="goal-banner"') }.take_while { |line| !line.include?("hx-trigger=") }.join
-    refute_empty goal_tag, "Expected #goal-banner container in index.erb"
+    goal_tag = stream_pane_erb.lines.drop_while { |line| !line.include?('<div id="goal-banner"') }.take_while { |line| !line.include?("hx-trigger=") }.join
+    refute_empty goal_tag, "Expected #goal-banner container in _stream_pane.erb"
     assert_includes goal_tag, 'role="status" aria-live="polite"'
     assert_includes goal_tag, 'hx-target="this"'
     assert_includes goal_tag, 'hx-swap="innerHTML"'
     refute_includes goal_tag, 'hx-swap="outerHTML"'
 
-    cancel_tag = index_erb.lines.grep(/id="btn-goal-cancel"/).join +
-                 index_erb.lines.drop_while { |line| !line.include?('id="btn-goal-cancel"') }.take(4).join
+    cancel_tag = stream_pane_erb.lines.grep(/id="btn-goal-cancel"/).join +
+                 stream_pane_erb.lines.drop_while { |line| !line.include?('id="btn-goal-cancel"') }.take(4).join
     refute_empty cancel_tag
     assert_includes cancel_tag, 'hx-target="#goal-banner"'
     assert_includes cancel_tag, 'hx-swap="innerHTML"'
@@ -371,12 +373,12 @@ class TestFrontendInteractions < Minitest::Test
     assert_match(/<div class="goal-banner<%= active \? "" : " hidden" %>">/, goal_erb)
     assert_includes goal_erb, 'hx-swap="innerHTML"'
 
-    quality_lines = index_erb.lines.each_with_index.select { |line, _| line.include?('id="btn-quality-') }
-                             .flat_map { |(_, idx)| index_erb.lines[idx, 6] }.join
+    quality_lines = changes_panel_erb.lines.each_with_index.select { |line, _| line.include?('id="btn-quality-') }
+                                     .flat_map { |(_, idx)| changes_panel_erb.lines[idx, 6] }.join
     assert_equal 3, quality_lines.scan('id="btn-quality-').length
     assert_equal 3, quality_lines.scan('hx-swap="none"').length
     refute_includes quality_lines, 'hx-swap="outerHTML"'
-    assert_includes index_erb, '<span id="quality-status" class="buffer-control-hint" aria-live="polite"></span>'
+    assert_includes changes_panel_erb, '<span id="quality-status" class="buffer-control-hint" aria-live="polite"></span>'
     assert_includes quality_erb, 'id="quality-status" class="buffer-control-hint" aria-live="polite" hx-swap-oob="innerHTML"'
 
     get "/", {}, { "HTTP_HOST" => "localhost:4567" }

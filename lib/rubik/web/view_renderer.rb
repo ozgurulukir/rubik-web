@@ -62,7 +62,8 @@ module Rubik
 
         def initialize(session_id:, workspace_root:, active_model:, csrf_token:, asset_version:,
                        workspace_id: nil, buffer_recovery_html: "",
-                       goal_mode_title: PartialPresenters::GOAL_MODE_MANUAL_TITLE, goal_mode_staged_only: true)
+                       goal_mode_title: PartialPresenters::GOAL_MODE_MANUAL_TITLE, goal_mode_staged_only: true,
+                       partial_renderer: nil)
           @session_id = session_id.to_s
           @workspace_root = workspace_root.to_s
           @workspace_id = (workspace_id || SessionManager.workspace_id_for(@workspace_root)).to_s
@@ -73,10 +74,18 @@ module Rubik
           @buffer_recovery_html = buffer_recovery_html.to_s
           @goal_mode_title = goal_mode_title.to_s
           @goal_mode_staged_only = goal_mode_staged_only == true
+          @partial_renderer = partial_renderer
         end
 
         def h(value)
           Rack::Utils.escape_html(value.to_s)
+        end
+
+        # Render a nested partial from the index template (e.g. sidebar, stream pane).
+        def partial(name, locals = {})
+          raise "Nested partial rendering is unavailable" unless @partial_renderer
+
+          @partial_renderer.render_partial(name, locals)
         end
 
         def template_binding
@@ -103,7 +112,8 @@ module Rubik
           asset_version: asset_version,
           buffer_recovery_html: buffer_recovery_html,
           goal_mode_title: goal_mode_title,
-          goal_mode_staged_only: recovery_locals[:model_can_apply] != true
+          goal_mode_staged_only: recovery_locals[:model_can_apply] != true,
+          partial_renderer: self
         )
         @index_template.result(ctx.template_binding)
       end

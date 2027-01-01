@@ -1,0 +1,96 @@
+      <div id="changes-panel" role="tabpanel" aria-labelledby="tab-changes">
+      <div class="diff-toolbar">
+        <div class="diff-toolbar-meta" id="diff-stats">Nothing staged in buffer — review before applying</div>
+        <div class="diff-toolbar-actions">
+          <button type="button" id="btn-discard-all" class="btn btn-ghost-danger btn-sm" aria-label="Discard all staged changes"
+                  data-confirm-discard="true"
+                  hx-post="/sessions/<%= h(session_id) %>/partials/buffer/discard"
+                  hx-target="#diff-files-strip"
+                  hx-swap="innerHTML"
+                  hx-sync="#diff-files-strip:queue last"
+                  hx-disable="this" disabled>Discard all</button>
+          <button type="button" id="btn-apply-all" class="btn btn-success btn-sm" aria-label="Save all staged changes"
+                  hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+                  hx-vals='{"force":"false"}'
+                  hx-target="#diff-files-strip"
+                  hx-swap="innerHTML"
+                  hx-sync="#diff-files-strip:queue last"
+                  hx-disable="this" disabled>Save all</button>
+        </div>
+      </div>
+
+      <div class="buffer-controls" aria-label="Buffer recovery and quality actions">
+        <div id="buffer-recovery" class="buffer-control-row"
+             hx-get="/sessions/<%= h(session_id) %>/partials/buffer_recovery"
+             hx-include="#buffer-snapshot-select"
+             hx-target="this"
+             hx-swap="innerHTML"
+             hx-sync="this:queue last"
+             hx-trigger="rubik:refresh-buffer-recovery from:document, buffer_updated from:document">
+<%= buffer_recovery_html %>
+        </div>
+        <div class="buffer-control-row">
+          <div class="buffer-control-group" role="group" aria-label="Quality actions">
+            <button type="button" id="btn-quality-test" class="btn btn-ghost btn-xs" aria-label="Run test suite"
+                    hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
+                    hx-vals='{"action":"test"}'
+                    hx-target="#quality-status"
+                    hx-swap="none"
+                    hx-sync="#quality-status:replace"
+                    hx-disable="this">Test</button>
+            <button type="button" id="btn-quality-lint" class="btn btn-ghost btn-xs" aria-label="Check syntax of staged files"
+                    hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
+                    hx-vals='{"action":"lint"}'
+                    hx-target="#quality-status"
+                    hx-swap="none"
+                    hx-sync="#quality-status:replace"
+                    hx-disable="this">Lint</button>
+            <button type="button" id="btn-quality-format" class="btn btn-ghost btn-xs" aria-label="Format staged Ruby files"
+                    hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
+                    hx-vals='{"action":"format"}'
+                    hx-target="#quality-status"
+                    hx-swap="none"
+                    hx-sync="#quality-status:replace"
+                    hx-disable="this">Format</button>
+          </div>
+          <span id="quality-status" class="buffer-control-hint" aria-live="polite"></span>
+        </div>
+        <pre id="quality-output" class="quality-output hidden" aria-label="Quality action output"></pre>
+      </div>
+
+      <div id="diff-files-strip" class="diff-files-strip hidden" aria-label="Staged files"
+           hx-get="/sessions/<%= h(session_id) %>/partials/buffer"
+           hx-target="this"
+           hx-swap="innerHTML"
+           hx-sync="this:queue last"
+           hx-trigger="load, rubik:refresh-buffer-panel from:document, buffer_updated from:document"></div>
+
+      <div id="conflict-banner" role="alert">
+        <div class="conflict-banner hidden">
+          <div class="conflict-title">This file changed on disk</div>
+          <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
+          <ul id="conflict-list" class="conflict-list"></ul>
+          <div class="conflict-actions">
+            <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+                  hx-target="#diff-files-strip"
+                  hx-swap="innerHTML"
+                  hx-sync="#diff-files-strip:queue last"
+                  hx-disable="find button[type=submit]">
+              <input type="hidden" name="force" value="true">
+              <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
+            </form>
+            <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="diff-viewer" class="diff-viewer">
+        <div class="diff-empty">
+          <div class="diff-empty-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
+          </div>
+          <div class="diff-empty-title">No staged buffer changes</div>
+          <div class="diff-empty-sub">Shows pending virtual buffer edits before they touch disk (active when Auto-apply is Manual).</div>
+        </div>
+      </div>
+      </div>

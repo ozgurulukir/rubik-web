@@ -49,19 +49,23 @@ class TestFrontendHtmxPartials < Minitest::Test
     end
 
     index_erb = File.read(File.join(views_root, "index.erb"))
+    sidebar_erb = File.read(File.join(views_root, "partials", "_sidebar.erb"))
+    stream_pane_erb = File.read(File.join(views_root, "partials", "_stream_pane.erb"))
+    review_pane_erb = File.read(File.join(views_root, "partials", "_review_pane.erb"))
+    changes_panel_erb = File.read(File.join(views_root, "partials", "_changes_panel.erb"))
     assert_includes index_erb, 'data-workspace-id="<%= h(workspace_id) %>"'
     assert_includes index_erb, 'data-session-id="<%= h(session_id) %>"'
     assert_includes index_erb, 'id="sse-bridge"'
     assert_includes index_erb, 'hx-sse:connect="/sessions/<%= h(session_id) %>/events"'
-    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/turns"'
-    assert_includes index_erb, 'hx-disable="find button[type=submit]"'
-    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/models"'
-    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/cancel"'
-    assert_includes index_erb, 'id="buffer-recovery"'
-    assert_includes index_erb, 'hx-trigger="rubik:refresh-buffer-recovery from:document, buffer_updated from:document"'
-    assert_includes index_erb, 'hx-trigger="load, every 3s, rubik:refresh-status from:document"'
-    assert_includes index_erb, 'hx-sync="this:replace"'
-    buffer_recovery_tag = index_erb[/<div id="buffer-recovery".*?hx-trigger="[^"]+">/m]
+    assert_includes stream_pane_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/turns"'
+    assert_includes stream_pane_erb, 'hx-disable="find button[type=submit]"'
+    assert_includes stream_pane_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/models"'
+    assert_includes stream_pane_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/cancel"'
+    assert_includes changes_panel_erb, 'id="buffer-recovery"'
+    assert_includes changes_panel_erb, 'hx-trigger="rubik:refresh-buffer-recovery from:document, buffer_updated from:document"'
+    assert_includes review_pane_erb, 'hx-trigger="load, every 3s, rubik:refresh-status from:document"'
+    assert_includes review_pane_erb, 'hx-sync="this:replace"'
+    buffer_recovery_tag = changes_panel_erb[/<div id="buffer-recovery".*?hx-trigger="[^"]+">/m]
     refute_nil buffer_recovery_tag
     assert_includes buffer_recovery_tag, 'hx-sync="this:queue last"'
     refute_includes buffer_recovery_tag, 'hx-sync="this:replace"'
@@ -132,7 +136,7 @@ class TestFrontendHtmxPartials < Minitest::Test
     refute_nil sse_bridge_tag
     assert_includes sse_bridge_tag, 'hx-config="sse.pauseOnBackground:false"'
 
-    subagent_detail_tag = index_erb[/<div id="subagent-detail".*?hx-trigger="[^"]+">/m]
+    subagent_detail_tag = review_pane_erb[/<div id="subagent-detail".*?hx-trigger="[^"]+">/m]
     refute_nil subagent_detail_tag
     assert_includes subagent_detail_tag, "subagent_started from:document"
     assert_includes subagent_detail_tag, "subagent_state_changed from:document"
@@ -163,16 +167,26 @@ class TestFrontendHtmxPartials < Minitest::Test
     tool_card_erb = File.read(File.expand_path("../views/partials/_tool_card.erb", __dir__))
     assert_includes tool_card_erb, 'data-hydrated="true"'
 
-    assert_includes index_erb, 'hx-trigger="input changed delay:200ms, search"'
-    assert_includes index_erb, 'id="btn-new-session"'
-    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/sessions/new"'
-    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/subagents"'
-    assert_includes index_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"'
-    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/goal"'
-    assert_includes index_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/buffer"'
+    assert_includes sidebar_erb, 'hx-trigger="input changed delay:200ms, search"'
+    assert_includes sidebar_erb, 'id="btn-new-session"'
+    assert_includes sidebar_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/sessions/new"'
+    assert_includes review_pane_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/subagents"'
+    assert_includes changes_panel_erb, 'hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"'
+    assert_includes stream_pane_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/goal"'
+    assert_includes changes_panel_erb, 'hx-get="/sessions/<%= h(session_id) %>/partials/buffer"'
 
     pane_js = File.read(File.expand_path("../public/js/pane.js", __dir__))
     refute_includes pane_js, "subagentPollTimer"
     refute_includes pane_js, "setInterval"
+  end
+
+  def test_index_and_partials_stay_within_line_guideline
+    views_root = File.expand_path("../views", __dir__)
+    templates = [File.join(views_root, "index.erb")] + Dir.glob(File.join(views_root, "partials", "*.erb"))
+
+    templates.each do |path|
+      lines = File.readlines(path).length
+      assert_operator lines, :<=, 300, "#{File.basename(path)} exceeds the 300-line guideline (#{lines} lines)"
+    end
   end
 end
