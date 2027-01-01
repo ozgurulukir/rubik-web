@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Bounded `rubik` dependency to `~> 0.28.0` and synced all compatibility docs.** The gemspec previously allowed any
+  `rubik >= 0.28.0` while user-facing docs still advertised `>= 0.26.0`, which could load a runtime lacking the
+  `Rubik::Events::SUBAGENT_AUTO_APPLIED` contract used by `SessionEvents`. Follows the `rubik 0.27.0` completion-time
+  `applied_files` payload and `rubik 0.28.0` mid-run `AutoApply.report_applied` / `SUBAGENT_AUTO_APPLIED` event.
+
+### Security
+
+- **Scrub `--token` from argv and the process title after CLI parsing**, and document `RUBIK_WEB_TOKEN` as the preferred
+  token source in quickstarts so secrets are not exposed in `/proc/<pid>/cmdline` at startup.
+- **Package `SECURITY.md` in the built gem** so installed copies ship the vulnerability reporting policy.
+
+### Fixed
+
+- **CLI bind failures now exit cleanly with an actionable message.** `SystemCallError` (for example `EADDRINUSE` from
+  Puma) is rescued with a `Cannot bind ... To fix, ...` warning instead of dumping a Ruby backtrace.
+- **CLI help and version no longer load the full runtime stack.** `bin/rubik-web` requires only the version and request
+  size limit before parsing options, so `--help` / `--version` stay fast and work even when runtime dependencies are
+  unavailable.
+
 ## [0.6.1] - 2026-12-29
 
 ### Fixed

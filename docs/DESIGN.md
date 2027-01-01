@@ -27,7 +27,7 @@ frontend assets) while exercising `rubik`'s programmatic embedding API as a firs
 
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Agent Runtime** | `rubik` (`>= 0.26.0`) | Embedded directly in-process via public Ruby API |
+| **Agent Runtime** | `rubik` (`~> 0.28.0`) | Embedded directly in-process via public Ruby API |
 | **Web Framework** | **Roda 3** (`~> 3.111`) | Minimal footprint, routing tree, built-in `:streaming`, `:json`, `:render`, `:public`, `:route_csrf` plugins |
 | **App Server** | **Puma 8** (`~> 8.2`) | Multi-threaded pure Ruby server; does not install a global `Fiber.set_scheduler`, preserving `Rubik::Concurrency::Boundary` |
 | **Security Middleware** | `rack-protection` | `Rack::Protection::HostAuthorization` prevents DNS rebinding attacks against `localhost` |
@@ -236,7 +236,7 @@ partial endpoints.
 
 ## 6. Upstream `rubik` API Enhancements
 
-`rubik-web` runs on `rubik >= 0.26.0` without monkey-patching internals. Missing embedder contracts are tracked via the
+`rubik-web` runs on `rubik ~> 0.28.0` without monkey-patching internals. Missing embedder contracts are tracked via the
 Upstream API Gap Issue Workflow in [AGENTS.md](../AGENTS.md):
 
 1. Cooperative cancellation token for `Rubik::Orchestrator::Loop#run` — upstream `ozgurulukir/rubik#1252`, follow-up

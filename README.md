@@ -11,7 +11,7 @@
 `rubik-web` is a standalone, zero-build, pure-Ruby Web UI gem for the [Rubik](https://github.com/ozgurulukir/rubik) AI
 coding agent runtime.
 
-Built on **Roda 3 + Puma 8 + Rack 3 SSE + diff2html**, it embeds `rubik` (`>= 0.26.0`) directly in-process
+Built on **Roda 3 + Puma 8 + Rack 3 SSE + diff2html**, it embeds `rubik` (`~> 0.28.0`) directly in-process
 via its public Ruby API — with no Node.js, no npm, no asset bundler, and no runtime CDN dependencies.
 
 ![rubik-web chat workspace UI (dark theme)](website/content/assets/screenshots/rubik-web-ui.png)
@@ -53,9 +53,13 @@ bundle exec bin/rubik-web
 # Target a specific workspace and port
 bundle exec bin/rubik-web --root ~/Projects/my-app --port 4567
 
-# Remote binding (explicitly requires both --allow-remote and --token)
-bundle exec bin/rubik-web --host 0.0.0.0 --port 4567 --allow-remote --token YOUR_SECRET_TOKEN
+# Remote binding (prefer the env var so the token is not passed on the command line)
+RUBIK_WEB_TOKEN='YOUR_SECRET_TOKEN' \
+  bundle exec bin/rubik-web --host 0.0.0.0 --port 4567 --allow-remote
 ```
+
+`--token TOKEN` is also accepted, but command-line arguments are visible in `/proc/<pid>/cmdline`; prefer `RUBIK_WEB_TOKEN`
+for remote deployments.
 
 Open `http://127.0.0.1:4567` in your browser.
 
@@ -67,7 +71,7 @@ Open `http://127.0.0.1:4567` in your browser.
 | `--host HOST` | Bind address | `127.0.0.1` |
 | `--port PORT` | Port number | `4567` |
 | `--allow-remote` | Allow binding to non-loopback interfaces (requires `--token` or `RUBIK_WEB_TOKEN`) | `false` |
-| `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`) | `RUBIK_WEB_TOKEN` |
+| `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`; prefer the env var to avoid argv exposure) | `RUBIK_WEB_TOKEN` |
 | `--open` | Open the web UI in the default browser | `false` |
 | `--allow-unsafe-tools` | Opt in to runtime synthesis / REPL tools (see `docs/TOOL_POLICY.md`) | `false` |
 | `-v`, `--version` | Show gem version and exit | — |
@@ -117,7 +121,8 @@ Open `http://127.0.0.1:4567` in your browser.
 ## Security Boundaries
 
 - **Loopback-only by default:** Binds to `127.0.0.1` and refuses non-loopback hosts unless both `--allow-remote` and a
-  token (`--token` or `RUBIK_WEB_TOKEN`) are provided.
+  token (`RUBIK_WEB_TOKEN` preferred, or `--token`) are provided. Tokens passed via `--token` are scrubbed from argv and
+  the process title after parsing, but the environment variable avoids exposing them in `/proc/<pid>/cmdline` at startup.
 - **Remote browser authentication:** With remote binding enabled, requests accept `Authorization: Bearer <TOKEN>` or an
   HMAC-signed, expiring `HttpOnly` cookie obtained from the CSRF-guarded `/auth` login form (`SameSite=Strict`, `Secure`
   on HTTPS). The raw token is never stored in cookies, HTML, or logs.

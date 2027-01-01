@@ -47,7 +47,10 @@ The server binds to `127.0.0.1:4567` with no authentication middleware. This is 
 Non-loopback binding is refused unless **both** conditions hold:
 
 - `--allow-remote` is passed, and
-- a token is supplied via `--token TOKEN` or `RUBIK_WEB_TOKEN`.
+- a token is supplied via `RUBIK_WEB_TOKEN` (preferred) or `--token TOKEN`.
+
+Command-line arguments are readable via `/proc/<pid>/cmdline`, so `--token` is scrubbed from argv and the process title
+after parsing; using `RUBIK_WEB_TOKEN` avoids exposing the secret in argv at startup altogether.
 
 ```bash
 RUBIK_WEB_TOKEN='your-long-random-secret' \

@@ -2,7 +2,8 @@
 # frozen_string_literal: true
 
 require "optparse"
-require_relative "../lib/rubik/web"
+require_relative "../lib/rubik/web/version"
+require_relative "../lib/rubik/web/request_size_limit"
 
 options = {
   host: "127.0.0.1",
@@ -23,7 +24,13 @@ begin
     opts.on("--port PORT", Integer, "Port number (default: 4567)") { |v| options[:port] = v }
     opts.on("--root DIR", "Workspace root directory (default: current directory)") { |v| options[:root] = File.expand_path(v) }
     opts.on("--allow-remote", "Allow binding to non-loopback interfaces (requires RUBIK_WEB_TOKEN or --token)") { options[:allow_remote] = true }
-    opts.on("--token TOKEN", "Authentication token for --allow-remote (overrides RUBIK_WEB_TOKEN env var)") { |v| options[:auth_token] = v }
+    opts.on("--token TOKEN", "Authentication token (prefer RUBIK_WEB_TOKEN; --token exposes the value in argv)") do |v|
+      options[:auth_token] = v
+      # Scrub the process command line (/proc/<pid>/cmdline): OptionParser#parse!
+      # has already removed the switch and value, and assigning $0 overwrites
+      # the original argv buffer (NUL-padding the remainder on Linux).
+      $0 = "rubik-web"
+    end
     opts.on("--open", "Open the web UI in the default browser") { options[:open] = true }
     opts.on("--allow-unsafe-tools", "Opt in to runtime synthesis / REPL tools (see docs/TOOL_POLICY.md)") { options[:allow_unsafe_tools] = true }
     opts.on("--max-request-bytes BYTES", Integer, "Maximum request body size in bytes (default: #{Rubik::Web::RequestSizeLimit::DEFAULT_LIMIT})") { |v| options[:max_request_bytes] = v }
@@ -32,6 +39,8 @@ begin
       exit 0
     end
   end.parse!
+
+  require_relative "../lib/rubik/web"
 
   server = Rubik::Web::Server.new(
     host: options[:host],
@@ -49,4 +58,11 @@ rescue OptionParser::ParseError, ArgumentError => e
 end
 
 puts "rubik-web #{Rubik::Web::VERSION} — workspace: #{server.root} (#{server.url})"
-server.start
+
+begin
+  server.start
+rescue SystemCallError => e
+  warn "Cannot bind #{server.url} because #{e.message}. " \
+       "To fix, pass an available port via --port or stop the process already listening on #{server.host}:#{server.port}."
+  exit 1
+end

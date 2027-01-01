@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "rubygems"
 
 # Docs-consistency guards for issue #57: AGENTS.md section 2 must mirror the
 # real upstream coupling surface in lib/rubik/web/**, and docs/TOOL_POLICY.md
@@ -89,6 +90,28 @@ class TestDocsConsistency < Minitest::Test
     assert_includes source, "agent_caller: false"
     policy = read_doc("docs/TOOL_POLICY.md")
     assert_includes policy, "register_allow_cmd_command(@registry)"
+  end
+
+  RUBIK_REQUIREMENT_DOCS = [
+    "README.md",
+    "docs/DESIGN.md",
+    "website/content/index.md",
+    "website/content/docs/index.md",
+    "website/content/docs/getting-started.md",
+    "website/content/docs/architecture.md"
+  ].freeze
+
+  def test_documented_rubik_version_matches_gemspec
+    spec = Gem::Specification.load(File.join(ROOT, "rubik-web.gemspec"))
+    rubik = spec.dependencies.find { |dep| dep.name == "rubik" }
+    requirement = rubik.requirement.to_s
+
+    RUBIK_REQUIREMENT_DOCS.each do |doc|
+      text = read_doc(doc).gsub("&gt;", ">").gsub("&lt;", "<")
+      assert_includes text, requirement, "#{doc} must document rubik #{requirement}"
+      refute_match(/rubik[^\n]{0,15}>=\s*0\.2[67]\.0/, text,
+                   "#{doc} still advertises an older rubik floor")
+    end
   end
 
   private

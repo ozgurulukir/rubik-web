@@ -40,6 +40,7 @@ class TestGemspec < Minitest::Test
     assert_includes files, "public/css/tokens.css"
     assert_includes files, "README.md"
     assert_includes files, "CHANGELOG.md"
+    assert_includes files, "SECURITY.md"
 
     vendor_files = files.select { |path| path.start_with?("public/vendor/") }
     refute_empty vendor_files, "Expected public/vendor/* assets to be packaged"
@@ -58,5 +59,15 @@ class TestGemspec < Minitest::Test
       full_path = File.expand_path("../#{rel_path}", __dir__)
       assert File.file?(full_path), "Expected #{rel_path} to be a regular file"
     end
+  end
+
+  def test_gemspec_bounds_rubik_dependency_below_next_minor
+    rubik = @spec.dependencies.find { |dep| dep.name == "rubik" }
+    refute_nil rubik, "Expected a rubik runtime dependency"
+
+    assert_includes rubik.requirement.requirements.map(&:first), "~>",
+                    "Expected rubik dependency to be upper-bounded (e.g. ~> 0.28.0)"
+    assert rubik.requirement.satisfied_by?(Gem::Version.new("0.28.0"))
+    refute rubik.requirement.satisfied_by?(Gem::Version.new("0.29.0"))
   end
 end

@@ -16,7 +16,9 @@ Include:
 `rubik-web` is designed as a local-first web interface for the `rubik` AI coding agent runtime:
 
 - **Loopback binding by default:** Binds to `127.0.0.1` and rejects non-loopback hosts unless both `--allow-remote` and
-  a token (`--token` or `RUBIK_WEB_TOKEN`) are explicitly provided.
+  a token (`RUBIK_WEB_TOKEN` preferred, or `--token`) are explicitly provided. Prefer `RUBIK_WEB_TOKEN` over `--token`
+  because command-line arguments appear in `/proc/<pid>/cmdline` at startup; `--token` is scrubbed from argv and the
+  process title immediately after parsing.
 - **Remote browser authentication:** When a token is configured, `Rubik::Web::Server::BrowserAuth` accepts either
   `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL,
   `SameSite=Strict`, `Secure` when `rack.url_scheme == "https"`). Browsers obtain the cookie through the CSRF- and

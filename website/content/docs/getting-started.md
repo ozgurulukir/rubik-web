@@ -15,7 +15,7 @@ description: "Install rubik-web, configure a provider, launch the local server a
   `Rubik::Config` (for example `~/.rubik/config.yml` or provider environment variables). Configure at least one provider
   before starting a turn.
 
-Runtime gem dependencies are minimal: `puma ~> 8.2`, `rack-protection ~> 4.1`, `roda ~> 3.111`, and `rubik >= 0.26.0`.
+Runtime gem dependencies are minimal: `puma ~> 8.2`, `rack-protection ~> 4.1`, `roda ~> 3.111`, and `rubik ~> 0.28.0`.
 There is no Node.js, npm, yarn, pnpm, esbuild or webpack anywhere in the stack.
 
 ## Install
@@ -43,9 +43,12 @@ bundle exec bin/rubik-web
 # Target a specific workspace and port
 bundle exec bin/rubik-web --root ~/Projects/my-app --port 4567
 
-# Remote binding requires both --allow-remote and a token
-bundle exec bin/rubik-web --host 0.0.0.0 --port 4567 --allow-remote --token YOUR_SECRET_TOKEN
+# Remote binding requires both --allow-remote and a token (env var avoids argv exposure)
+RUBIK_WEB_TOKEN='YOUR_SECRET_TOKEN' \
+  bundle exec bin/rubik-web --host 0.0.0.0 --port 4567 --allow-remote
 ```
+
+`--token TOKEN` is also accepted, but its value is visible in `/proc/<pid>/cmdline`; prefer `RUBIK_WEB_TOKEN`.
 
 Open `http://127.0.0.1:4567` in your browser. Use `--open` to launch the default browser automatically once Puma starts.
 
@@ -57,7 +60,7 @@ Open `http://127.0.0.1:4567` in your browser. Use `--open` to launch the default
 | `--host HOST` | Bind address | `127.0.0.1` |
 | `--port PORT` | Port number | `4567` |
 | `--allow-remote` | Allow non-loopback binding (requires `--token` or `RUBIK_WEB_TOKEN`) | `false` |
-| `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`) | `RUBIK_WEB_TOKEN` |
+| `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`; prefer the env var to avoid argv exposure) | `RUBIK_WEB_TOKEN` |
 | `--open` | Open the Web UI in the default browser | `false` |
 | `--allow-unsafe-tools` | Opt in to runtime synthesis / REPL tools (local-only; see Tool Exposure Policy) | `false` |
 | `-v`, `--version` | Print gem version and exit | — |
