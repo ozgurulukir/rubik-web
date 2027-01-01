@@ -33,7 +33,7 @@ module Rubik
 
       def eviction_candidate_id_locked
         candidates = @sessions.reject do |id, session|
-          id == @default_id || session.disposed? || session.turn_active?
+          id == @default_id || session.disposed? || busy_session?(session)
         end
         return nil if candidates.empty?
 
@@ -66,9 +66,9 @@ module Rubik
             @sessions.delete(victim_id)
           end
 
-          # A turn may have started after the victim was selected but before
-          # disposal; put it back as MRU and try another candidate.
-          if victim.turn_active?
+          # A turn or background work may have started after the victim was
+          # selected but before disposal; put it back as MRU and try another.
+          if busy_session?(victim)
             restore_victim!(victim)
             next
           end
@@ -93,6 +93,21 @@ module Rubik
       end
 
       private
+
+      # A parked session with an active turn, running subagents/tasks, or
+      # pending approvals owns in-flight work that disposal would orphan.
+      # Session#status is the single source of truth for running counts (#92)
+      # so eviction protection and the status surface cannot diverge.
+      def busy_session?(session)
+        session.turn_active? || running_work?(session)
+      end
+
+      def running_work?(session)
+        state = session.status
+        state[:running_subagents].to_i.positive? ||
+          state[:running_tasks].to_i.positive? ||
+          state[:pending_approvals].to_i.positive?
+      end
 
       # Protects in-flight create ids from retention pruning: their snapshot
       # dir already exists on disk before the Session is registered.

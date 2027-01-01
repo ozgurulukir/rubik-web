@@ -53,6 +53,21 @@ class TestSessionCapacityAndDisposal < Minitest::Test
     Rubik::Web::SessionManager.const_set(:MAX_SESSIONS, original)
   end
 
+  def stub_running_work(session, **counts)
+    counts.each do |kind, value|
+      case kind
+      when :running_subagents
+        entry = Struct.new(:state).new("running")
+        session.subagent_supervisor.define_singleton_method(:list) { Array.new(value) { entry } }
+      when :running_tasks
+        task = Struct.new(:status).new("running")
+        session.task_manager.define_singleton_method(:list) { Array.new(value) { task } }
+      when :pending_approvals
+        session.approval_broker.define_singleton_method(:pending) { Array.new(value) { { id: "approval" } } }
+      end
+    end
+  end
+
   def test_create_evicts_least_recently_used_idle_session_at_cap
     with_cap(3) do
       first = @manager.create(id: "sess_1")
@@ -99,6 +114,59 @@ class TestSessionCapacityAndDisposal < Minitest::Test
     end
   end
 
+  # Issue #93: a parked session with in-flight subagents/tasks/approvals
+  # must never be silently reaped while an unprotected candidate exists.
+  def test_cap_skips_busy_parked_session_when_unprotected_candidate_exists
+    with_cap(3) do
+      @manager.create(id: "sess_1")
+      busy = @manager.create(id: "sess_2")
+      idle = @manager.create(id: "sess_3")
+      stub_running_work(busy, running_subagents: 1, running_tasks: 1, pending_approvals: 1)
+
+      fourth = @manager.create(id: "sess_4")
+
+      assert_equal "sess_4", fourth.id
+      assert_equal ["sess_1", "sess_2", "sess_4"], @manager.ids.sort
+      assert_predicate idle, :disposed?
+      refute_predicate busy, :disposed?
+      assert_equal "sess_1", @manager.default_session.id
+    end
+  end
+
+  def test_cap_raises_limit_error_when_each_running_work_kind_protects_parked_session
+    [:running_subagents, :running_tasks, :pending_approvals].each do |kind|
+      manager = Rubik::Web::SessionManager.new(default_root_dir: @workspace_dir)
+      with_cap(2) do
+        manager.create(id: "sess_1")
+        busy = manager.create(id: "sess_2")
+        stub_running_work(busy, kind => 1)
+
+        assert_raises(Rubik::Web::SessionManager::SessionLimitError) { manager.create(id: "sess_3") }
+        assert_equal ["sess_1", "sess_2"], manager.ids.sort
+        refute_predicate busy, :disposed?
+      end
+    ensure
+      manager&.dispose_all!
+    end
+  end
+
+  def test_cap_restores_selected_victim_if_work_starts_before_disposal
+    with_cap(2) do
+      @manager.create(id: "sess_1")
+      victim = @manager.create(id: "sess_2")
+      calls = 0
+      real_status = victim.method(:status)
+      victim.define_singleton_method(:status) do
+        calls += 1
+        calls == 1 ? real_status.call : real_status.call.merge(running_tasks: 1)
+      end
+
+      assert_raises(Rubik::Web::SessionManager::SessionLimitError) { @manager.create(id: "sess_3") }
+      assert_equal ["sess_1", "sess_2"], @manager.ids.sort
+      refute_predicate victim, :disposed?
+    end
+  end
+
   def test_cap_prunes_disposed_registrations_before_evicting_live_sessions
     with_cap(3) do
       @manager.create(id: "sess_1")
@@ -127,6 +195,23 @@ class TestSessionCapacityAndDisposal < Minitest::Test
       assert_equal 2, @manager.size
     ensure
       busy.instance_variable_set(:@turn_active, false)
+    end
+  end
+
+  def test_post_sessions_returns_429_when_all_candidates_have_running_work
+    with_cap(2) do
+      default = @manager.create(id: "sess_1")
+      busy = @manager.create(id: "sess_2")
+      stub_running_work(busy, running_subagents: 1, running_tasks: 1, pending_approvals: 1)
+      csrf = fetch_csrf_token
+
+      post "/sessions", JSON.generate({}), json_headers(csrf)
+
+      assert_equal 429, last_response.status
+      assert_equal "Too many sessions", JSON.parse(last_response.body)["error"]
+      assert_equal 2, @manager.size
+      refute_predicate default, :disposed?
+      refute_predicate busy, :disposed?
     end
   end
 
