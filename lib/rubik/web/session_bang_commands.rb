@@ -27,6 +27,12 @@ module Rubik
           output, cleared = run_bang_input(prompt, token)
           result = { output: PayloadSanitizer.redact_text(output) }
           record_assistant_reply!(result)
+          # Claim the terminal outcome before !clear wipes conversation history.
+          # A cancel before this claim takes the cancelled path; a cancel after
+          # is refused by cancel_turn so turn_cancelled never pairs with a
+          # completed bang turn.
+          raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON unless claim_turn_finalization!
+
           # The confirmation belongs in the recorder/UI transcript, but must not
           # seed the next LLM turn with an assistant message after !clear.
           clear_conversation! if cleared

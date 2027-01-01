@@ -368,6 +368,169 @@ class TestTurnCancellation < Minitest::Test
     assert_nil cancel_coeffect_for(session), "TASK_CANCELLATION leaked after a bang turn"
   end
 
+  # Issue #67: a cancel arriving in the post-loop finalization window must
+  # never be acknowledged alongside TURN_FINISHED, an assistant reply, or a
+  # completion auto-apply disk flush.
+  def test_cancel_after_reply_recording_skips_turn_finished_and_auto_apply
+    file_path = File.join(@tmpdir, "staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(
+      id: "sess_finalize_cancel",
+      provider: ScriptedProvider.new(["Reply after cancel"])
+    )
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("staged.txt", "staged\n")
+    queue = session.broadcaster.subscribe
+    bus_events = []
+    listener = session.event_bus.subscribe(Rubik::Events::TURN_FINISHED) { |payload| bus_events << payload }
+
+    # Deterministic race: cancel lands after record_assistant_reply! and
+    # just before the terminal claim.
+    observed_cancel = nil
+    session.define_singleton_method(:claim_turn_finalization!) do
+      observed_cancel = cancel_turn
+      super()
+    end
+
+    worker = session.start_turn("finish race")
+    assert worker.join(5), "Turn worker did not finish"
+    assert_equal true, observed_cancel
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "turn_cancelled"
+    refute_includes names, "turn_completed"
+    refute_includes names, "turn_finished"
+    refute_includes names, "auto_apply_failed"
+    assert_empty bus_events
+    assert_equal "original\n", File.read(file_path), "Cancelled turn must not flush staged edits"
+  ensure
+    session&.event_bus&.unsubscribe(Rubik::Events::TURN_FINISHED, listener) if defined?(listener) && listener
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_cancel_after_terminal_claim_is_refused_and_completion_is_consistent
+    file_path = File.join(@tmpdir, "staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(
+      id: "sess_post_claim_cancel",
+      provider: ScriptedProvider.new(["Completed reply"])
+    )
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("staged.txt", "staged\n")
+    queue = session.broadcaster.subscribe
+
+    # Cancel lands after the terminal claim, right before auto-apply.
+    observed_cancel = nil
+    session.define_singleton_method(:apply_auto_apply_on_finish!) do
+      observed_cancel = cancel_turn
+      super()
+    end
+
+    worker = session.start_turn("post claim race")
+    assert worker.join(5), "Turn worker did not finish"
+    assert_equal false, observed_cancel, "Claimed terminal outcome must refuse late cancellation"
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "turn_completed"
+    refute_includes names, "turn_cancelled"
+    assert_equal "staged\n", File.read(file_path)
+  ensure
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_cancel_with_empty_assistant_reply_still_skips_turn_finished_and_auto_apply
+    file_path = File.join(@tmpdir, "staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(id: "sess_empty_reply_cancel", provider: ScriptedProvider.new([""]))
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("staged.txt", "staged\n")
+    queue = session.broadcaster.subscribe
+    bus_events = []
+    listener = session.event_bus.subscribe(Rubik::Events::TURN_FINISHED) { |payload| bus_events << payload }
+
+    session.define_singleton_method(:record_assistant_reply!) do |result|
+      cancel_turn
+      super(result)
+    end
+
+    worker = session.start_turn("empty reply race")
+    assert worker.join(5), "Turn worker did not finish"
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "turn_cancelled"
+    refute_includes names, "turn_completed"
+    refute_includes names, "turn_finished"
+    assert_empty bus_events
+    assert_equal "original\n", File.read(file_path)
+  ensure
+    session&.event_bus&.unsubscribe(Rubik::Events::TURN_FINISHED, listener) if defined?(listener) && listener
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  # Issue #67 (F1): bang turns bypass execute_turn's claim, so a cancel landing
+  # after record_assistant_reply! must still route through the cancelled
+  # terminal path and must not run !clear's conversation wipe.
+  def test_bang_cancel_after_reply_recording_takes_cancelled_path_without_clearing
+    session = @session_manager.create(id: "sess_bang_finalize_cancel")
+    queue = session.broadcaster.subscribe
+    bus_events = []
+    listener = session.event_bus.subscribe(Rubik::Events::TURN_FINISHED) { |payload| bus_events << payload }
+
+    observed_cancel = nil
+    session.define_singleton_method(:record_assistant_reply!) do |result|
+      super(result)
+      observed_cancel = cancel_turn
+    end
+
+    worker = session.start_turn("!clear")
+    assert worker.join(5), "Bang turn worker did not finish"
+    assert_equal true, observed_cancel
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "turn_cancelled"
+    refute_includes names, "turn_completed"
+    assert_empty bus_events
+    # The !clear confirmation was recorded before the cancel landed; skipping
+    # the post-claim clear_conversation! keeps it in the transcript.
+    roles = session.conversation_history.map { |row| row[:role] }
+    assert_equal ["assistant"], roles
+    assert_includes session.conversation_history.first[:content], "Cleared"
+  ensure
+    session&.event_bus&.unsubscribe(Rubik::Events::TURN_FINISHED, listener) if defined?(listener) && listener
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_bang_cancel_after_terminal_claim_is_refused_and_clear_runs
+    session = @session_manager.create(id: "sess_bang_post_claim_cancel")
+    queue = session.broadcaster.subscribe
+
+    observed_cancel = nil
+    session.define_singleton_method(:claim_turn_finalization!) do
+      super().tap { |claimed| observed_cancel = cancel_turn if claimed }
+    end
+
+    worker = session.start_turn("!clear")
+    assert worker.join(5), "Bang turn worker did not finish"
+    assert_equal false, observed_cancel, "Claimed bang terminal outcome must refuse late cancellation"
+
+    events = []
+    events << queue.pop(true) until queue.empty?
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "turn_completed"
+    refute_includes names, "turn_cancelled"
+    assert_empty session.conversation_history
+  ensure
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
   private
 
   def cancel_coeffect_for(session)

@@ -41,6 +41,13 @@ module Rubik
           end
 
           record_assistant_reply!(result)
+          # Claim the terminal outcome before root-turn chronicling or flushing
+          # staged edits to disk. A cancel before this claim takes the
+          # cancelled path; a cancel after is refused by cancel_turn so the
+          # client never sees turn_cancelled alongside TURN_FINISHED and an
+          # auto-applied workspace.
+          raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON unless claim_turn_finalization!
+
           emit_turn_finished!(prompt: prompt, result: result)
           apply_auto_apply_on_finish! unless plan_only
           result
@@ -50,6 +57,7 @@ module Rubik
       # Called under @turn_mutex after the turn completes. Auto-apply is
       # opt-in per session; failures never turn a completed turn into an error.
       def apply_auto_apply_on_finish!
+        return if cancel_requested?
         return unless auto_apply_allowed?(:finish)
 
         BufferService.new(self).auto_apply_under_lock(:finish)
@@ -204,6 +212,10 @@ module Rubik
       end
 
       def record_assistant_reply!(result)
+        # Include empty-text replies in the terminal cancellation check so a
+        # cancel landing after the loop cannot be silently dropped.
+        raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON if cancel_requested?
+
         assistant_text = extract_assistant_text(result)
         return if assistant_text.empty?
 

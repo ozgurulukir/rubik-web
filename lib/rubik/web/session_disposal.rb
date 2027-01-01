@@ -14,7 +14,7 @@ module Rubik
 
           @disposed = true
           had_active_turn = true if @turn_active
-          @cancel_requested = true if @turn_active
+          @cancel_requested = true if @turn_active && !@finalizing_turn
           false
         end
         return nil if already_disposed

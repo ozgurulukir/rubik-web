@@ -148,6 +148,92 @@ class TestGoalLifecycle < Minitest::Test
     disposer&.join(3)
   end
 
+  # Issue #67: cancellation racing goal completion must never be acknowledged
+  # together with goal_completed and a completion auto-apply disk flush.
+  def test_cancel_before_goal_terminal_claim_skips_completion_and_auto_apply
+    file_path = File.join(@tmpdir, "goal_staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(id: "goal_finalize_cancel", provider: ScriptedProvider.new(["Goal achieved"]))
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("goal_staged.txt", "goal staged\n")
+    queue = session.broadcaster.subscribe
+
+    observed_cancel = nil
+    session.define_singleton_method(:claim_turn_finalization!) do
+      observed_cancel = cancel_turn
+      super()
+    end
+
+    worker = session.start_goal("Race cancel against goal completion")
+    assert worker.join(5), "Goal worker did not finish"
+    assert_equal true, observed_cancel
+
+    events = drain_events(queue)
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "goal_cancelled"
+    assert_includes names, "turn_cancelled"
+    refute_includes names, "goal_completed"
+    refute_includes names, "turn_completed"
+    assert_equal "original\n", File.read(file_path), "Cancelled goal must not flush staged edits"
+  ensure
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_cancel_during_goal_terminal_reply_is_refused_after_claim
+    file_path = File.join(@tmpdir, "goal_staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(id: "goal_terminal_reply_cancel", provider: ScriptedProvider.new(["Goal achieved"]))
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("goal_staged.txt", "goal staged\n")
+    queue = session.broadcaster.subscribe
+
+    observed_cancel = nil
+    session.define_singleton_method(:record_terminal_reply!) do |text|
+      observed_cancel = cancel_turn
+      super(text)
+    end
+
+    worker = session.start_goal("Cancel during terminal reply")
+    assert worker.join(5), "Goal worker did not finish"
+    assert_equal false, observed_cancel
+
+    events = drain_events(queue)
+    names = events.map { |ev| ev[:event] }
+    assert_includes names, "goal_completed"
+    assert_includes names, "turn_completed"
+    refute_includes names, "goal_cancelled"
+    refute_includes names, "turn_cancelled"
+    assert_equal "goal staged\n", File.read(file_path)
+  ensure
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_cancel_during_goal_auto_apply_is_refused_after_claim
+    file_path = File.join(@tmpdir, "goal_staged.txt")
+    File.write(file_path, "original\n")
+    session = @session_manager.create(id: "goal_auto_apply_cancel", provider: ScriptedProvider.new(["Goal achieved"]))
+    session.set_auto_apply_mode!("on_finish")
+    session.buffer_manager.write("goal_staged.txt", "goal staged\n")
+    queue = session.broadcaster.subscribe
+
+    observed_cancel = nil
+    session.define_singleton_method(:apply_auto_apply_on_finish!) do
+      observed_cancel = cancel_turn
+      super()
+    end
+
+    worker = session.start_goal("Cancel during auto-apply")
+    assert worker.join(5), "Goal worker did not finish"
+    assert_equal false, observed_cancel
+
+    names = drain_events(queue).map { |ev| ev[:event] }
+    assert_includes names, "goal_completed"
+    refute_includes names, "goal_cancelled"
+    assert_equal "goal staged\n", File.read(file_path)
+  ensure
+    session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
   private
 
   def post_json(path, body, token)

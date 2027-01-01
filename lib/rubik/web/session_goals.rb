@@ -166,6 +166,12 @@ module Rubik
           return
         end
 
+        # Claim the terminal outcome before goal status publication or
+        # completion auto-apply. Cancels before this point take the cancelled
+        # path; cancels after are refused by cancel_turn so goal_cancelled and
+        # goal_completed never contradict each other.
+        raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON unless claim_turn_finalization!
+
         if result.is_a?(Hash) && result[:ok]
           complete_goal_run!(result, goal_state: goal_state, goal_ledger: goal_ledger)
         else
@@ -192,16 +198,19 @@ module Rubik
         warning = Rubik::Buffer::ApplyContract.unapplied_goal_warning(contract[:dirty_files]) if contract[:unapplied_edits_blocked]
         finalize_goal_terminal!(goal_state, goal_ledger, :completed, output, tokens: result[:tokens])
         publish_goal_completed!(status: "completed", output: output, warning: warning)
-        record_terminal_reply!(output)
-        apply_auto_apply_on_finish!
+        recorded = record_terminal_reply!(output)
+        apply_auto_apply_on_finish! if recorded
       end
 
       # A cancel racing the terminal publication must not turn an already
       # emitted goal_completed into a contradictory goal_cancelled event.
+      # Returns whether the reply was recorded so completion auto-apply is
+      # skipped when a late cancellation interrupted it.
       def record_terminal_reply!(text)
         record_assistant_reply!({ output: text })
+        true
       rescue Rubik::Orchestrator::CancelledError
-        nil
+        false
       end
 
       def active_goal_subagents

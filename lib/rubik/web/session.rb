@@ -107,6 +107,7 @@ module Rubik
         @state_cv = ConditionVariable.new
         @turn_active = false
         @cancel_requested = false
+        @finalizing_turn = false
         @goal_active = false
         @active_goal_state = nil
         @worker_thread = nil

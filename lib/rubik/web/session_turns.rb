@@ -53,7 +53,10 @@ module Rubik
       def cancel_turn
         token = nil
         cancelled = @state_mutex.synchronize do
-          next false unless @turn_active
+          # A terminal outcome already claimed by the turn worker cannot be
+          # revoked: acknowledging a cancel here would emit turn_cancelled
+          # after TURN_FINISHED / goal_completed and contradict the client.
+          next false unless @turn_active && !@finalizing_turn
 
           @cancel_requested = true
           token = @active_cancel_token
@@ -122,6 +125,22 @@ module Rubik
       end
 
       private
+
+      # Atomically claims the terminal outcome of an active turn after reply
+      # recording (separately serialized via @state_mutex in
+      # record_assistant_reply!) and before root-turn chronicling or
+      # completion-time auto-apply. Returns false when cancellation already
+      # won, so the caller must take the cancelled terminal path; returns true
+      # once the outcome is claimed, which makes cancel_turn refuse subsequent
+      # cancellation attempts.
+      def claim_turn_finalization!
+        @state_mutex.synchronize do
+          return false if @cancel_requested
+
+          @finalizing_turn = true
+          true
+        end
+      end
 
       def autonomous_wake_prompt(roster)
         "[reactive subagent wake-up] Background subagent activity arrived while this conversation was idle " \
@@ -196,6 +215,7 @@ module Rubik
           @turn_active = false
           @autonomous_turn = false
           @cancel_requested = false
+          @finalizing_turn = false
           @active_cancel_token = nil
           @state_cv.broadcast
         end
@@ -210,6 +230,7 @@ module Rubik
           @turn_active = true
           @autonomous_turn = autonomous
           @cancel_requested = false
+          @finalizing_turn = false
         end
       end
 
@@ -218,6 +239,7 @@ module Rubik
           @turn_active = false
           @autonomous_turn = false
           @cancel_requested = false
+          @finalizing_turn = false
           @active_cancel_token = nil
           @state_cv.broadcast
         end
