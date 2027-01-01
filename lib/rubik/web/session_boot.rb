@@ -4,6 +4,7 @@ require "fileutils"
 require_relative "workspace_warmup"
 require_relative "session_config"
 require_relative "session_coeffects"
+require_relative "snapshot_retention"
 
 module Rubik
   module Web
@@ -11,44 +12,13 @@ module Rubik
     # virtual-buffer workspace, coeffects, tools, and identity validation.
     module SessionBoot
       include SessionCoeffects
+      extend SnapshotRetention
 
       AUTO_APPLY_CONFIG_KEYS = [
         "buffer.model_can_apply",
         "subagents.auto_apply_buffer",
         "buffer.auto_apply"
       ].freeze
-
-      module_function
-
-      def default_snapshot_root
-        File.expand_path(File.join(Rubik::Platform.home_dir, ".rubik", "snapshots"))
-      end
-
-      def default_snapshot_dir_for(id)
-        File.join(default_snapshot_root, "web-#{id}")
-      end
-
-      # Removes only a web-managed default snapshot directory on explicit
-      # session deletion. Refuses symlinks and anything outside the default
-      # snapshots root so an embedder-supplied or tampered path is never erased.
-      def remove_default_snapshot_dir(id)
-        return false unless Session::ID_PATTERN.match?(id.to_s)
-
-        root = default_snapshot_root
-        expected_name = "web-#{id}"
-        target = File.join(root, expected_name)
-        return false unless File.exist?(target) && !File.symlink?(target)
-
-        real_root = File.realpath(root)
-        real_target = File.realpath(target)
-        return false unless File.directory?(real_target)
-        return false unless File.basename(real_target) == expected_name && File.dirname(real_target) == real_root
-
-        FileUtils.rm_rf(real_target)
-        true
-      rescue SystemCallError
-        false
-      end
 
       private
 

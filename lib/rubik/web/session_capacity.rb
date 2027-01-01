@@ -11,6 +11,7 @@ module Rubik
         @last_used = {}
         @access_seq = 0
         @pending_creates = 0
+        @creating_ids = {}
       end
 
       # Records a read of a live session so it is not picked for LRU eviction.
@@ -92,6 +93,47 @@ module Rubik
       end
 
       private
+
+      # Protects in-flight create ids from retention pruning: their snapshot
+      # dir already exists on disk before the Session is registered.
+      def mark_creating!(key)
+        @mutex.synchronize { @creating_ids[key] = @creating_ids.fetch(key, 0) + 1 }
+      end
+
+      def unmark_creating!(key)
+        @mutex.synchronize do
+          remaining = @creating_ids.fetch(key, 0) - 1
+          remaining.positive? ? @creating_ids[key] = remaining : @creating_ids.delete(key)
+        end
+      end
+
+      # Lazy on-create prune (not at boot): at boot @sessions is empty, so
+      # pruning would erase snapshot dirs of resumable sessions from a prior
+      # run. Fail-soft so retention never prevents a session from booting.
+      # Must be called while holding @mutex.
+      def prune_stale_snapshot_dirs_locked(extra_id = nil)
+        return 0 if @shutting_down
+
+        protected_ids = @sessions.keys + @creating_ids.keys
+        protected_ids << extra_id.to_s if extra_id
+        SessionBoot.prune_default_snapshot_dirs(
+          except_ids: protected_ids,
+          ttl: SessionManager::SNAPSHOT_RETENTION_TTL,
+          max_dirs: SessionManager::MAX_SNAPSHOT_DIRS
+        )
+      rescue StandardError => e
+        warn_snapshot_prune_failure(e)
+        0
+      end
+
+      def warn_snapshot_prune_failure(error)
+        return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+
+        message = PayloadSanitizer.redact_error_message(error)
+        Rubik::Log.warn(:web, "[SessionManager] snapshot retention prune failed: #{error.class}: #{message}")
+      rescue StandardError
+        nil
+      end
 
       def capacity_error
         SessionManager::SessionLimitError.new("Cannot create session because #{max_sessions} sessions are already in use.")

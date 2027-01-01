@@ -14,6 +14,14 @@ module Rubik
       # work, so unbounded creation grows threads/memory/disk without limit.
       MAX_SESSIONS = 16
 
+      # Default snapshot dirs survive dispose/eviction so an evicted id can be
+      # re-activated with its staged buffer intact. They still need bounded
+      # retention: 30 days covers restarts and resume windows, while 4x
+      # MAX_SESSIONS (64) caps total confined web-<id> dirs (registered + orphan)
+      # on long-lived servers.
+      SNAPSHOT_RETENTION_TTL = 30 * 24 * 60 * 60
+      MAX_SNAPSHOT_DIRS = 64
+
       class SessionLimitError < Rubik::Web::Error; end
       class ShutdownError < Rubik::Web::Error; end
 
@@ -47,14 +55,20 @@ module Rubik
       end
 
       def create(root_dir: @default_root_dir, id: nil, **opts)
-        reserve_session_slot!
-        session = begin
-          Session.new(root_dir: root_dir, id: id, **@default_session_opts.merge(opts))
-        rescue StandardError
-          release_slot!
-          raise
+        creating_key = id&.to_s
+        mark_creating!(creating_key) if creating_key
+        begin
+          reserve_session_slot!
+          session = begin
+            Session.new(root_dir: root_dir, id: id, **@default_session_opts.merge(opts))
+          rescue StandardError
+            release_slot!
+            raise
+          end
+          register_session(session, set_default_if_missing: true)
+        ensure
+          unmark_creating!(creating_key) if creating_key
         end
-        register_session(session, set_default_if_missing: true)
       end
 
       def [](id)
@@ -93,23 +107,29 @@ module Rubik
           raise
         end
 
-        winner = @mutex.synchronize do
-          release_slot_locked!
-          raise ShutdownError, SHUTDOWN_MESSAGE if @shutting_down
+        mark_creating!(candidate.id)
+        begin
+          winner = @mutex.synchronize do
+            release_slot_locked!
+            raise ShutdownError, SHUTDOWN_MESSAGE if @shutting_down
 
-          current = default_session_locked
-          if current
-            touch_locked(current.id)
-            current
-          else
-            @sessions[candidate.id] = candidate
-            @default_id = candidate.id
-            touch_locked(candidate.id)
-            candidate
+            current = default_session_locked
+            if current
+              touch_locked(current.id)
+              current
+            else
+              @sessions[candidate.id] = candidate
+              @default_id = candidate.id
+              touch_locked(candidate.id)
+              prune_stale_snapshot_dirs_locked(candidate.id)
+              candidate
+            end
           end
+          candidate.dispose! unless winner.equal?(candidate)
+          winner
+        ensure
+          unmark_creating!(candidate.id)
         end
-        candidate.dispose! unless winner.equal?(candidate)
-        winner
       rescue ShutdownError
         candidate&.dispose!
         raise
@@ -208,8 +228,11 @@ module Rubik
         return false unless Session::ID_PATTERN.match?(key)
 
         # Hold @mutex across the recheck and removal so a concurrent create
-        # cannot register the same id in the middle of deleting its directory.
+        # cannot register (or mark as creating) the same id in the middle of
+        # deleting its directory.
         @mutex.synchronize do
+          return false if @creating_ids.key?(key)
+
           existing = @sessions[key]
           if existing && !existing.disposed?
             return false unless existing.equal?(except_session)
@@ -265,6 +288,7 @@ module Rubik
           @sessions[session.id] = session
           @default_id = session.id if set_default_if_missing && !default_session_locked
           touch_locked(session.id)
+          prune_stale_snapshot_dirs_locked
           previous
         end
         replaced.dispose! if replaced && replaced != session
