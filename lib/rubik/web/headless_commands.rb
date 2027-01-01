@@ -80,8 +80,53 @@ module Rubik
         @registry.register_command("subagents", description: "Show recent subagent activity") { |_args, ctx| subagents(ctx) }
         @registry.register_command("context", description: "Show workspace context and AST index stats") { |_args, ctx| context(ctx) }
         Rubik::REPL::Commands::Workspace::ApprovalCommands.register_allow_cmd_command(@registry)
+        guard_allow_cmd_global_scope!
 
         TTY_ONLY.each { |name, description| @registry.register_command(name, description: description, interactive: true) { |_a, _c| nil } }
+      end
+
+      # Screen global scope flags before the upstream !allow-cmd handler runs.
+      # Base.parse_scope is the authoritative scope parser (leading flags plus
+      # one trailing flag, normalized via ProviderKey.normalize), so wrapping
+      # the registered handler covers every browser dispatch path without
+      # inventing a second flag vocabulary or rejecting legitimate prefixes
+      # such as "git commit -g".
+      def guard_allow_cmd_global_scope!
+        meta = @registry.lookup("allow-cmd")
+        return unless meta
+
+        upstream_handler = meta[:handler]
+        @registry.register_command(
+          "allow-cmd", description: meta[:description], usage: meta[:usage],
+                       audience: meta[:audience], interactive: meta[:interactive]
+        ) do |args, ctx|
+          if allow_cmd_global_scope?(args)
+            ctx.out.puts global_scope_refusal
+            next
+          end
+          upstream_handler.call(args, ctx)
+        end
+      end
+
+      def allow_cmd_global_scope?(args)
+        scope, = Rubik::REPL::Commands::Base.parse_scope(args)
+        return true if scope == :global
+
+        # Also refuse a stray --global token outside the flag positions that
+        # Base.parse_scope recognizes (e.g. `!allow-cmd add --global "cmd"`),
+        # so browser input never records it as a session/project entry.
+        args.any? do |arg|
+          normalized = Rubik::ProviderKey.normalize(arg)
+          normalized == "--global" || normalized.start_with?("--global=")
+        end
+      end
+
+      # Browser sessions must not widen the shared global command allowlist
+      # (~/.rubik/config.yml), which every session in the process inherits.
+      def global_scope_refusal
+        "Refusing !allow-cmd --global: browser sessions cannot widen the shared " \
+          "global command allowlist (~/.rubik/config.yml) inherited by all sessions. " \
+          "Use session scope (default) or --project for an explicit local opt-in."
       end
 
       def help(args, ctx)

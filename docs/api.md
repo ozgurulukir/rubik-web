@@ -190,7 +190,7 @@ dispatched through `Rubik::REPL::CommandRunner` before the agent loop runs, usin
 | `!history [count]` | Show recent conversation messages |
 | `!subagents` | Show live subagent count and recent sanitized events |
 | `!context` | Show workspace index and AST symbol counts |
-| `!allow-cmd` | Operator-only command allowlist (`add\|list\|remove` token-prefix entries) |
+| `!allow-cmd` | Operator-only command allowlist (`add\|list\|remove` token-prefix entries); session scope by default, `--project` opt-in, `--global` rejected |
 
 Multi-line blocks where every line is a bang command are dispatched line by line; a bang-first block mixing prose is
 refused. TTY-only names (`!quit`, `!exit`, `!paste`, `!replay`, `!verbose`, `!verbosity`, `!connect`, `!goal`, `!plan`)

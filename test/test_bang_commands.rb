@@ -12,11 +12,12 @@ class TestBangCommands < Minitest::Test
   def setup
     @workspace = Dir.mktmpdir("rubik-web-bang-ws")
     @snapshot_dir = Dir.mktmpdir("rubik-web-bang-snap")
+    @home_dir = Dir.mktmpdir("rubik-web-bang-home")
     @file_path = File.join(@workspace, "hello.txt")
     File.write(@file_path, "original\n")
 
     @provider = ScriptedProvider.new(["LLM should not run for bang commands", "Normal LLM reply"])
-    @config = Rubik::Config.new(root_dir: @workspace)
+    @config = Rubik::Config.new(root_dir: @workspace, home_dir: @home_dir)
     @config.set("models.default", { "provider" => "scripted", "name" => "model-one" })
     @config.set("models.fast", { "provider" => "scripted", "name" => "model-two" })
     @session_manager = Rubik::Web::SessionManager.new(default_root_dir: @workspace, snapshot_dir: @snapshot_dir, config: @config)
@@ -30,6 +31,7 @@ class TestBangCommands < Minitest::Test
     @session_manager.dispose_all!
     FileUtils.rm_rf(@workspace)
     FileUtils.rm_rf(@snapshot_dir)
+    FileUtils.rm_rf(@home_dir)
   end
 
   def app
@@ -360,6 +362,51 @@ class TestBangCommands < Minitest::Test
     assert_includes remove_output, "Removed command prefix: node server/server.js"
     refute_includes Array(Rubik::Config.get(@session.config, "security.command_allowlist", [])), "node server/server.js"
     refute_includes @session.guard.command_allowlist, ["node", "server/server.js"]
+    assert_empty @provider.calls
+  end
+
+  def test_allow_cmd_rejects_global_scope_over_browser_dispatch
+    global_cfg = File.join(@home_dir, ".rubik", "config.yml")
+    refute File.exist?(global_cfg)
+
+    [
+      '!allow-cmd add "echo rubik-global" --global',
+      '!allow-cmd add --global "echo rubik-global"',
+      '!allow-cmd add "echo rubik-global" -g',
+      '!allow-cmd --global add "echo rubik-global"',
+      '!allow-cmd add "echo rubik-global" --global=true',
+      '!allow-cmd remove "echo rubik-global" --global',
+      "!allow-cmd add \"echo rubik-global\" --global\u00A0",
+      "!allow-cmd add \"echo rubik-global\" --global\n!allow-cmd list"
+    ].each do |input|
+      output = completed_output(run_turn_with_events(input, timeout: 30.0))
+      assert_includes output, "Refusing !allow-cmd --global", "Expected refusal for #{input.inspect}"
+      refute File.exist?(global_cfg), "Global config written for #{input.inspect}"
+      assert_empty Array(Rubik::Config.get(@session.config, "security.command_allowlist", []))
+    end
+
+    token = fetch_csrf_token
+    post "/sessions/bang_session/turns",
+         JSON.generate(prompt: '!allow-cmd add "echo rubik-http-global" --global'),
+         { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json", "HTTP_X_CSRF_TOKEN" => token }
+    assert_equal 202, last_response.status
+    wait_until(timeout: 5.0, message: "Timed out waiting for HTTP bang turn") do
+      @session.conversation_history.last.to_h[:content].to_s.include?("Refusing !allow-cmd --global")
+    end
+    refute File.exist?(global_cfg)
+
+    # A second session with its own Config sharing the same home inherits no widened approvals.
+    other_config = Rubik::Config.new(root_dir: @workspace, home_dir: @home_dir)
+    other = @session_manager.create(id: "bang_session_other", root_dir: @workspace,
+                                    snapshot_dir: @snapshot_dir, config: other_config, provider: @provider)
+    assert_empty Array(Rubik::Config.get(other.config, "security.command_allowlist", []))
+
+    # Session scope and --project opt-in remain functional.
+    local_output = completed_output(run_turn_with_events('!allow-cmd add "echo rubik-local"', timeout: 30.0))
+    assert_includes local_output, "Added command prefix: echo rubik-local"
+    assert_includes Array(Rubik::Config.get(@session.config, "security.command_allowlist", [])), "echo rubik-local"
+    refute File.exist?(global_cfg)
+    assert_empty Array(Rubik::Config.get(other.config, "security.command_allowlist", []))
     assert_empty @provider.calls
   end
 

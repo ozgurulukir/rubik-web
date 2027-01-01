@@ -37,9 +37,12 @@ Every change in this repository MUST preserve these invariants:
 - `rubik-web` consumes `rubik` through its public Ruby API. The headline entry points are `Rubik::Config`,
   `Rubik::Buffer::Manager`, `Rubik::Tools::Registry`, `Rubik::LLM::Router`, `Rubik::Orchestrator::Loop`,
   `Rubik::Runtime::Manager`, and `Rubik::EventBus`. The **actual** upstream coupling surface in `lib/rubik/web/**`
-  is wider than that headline list: the issue-#57 audit found **73 beyond-list upstream constants**. The categorized
-  inventory below is the maintained record — when a change adds a new `Rubik::…` reference under `lib/rubik/web/`,
-  update this inventory in the same PR (re-audit with
+  is wider than that headline list: the issue-#57 audit found **73 beyond-list upstream constants**. Under that same
+  convention the current surface is **79** (the re-audit command below returns **91** unique `Rubik::…` tokens,
+  minus the 7 headline entry points, the 3 internal `Rubik::Web::*` constants, and the 2 namespace aggregates
+  `Rubik::Events` / `Rubik::Coeffects`; the two latest additions are `Rubik::REPL::Commands::Base` and
+  `Rubik::ProviderKey`). The categorized inventory below is the maintained record — when a change adds a new
+  `Rubik::…` reference under `lib/rubik/web/`, update this inventory in the same PR (re-audit with
   `grep -rhoE 'Rubik::[A-Z][A-Za-z0-9_:]*' lib/rubik/web | sort -u`):
   - **Buffer / platform:** `Rubik::Buffer::ApplyContract` (`model_can_apply?`, `goal_apply_contract`,
     `unapplied_goal_warning`; `session_auto_apply.rb:61,69`, `session_goals.rb:192`),
@@ -53,7 +56,10 @@ Every change in this repository MUST preserve these invariants:
     `Rubik::Runtime::SynthesizedCommandContext` (superclass, `headless_commands.rb:25`),
     `Rubik::REPL::CommandRegistry` / `Rubik::REPL::CommandRunner` (`headless_commands.rb:45-46`),
     `Rubik::REPL::Commands::Workspace::ApprovalCommands.register_allow_cmd_command` (`headless_commands.rb:82` —
-    registers the browser-reachable `!allow-cmd`; see `docs/TOOL_POLICY.md`), `Rubik::REPL::CommandParser`
+    registers the browser-reachable `!allow-cmd`; see `docs/TOOL_POLICY.md`),
+    `Rubik::REPL::Commands::Base.parse_scope` (`headless_commands.rb:112`) and `Rubik::ProviderKey.normalize`
+    (`headless_commands.rb:119`) — authoritative scope parser and flag normalizer used by
+    `guard_allow_cmd_global_scope!` to reject `--global` in browser sessions — `Rubik::REPL::CommandParser`
     (`session_bang_commands.rb:17,43`), `Rubik::REPL::Pruner::Service.bind` (`session_coeffects.rb:74`), plus
     comment-only duck-typed readers `Rubik::REPL::Pruner::Harness` / `Rubik::Prompt::ContextCompactor`
     (`session.rb:72-73`).

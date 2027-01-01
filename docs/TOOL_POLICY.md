@@ -60,13 +60,29 @@ through `SessionBangCommands` (`lib/rubik/web/session_bang_commands.rb`). In pra
 token-prefix entries are scoped to the session (project scope is an explicit opt-in flag), token-prefix matching is
 guard-mediated, and broad single-token dangerous prefixes are rejected — see `test/test_bang_commands.rb`
 (`test_allow_cmd_lists_adds_and_removes_session_command_prefixes`,
-`test_allow_cmd_rejects_broad_single_token_dangerous_commands`) and `test/test_auto_apply_sync.rb`
+`test_allow_cmd_rejects_broad_single_token_dangerous_commands`,
+`test_allow_cmd_rejects_global_scope_over_browser_dispatch`) and `test/test_auto_apply_sync.rb`
 (`test_allow_cmd_with_project_scope_works_without_scoped_error`). This row previously claimed `!allow-cmd` was excluded
 (inherited from the issue-#23 exclusion survey); that contradicted the registration, so the table now documents the
 actual behavior (issue #57). If a future hardening pass decides browser sessions must not widen allowlists at all, the
 removal point is the single registration at `headless_commands.rb:82` plus the `allow-cmd` entry in
 `test/test_bang_commands.rb`'s registered-names list — file that as a separate behavior-change issue; do not silently
 re-list `!allow-cmd` as excluded here.
+
+#### `--global` scope is rejected in browser sessions
+
+`HeadlessCommands#guard_allow_cmd_global_scope!` wraps the registered `allow-cmd` handler and screens the parsed scope
+via `Rubik::REPL::Commands::Base.parse_scope` before the upstream handler ever runs. Any `--global` / `-g` scope flag
+(leading or trailing, including NBSP-padded spellings) is refused with an explicit message and **no config mutation or
+disk persistence**. A stray `--global` / `--global=...` token in any other argument position (e.g.
+`!allow-cmd add --global "cmd"`) is refused as well, so browser input never records it as a session/project entry.
+This closes the cross-session escalation where one browser session could persist to the shared global config
+(`~/.rubik/config.yml` → `security.command_allowlist`) and widen approvals inherited by every session in the process
+(issue #84). Session scope (the default) and `--project` (explicit local opt-in, confined to the workspace's
+`.rubik/config.yml`) remain available. Upstream vetoes for broad single-token dangerous commands and catastrophic
+patterns still apply to all non-global commands; the upstream agent-caller veto applies only to agent-invoked paths
+(`agent_caller: true`) and is never exercised here because the headless context sets `agent_caller: false`.
+`--global=true` is also refused defensively although upstream does not treat it as a scope flag.
 
 ## Local Opt-In
 
