@@ -262,7 +262,7 @@ class TestFrontendHtmxPartials < Minitest::Test
     refute_empty resume_tag
     assert_includes resume_tag, 'data-confirm-switch="true"'
     assert_includes resume_tag, 'data-conversation-label="<%= h(entry[:label]) %>"'
-    assert_includes resume_tag, 'hx-post="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>/resume"'
+    assert_includes resume_tag, 'hx-post="/sessions/<%= h(session_id) %>/partials/history/<%= h(entry[:id]) %>/<%= h(entry[:resume_action]) %>"'
     assert_includes resume_tag, 'hx-swap="none"'
     csp_surface = [sessions_js, context_js, lifecycle_js, approvals_js, events_js, buffer_js, transcript_js, history_erb].join("\n")
     refute_match(/\bhx-confirm\b|\bhx-on:|<script|<style/i, csp_surface)

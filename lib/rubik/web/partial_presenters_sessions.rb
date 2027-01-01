@@ -50,12 +50,15 @@ module Rubik
 
         def present_entry(entry, stamp:, active_id:, viewing_id:)
           id = entry[:id].to_s
+          is_live = entry[:live] == true
           {
             id: id,
             label: entry_label(entry),
             meta: relative_time(stamp),
             is_active: id == active_id,
-            is_viewing: id == viewing_id
+            is_viewing: id == viewing_id,
+            is_live: is_live,
+            resume_action: is_live ? "activate" : "resume"
           }
         end
 

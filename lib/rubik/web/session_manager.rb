@@ -139,7 +139,9 @@ module Rubik
       # where fresh is true when a new Session had to be booted for that id.
       # The previous session stays registered (its staged buffer is never
       # dropped implicitly); a running turn blocks the switch.
-      def activate(id)
+      # With create_if_missing: false, a missing or disposed id raises instead
+      # of booting a fresh copy so a reattach can never silently create one.
+      def activate(id, create_if_missing: true)
         key = id.to_s
         current = @mutex.synchronize { default_session_locked } || default_session
         return [current, false] if current.id == key
@@ -148,6 +150,8 @@ module Rubik
 
         target = self[key]
         fresh = target.nil? || target.disposed?
+        raise activation_error_for(target, key) if fresh && !create_if_missing
+
         target = create(id: key, root_dir: current.root_dir) if fresh
         @mutex.synchronize do
           if @shutting_down
@@ -160,11 +164,17 @@ module Rubik
             raise Session::TurnInProgressError, "Cannot switch session because a turn is active in #{current.id}."
           end
 
+          registered = @sessions[key]
+          unless registered.equal?(target) && !target.disposed?
+            drop_registration_locked(key, target) if fresh && registered.equal?(target)
+            raise activation_error_for(target, key)
+          end
+
           @default_id = key
           touch_locked(key)
         end
         [target, fresh]
-      rescue Session::TurnInProgressError, ShutdownError
+      rescue Session::TurnInProgressError, ShutdownError, HistoryService::SessionNotFoundError, Session::DisposedError
         target&.dispose! if fresh
         raise
       end
@@ -272,6 +282,14 @@ module Rubik
       def default_session_locked
         current = @default_id && @sessions[@default_id]
         current unless current.nil? || current.disposed?
+      end
+
+      def activation_error_for(target, key)
+        if target&.disposed?
+          Session::DisposedError.new("Session '#{key}' disposed.")
+        else
+          HistoryService::SessionNotFoundError.new("Session '#{key}' not found.")
+        end
       end
 
       def drop_registration_locked(id, session)

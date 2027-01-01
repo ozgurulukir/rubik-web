@@ -865,7 +865,304 @@ class TestHistory < Minitest::Test
     assert_includes File.read(outside), "swap-after-find-secret"
   end
 
+  def test_activate_reattaches_live_parked_session_intact
+    parked = @session_manager.create(id: "parked_live_1")
+    parked.load_history!([{ role: "user", content: "Parked live prompt" }])
+    parked.buffer_manager.write("staged.txt", "staged by parked\n")
+    parked.subagent_supervisor.define_singleton_method(:list) { [Struct.new(:state).new("running")] }
+    broadcaster = parked.broadcaster
+    event_bus = parked.event_bus
+    buffer_manager = parked.buffer_manager
+
+    csrf = fetch_csrf_token
+    post "/sessions/#{parked.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal parked.id, body["session_id"]
+    assert_equal true, body["activated"]
+    assert_equal true, body["reattached"]
+    assert_equal 1, body["status"]["running_subagents"]
+    assert_same parked, @session_manager.default_session
+    assert_same broadcaster, parked.broadcaster
+    assert_same event_bus, parked.event_bus
+    assert_same buffer_manager, parked.buffer_manager
+    assert_includes parked.buffer_manager.dirty_files.keys, "staged.txt"
+    assert_equal 1, parked.conversation_history.size
+    assert_equal "Parked live prompt", parked.conversation_history.first[:content]
+    refute_predicate parked, :disposed?
+    refute_predicate @session, :disposed?
+  end
+
+  def test_activate_default_session_is_idempotent
+    csrf = fetch_csrf_token
+    size = @session_manager.size
+
+    post "/sessions/#{@session.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 200, last_response.status
+    body = JSON.parse(last_response.body)
+    assert_equal @session.id, body["session_id"]
+    assert_equal true, body["activated"]
+    assert_equal true, body["reattached"]
+    assert_same @session, @session_manager.default_session
+    assert_equal size, @session_manager.size
+  end
+
+  def test_activate_persisted_unknown_and_disposed_sessions
+    csrf = fetch_csrf_token
+    before_size = @session_manager.size
+    post "/sessions/past_sess_42/activate", JSON.generate({}), json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_same @session, @session_manager.default_session
+    assert_equal before_size, @session_manager.size
+
+    post "/sessions/ghost_sess/activate", JSON.generate({}), json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_same @session, @session_manager.default_session
+
+    disposed = @session_manager.create(id: "disposed_activate_1")
+    disposed.dispose!
+    post "/sessions/#{disposed.id}/activate", JSON.generate({}), json_headers(csrf)
+    assert_equal 410, last_response.status
+    assert_same @session, @session_manager.default_session
+  end
+
+  def test_activate_blocked_while_turn_active
+    parked = @session_manager.create(id: "parked_turn_conflict")
+    @session.instance_variable_set(:@turn_active, true)
+    csrf = fetch_csrf_token
+
+    post "/sessions/#{parked.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 409, last_response.status
+    assert_same @session, @session_manager.default_session
+  ensure
+    @session.instance_variable_set(:@turn_active, false)
+  end
+
+  def test_activate_requires_csrf
+    post "/sessions/#{@session.id}/activate", JSON.generate({}), { "HTTP_HOST" => "127.0.0.1", "CONTENT_TYPE" => "application/json" }
+
+    assert_equal 403, last_response.status
+    assert_same @session, @session_manager.default_session
+  end
+
+  def test_list_sessions_exposes_live_status_and_persisted_distinction
+    parked = @session_manager.create(id: "parked_status_1")
+    parked.subagent_supervisor.define_singleton_method(:list) { [Struct.new(:state).new("running")] }
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    sessions = JSON.parse(last_response.body)["sessions"]
+    live = sessions.find { |s| s["id"] == parked.id }
+    persisted = sessions.find { |s| s["id"] == "past_sess_42" }
+    assert_equal true, live["live"]
+    assert_equal 1, live["status"]["running_subagents"]
+    assert_equal 0, live["status"]["running_tasks"]
+    assert_equal 0, live["status"]["pending_approvals"]
+    assert_equal false, persisted["live"]
+    assert_nil persisted["status"]
+  end
+
+  def test_list_sessions_does_not_count_disposed_registered_session_as_live
+    parked = @session_manager.create(id: "parked_disposed_list_1")
+    write_persisted_session(parked.id, [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Disposed live prompt" } }
+                            ])
+    parked.dispose!
+
+    get "/sessions", {}, { "HTTP_HOST" => "127.0.0.1" }
+
+    assert_equal 200, last_response.status
+    entry = JSON.parse(last_response.body)["sessions"].find { |s| s["id"] == parked.id }
+    refute_nil entry, "Persisted record should remain listed"
+    assert_equal false, entry["live"]
+    assert_equal false, entry["active"]
+    assert_nil entry["status"]
+  end
+
+  def test_activate_rejects_fresh_copy_from_activate
+    parked = @session_manager.create(id: "parked_fresh_stub_1")
+    @session_manager.define_singleton_method(:activate) do |id, **kwargs|
+      raise "unexpected arguments" unless id == parked.id && kwargs == { create_if_missing: false }
+
+      [parked, true]
+    end
+
+    csrf = fetch_csrf_token
+    post "/sessions/#{parked.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 410, last_response.status
+    assert_same @session, @session_manager.default_session
+  end
+
+  def test_activate_delete_race_does_not_boot_fresh_copy
+    parked = @session_manager.create(id: "parked_delete_race_1")
+    manager = @session_manager
+    original_lookup = manager.method(:[])
+    original_delete = manager.method(:delete)
+    lookups = 0
+    manager.define_singleton_method(:[]) do |id|
+      result = original_lookup.call(id)
+      if id.to_s == parked.id
+        lookups += 1
+        if lookups == 2
+          original_delete.call(parked.id)
+          result = original_lookup.call(id)
+        end
+      end
+      result
+    end
+
+    csrf = fetch_csrf_token
+    size_before = manager.size
+    post "/sessions/#{parked.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 404, last_response.status
+    assert_same @session, manager.default_session
+    assert_equal size_before - 1, manager.size
+    refute_includes manager.ids, parked.id
+  end
+
+  def test_activate_dispose_race_does_not_boot_fresh_copy
+    parked = @session_manager.create(id: "parked_dispose_race_1")
+    manager = @session_manager
+    original_lookup = manager.method(:[])
+    lookups = 0
+    manager.define_singleton_method(:[]) do |id|
+      result = original_lookup.call(id)
+      if id.to_s == parked.id
+        lookups += 1
+        parked.dispose! if lookups == 2
+      end
+      result
+    end
+
+    csrf = fetch_csrf_token
+    size_before = manager.size
+    post "/sessions/#{parked.id}/activate", JSON.generate({}), json_headers(csrf)
+
+    assert_equal 410, last_response.status
+    assert_same @session, manager.default_session
+    assert_equal size_before, manager.size
+    assert_predicate parked, :disposed?
+  end
+
+  def test_manager_activate_create_if_missing_false_raises_without_booting
+    assert_raises(Rubik::Web::HistoryService::SessionNotFoundError) do
+      @session_manager.activate("ghost_manager_1", create_if_missing: false)
+    end
+    assert_equal 1, @session_manager.size
+
+    disposed = @session_manager.create(id: "disposed_manager_1")
+    disposed.dispose!
+    assert_raises(Rubik::Web::Session::DisposedError) do
+      @session_manager.activate(disposed.id, create_if_missing: false)
+    end
+    assert_equal 2, @session_manager.size
+    assert_same @session, @session_manager.default_session
+  end
+
+  def test_manager_activate_rejects_target_disposed_before_final_lock
+    parked = @session_manager.create(id: "parked_late_dispose_1")
+    current = @session_manager.default_session
+    status_calls = 0
+    original_status = current.method(:status)
+    current.define_singleton_method(:status) do
+      status_calls += 1
+      parked.dispose! if status_calls == 2
+      original_status.call
+    end
+
+    assert_raises(Rubik::Web::Session::DisposedError) { @session_manager.activate(parked.id) }
+    assert_same current, @session_manager.default_session
+    assert_predicate parked, :disposed?
+  end
+
+  def test_manager_activate_drops_fresh_copy_disposed_before_final_lock
+    current = @session_manager.default_session
+    status_calls = 0
+    original_status = current.method(:status)
+    created = nil
+    current.define_singleton_method(:status) do
+      status_calls += 1
+      created&.dispose! if status_calls == 2
+      original_status.call
+    end
+    original_create = @session_manager.method(:create)
+    @session_manager.define_singleton_method(:create) do |**kwargs|
+      created = original_create.call(**kwargs)
+    end
+
+    assert_raises(Rubik::Web::Session::DisposedError) { @session_manager.activate("orphan_final_lock_1") }
+    assert_same current, @session_manager.default_session
+    assert_nil @session_manager["orphan_final_lock_1"]
+    assert_equal 1, @session_manager.size
+    assert_predicate created, :disposed?
+  end
+
+  def test_history_partial_dispatches_activate_for_live_and_resume_for_persisted
+    parked = @session_manager.create(id: "parked_partial_1")
+    parked.load_history!([{ role: "user", content: "Parked partial prompt" }])
+
+    get "/sessions/#{@session.id}/partials/history", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    live_button = resume_button_for(last_response.body, parked.id)
+    persisted_button = resume_button_for(last_response.body, "past_sess_42")
+    refute_nil live_button
+    refute_nil persisted_button
+    assert_includes live_button, 'hx-post="/sessions/active_sess_1/partials/history/parked_partial_1/activate"'
+    assert_includes live_button, 'data-confirm-switch="true"'
+    assert_includes persisted_button, 'hx-post="/sessions/active_sess_1/partials/history/past_sess_42/resume"'
+    assert_includes persisted_button, 'data-confirm-switch="true"'
+
+    csrf = fetch_csrf_token
+    post "/sessions/#{@session.id}/partials/history/#{parked.id}/activate", {}, json_headers(csrf)
+    assert_equal 200, last_response.status
+    assert_equal "/sessions/#{parked.id}", last_response.headers["hx-redirect"]
+    assert_same parked, @session_manager.default_session
+    assert_equal 1, parked.conversation_history.size
+    refute_predicate @session, :disposed?
+
+    post "/sessions/#{parked.id}/partials/history/past_sess_42/resume", {}, json_headers(csrf)
+    assert_equal 200, last_response.status
+    redirect = last_response.headers["hx-redirect"]
+    assert_match %r{\A/sessions/[a-zA-Z0-9_-]+\z}, redirect
+    refute_equal "/sessions/past_sess_42", redirect
+    assert_equal redirect, "/sessions/#{@session_manager.default_session.id}"
+    assert_equal 2, @session_manager.default_session.conversation_history.size
+  end
+
+  def test_partial_activate_reports_csrf_conflict_and_not_found
+    parked = @session_manager.create(id: "parked_partial_err")
+    post "/sessions/#{@session.id}/partials/history/#{parked.id}/activate", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 403, last_response.status
+
+    csrf = fetch_csrf_token
+    post "/sessions/#{@session.id}/partials/history/past_sess_42/activate", {}, json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_same @session, @session_manager.default_session
+
+    post "/sessions/#{@session.id}/partials/history/ghost_partial_id/activate", {}, json_headers(csrf)
+    assert_equal 404, last_response.status
+    assert_equal "error", JSON.parse(last_response.headers["hx-trigger"]).dig("rubik:toast", "kind")
+
+    @session.instance_variable_set(:@turn_active, true)
+    post "/sessions/#{@session.id}/partials/history/#{parked.id}/activate", {}, json_headers(csrf)
+    assert_equal 409, last_response.status
+    assert_same @session, @session_manager.default_session
+  ensure
+    @session.instance_variable_set(:@turn_active, false)
+  end
+
   private
+
+  def resume_button_for(body, session_id)
+    tail = body.split("data-session-id=\"#{session_id}\"", 2).last
+    tail&.[](%r{<button[^>]*history-resume[^>]*>Resume</button>}m)
+  end
 
   def write_session_file(dir, session_id, prompt)
     path = File.join(dir, "#{session_id}.jsonl")

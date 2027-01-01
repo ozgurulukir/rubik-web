@@ -24,6 +24,15 @@ module Rubik
             partial_error_response(404, "Partial not found")
           end
 
+          req.on "activate" do
+            req.is do
+              req.post { handle_partial_activate_session(session, target_id) }
+              partial_error_response(404, "Partial not found")
+            end
+
+            partial_error_response(404, "Partial not found")
+          end
+
           req.is do
             req.delete { handle_partial_delete_session(req, session, target_id) }
             partial_error_response(404, "Partial not found")
@@ -62,6 +71,17 @@ module Rubik
 
         with_partial_action_errors do
           result = handle_activate_resume(target_id)
+          response["hx-redirect"] = "/sessions/#{result[:session_id]}"
+          write_html_headers
+          ""
+        end
+      end
+
+      def handle_partial_activate_session(session, target_id)
+        return partial_error_response(410, "Session disposed") if session.disposed?
+
+        with_partial_action_errors do
+          result = handle_activate_session(target_id)
           response["hx-redirect"] = "/sessions/#{result[:session_id]}"
           write_html_headers
           ""

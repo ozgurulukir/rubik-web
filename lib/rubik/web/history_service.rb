@@ -28,7 +28,7 @@ module Rubik
           next unless ID_PATTERN.match?(id)
 
           acc[id] = {
-            id: id, active: false, scope: meta[:scope].to_s, start_time: meta[:start_time].to_s,
+            id: id, active: false, live: false, scope: meta[:scope].to_s, start_time: meta[:start_time].to_s,
             mtime: meta[:mtime]&.iso8601, event_count: meta[:event_count].to_i,
             last_prompt: redact_text(meta[:last_prompt].to_s, limit: TranscriptReader::MAX_PREVIEW_CHARS)
           }
@@ -36,7 +36,7 @@ module Rubik
 
         @session_manager.ids.each do |id|
           session = @session_manager[id]
-          next unless session
+          next if session.nil? || session.disposed?
           next unless same_root?(session.root_dir, effective_root_dir)
 
           existing = by_id[id] || {}
@@ -44,11 +44,12 @@ module Rubik
           last_prompt = existing[:last_prompt].to_s.strip
           last_prompt = last_user_prompt(session) if last_prompt.empty?
           by_id[id] = existing.merge(
-            id: session.id, active: true, scope: existing[:scope] || "active",
+            id: session.id, active: true, live: true, scope: existing[:scope] || "active",
             mtime: existing[:mtime] || created_at&.iso8601,
             created_at: created_at&.iso8601 || existing[:mtime],
             last_prompt: last_prompt,
-            message_count: session.conversation_history.size, active_model: session.active_model, active_role: session.active_role
+            message_count: session.conversation_history.size, active_model: session.active_model, active_role: session.active_role,
+            status: session.status
           )
         end
 

@@ -45,6 +45,10 @@ module Rubik
           req.post { handle_resume(req, session_id) }
         end
 
+        req.on "activate" do
+          req.post { handle_activate_session_endpoint(session_id) }
+        end
+
         req.is do
           req.get { handle_render_session_shell(session_id) }
           req.delete { handle_delete_session(session_id) }
@@ -77,6 +81,26 @@ module Rubik
             source_session_id: resolved_source
           )
         end
+      end
+
+      def handle_activate_session_endpoint(session_id)
+        with_session_errors { handle_activate_session(session_id) }
+      end
+
+      # Real reattach for a live parked session: SessionManager#activate switches
+      # the default pointer under its lock without booting a copy or disposing
+      # other sessions, so conversations, SSE broadcasters, and staged buffers
+      # stay intact. Persisted/evicted/unknown ids are not reattachable here;
+      # they use the fresh-copy resume path.
+      def handle_activate_session(target_id)
+        target = self.class.session_manager[target_id]
+        raise HistoryService::SessionNotFoundError, "Session '#{target_id}' not found." unless target
+        raise Session::DisposedError, "Session disposed" if target.disposed?
+
+        session, fresh = self.class.session_manager.activate(target.id, create_if_missing: false)
+        raise Session::DisposedError, "Session disposed" if fresh
+
+        { session_id: session.id, activated: true, reattached: !fresh, status: session.status }
       end
 
       def handle_activate_resume(source_id)
