@@ -126,6 +126,35 @@ class TestApp < Minitest::Test
     assert_includes last_response.body, '"cancelled":false'
   end
 
+  def test_mutating_route_with_non_object_json_root_returns_201_not_500
+    token = fetch_csrf_token(host: "localhost:4567")
+    headers = {
+      "HTTP_HOST" => "localhost:4567",
+      "CONTENT_TYPE" => "application/json",
+      "HTTP_X_CSRF_TOKEN" => token
+    }
+
+    ["[]", "[1, 2]", '"foo"', "123", "null", "true", "false"].each do |body|
+      post "/sessions", body, headers
+
+      assert_equal 201, last_response.status,
+                   "expected 201 for JSON root #{body}, got #{last_response.status}: #{last_response.body}"
+      assert JSON.parse(last_response.body)["session_id"]
+    end
+  end
+
+  def test_mutating_route_with_malformed_json_returns_400
+    token = fetch_csrf_token(host: "localhost:4567")
+
+    post "/sessions", "{not valid json", {
+      "HTTP_HOST" => "localhost:4567",
+      "CONTENT_TYPE" => "application/json",
+      "HTTP_X_CSRF_TOKEN" => token
+    }
+
+    assert_equal 400, last_response.status
+  end
+
   def test_get_health_returns_json_status
     get "/health", {}, { "HTTP_HOST" => "localhost:4567" }
 

@@ -84,7 +84,7 @@ module Rubik
       plugin :streaming
       plugin :all_verbs
       plugin :json
-      plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
+      plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i, wrap: :unless_hash
       # Cache policy for JS/CSS: entry files (app.js/app.css/vendor) carry
       # ?v=<asset_version> in index.erb, and asset_version digests every
       # file under public/, so any submodule change busts the entry URL.
