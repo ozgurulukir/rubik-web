@@ -2,13 +2,13 @@
 
 require "json"
 require "rubik"
+require_relative "payload_sanitizer"
 
 module Rubik
   module Web
     # Parses persisted JSONL session transcripts into normalized message
     # hashes while stripping sensitive keys and redacting secrets.
     module TranscriptReader
-      SENSITIVE_KEY_PATTERN = /api[_-]?key|token|secret|password|authorization|credential/i
       USER_EVENT_TYPES = ["user_turn", "prompt", "input"].freeze
       ASSISTANT_EVENT_TYPES = ["assistant_response", "assistant"].freeze
 
@@ -29,7 +29,7 @@ module Rubik
       end
 
       def redact_text(text)
-        defined?(Rubik::Redactor) && Rubik::Redactor.respond_to?(:redact) ? Rubik::Redactor.redact(text.to_s) : text.to_s
+        PayloadSanitizer.redact_text(text.to_s)
       end
 
       def parse_json_line(line)
@@ -83,20 +83,7 @@ module Rubik
       end
 
       def sanitize_value(value)
-        case value
-        when Hash
-          value.each_with_object({}) do |(k, v), acc|
-            next if SENSITIVE_KEY_PATTERN.match?(k.to_s)
-
-            acc[k.to_s] = sanitize_value(v)
-          end
-        when Array
-          value.map { |item| sanitize_value(item) }
-        when String
-          redact_text(value)
-        else
-          value
-        end
+        PayloadSanitizer.sanitize(value)
       end
     end
   end

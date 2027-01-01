@@ -4,8 +4,6 @@ module Rubik
   module Web
     # Event normalization and EventBus bridging helpers for Session.
     module SessionEvents
-      SENSITIVE_KEY_PATTERN = PayloadSanitizer::SENSITIVE_KEY_PATTERN
-
       # The last four names mirror Rubik::SubagentContract::Notices::*_EVENT
       # (no Rubik::Events leaf constants exist for them yet).
       SUBAGENT_BUS_EVENTS = [
@@ -73,11 +71,10 @@ module Rubik
         @broadcaster.publish(
           event: "buffer_updated",
           data: PayloadSanitizer.sanitize(
-            session_id: @id,
             action: "auto_apply",
             reason: "subagent_auto_apply",
             applied: applied
-          )
+          ).merge(session_id: @id)
         )
       end
 

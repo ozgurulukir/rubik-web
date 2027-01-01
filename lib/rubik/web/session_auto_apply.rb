@@ -37,7 +37,7 @@ module Rubik
         end
         @broadcaster&.publish(
           event: "buffer_updated",
-          data: PayloadSanitizer.sanitize(session_id: @id, action: "auto_apply_mode", mode: normalized)
+          data: PayloadSanitizer.sanitize(action: "auto_apply_mode", mode: normalized).merge(session_id: @id)
         )
         normalized
       end

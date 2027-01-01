@@ -9,7 +9,6 @@ module Rubik
     class SubagentTracker
       DEFAULT_MAX_EVENTS = 100
       MAX_SUMMARY_LENGTH = 300
-      SENSITIVE_KEY_PATTERN = PayloadSanitizer::SENSITIVE_KEY_PATTERN
 
       DEFAULT_STATUS_BY_EVENT = {
         "subagent_started" => "started",

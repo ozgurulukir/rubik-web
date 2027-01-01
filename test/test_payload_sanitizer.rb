@@ -49,6 +49,73 @@ class TestPayloadSanitizer < Minitest::Test
     assert_includes serialized, "safe"
   end
 
+  def test_masks_bearer_and_session_id_keys_by_default
+    payload = {
+      "bearer" => SECRET,
+      bearer: SECRET,
+      "session_id" => "sess_routing",
+      "sessionId" => "sess_camel",
+      "session-id" => "sess_dashed",
+      session_id: SECRET,
+      :sessionId => SECRET,
+      :"session-id" => SECRET,
+      "SESSION_ID" => "sess_upper",
+      "session_label" => "visible"
+    }
+
+    sanitized = Rubik::Web::PayloadSanitizer.sanitize(payload)
+    assert_equal({ "session_label" => "visible" }, sanitized)
+    refute_includes JSON.generate(sanitized), SECRET
+
+    assert Rubik::Web::PayloadSanitizer.sensitive_key?("session_id")
+    assert Rubik::Web::PayloadSanitizer.sensitive_key?("sessionId")
+    assert Rubik::Web::PayloadSanitizer.sensitive_key?("session-id")
+    assert Rubik::Web::PayloadSanitizer.sensitive_key?("SESSION_ID")
+    refute Rubik::Web::PayloadSanitizer.sensitive_key?("session_label")
+    assert Rubik::Web::PayloadSanitizer.sensitive_key?("bearer")
+  end
+
+  def test_session_events_normalize_step_event_strips_nested_session_id_canary
+    helper = Object.new
+    helper.instance_variable_set(:@id, "own-routing-id")
+    helper.extend(Rubik::Web::SessionEvents)
+    event = {
+      type: "tool_call",
+      tool: "http",
+      args: { "session_id" => "CANARY_SESSION_ID_71", "sessionId" => "CANARY_CAMEL_71", "ok" => "visible" }
+    }
+
+    step = helper.send(:normalize_step_event, event)
+
+    assert_equal "tool_call", step[:event]
+    assert_equal "own-routing-id", step[:data][:session_id]
+    serialized = JSON.generate(step)
+    refute_includes serialized, "CANARY_SESSION_ID_71"
+    refute_includes serialized, "CANARY_CAMEL_71"
+    assert_includes serialized, "visible"
+  end
+
+  def test_approval_entry_summary_and_tool_card_strip_session_id_canary
+    broker = Rubik::Web::ApprovalBroker.new
+    entry = Rubik::Web::ApprovalBroker::Entry.new(
+      id: "a1", kind: "approval", title: "Allow tool",
+      details: { "session_id" => "CANARY_APPROVAL_71", "ok" => "visible" },
+      options: ["yes"]
+    )
+    summary = broker.send(:entry_summary, entry)
+    refute_includes JSON.generate(summary), "CANARY_APPROVAL_71"
+    assert_equal({ "ok" => "visible" }, summary[:details])
+
+    locals = Rubik::Web::PartialPresenters::Timeline.tool_card_locals(
+      { type: "tool_call", name: "http",
+        args: { "session_id" => "CANARY_TOOL_CARD_71", "session-id" => "CANARY_DASH_71", "path" => "a.txt" } }
+    )
+    serialized = JSON.generate(locals)
+    refute_includes serialized, "CANARY_TOOL_CARD_71"
+    refute_includes serialized, "CANARY_DASH_71"
+    assert_includes serialized, "a.txt"
+  end
+
   def test_redacts_secret_shaped_string_values
     payload = { "message" => "Authorization: Bearer #{SECRET}", details: ["apiKey=#{SECRET}"] }
 

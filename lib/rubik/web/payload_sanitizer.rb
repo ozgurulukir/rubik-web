@@ -4,10 +4,16 @@ module Rubik
   module Web
     # Shared recursive payload sanitizer that strips sensitive keys
     # (API keys, secrets, tokens, passwords, credentials, cookies,
-    # authorization headers) and redacts secret-shaped text before data
-    # is stored in trackers or published over SSE.
+    # authorization headers, session identifiers) and redacts secret-shaped
+    # text before data is stored in trackers or published over SSE.
     module PayloadSanitizer
-      SENSITIVE_KEY_PATTERN = /api[_-]?key|private[_-]?key|access[_-]?key|session[_-]?key|token|secret|password|passwd|passphrase|authorization|credential|cookie|auth(?=\b|_)/i
+      SENSITIVE_KEY_PATTERN = Regexp.new(
+        [
+          "api[_-]?key", "private[_-]?key", "access[_-]?key", "session[_-]?key", "session[_-]?id",
+          "token", "secret", "password", "passwd", "passphrase", "authorization",
+          "bearer", "credential", "cookie", "auth(?=\\b|_)"
+        ].join("|"), Regexp::IGNORECASE
+      )
 
       module_function
 

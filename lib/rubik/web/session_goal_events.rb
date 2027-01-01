@@ -73,7 +73,7 @@ module Rubik
       end
 
       def publish_goal_sse(event_name, **data)
-        @broadcaster.publish(event: event_name, data: PayloadSanitizer.sanitize(data.merge(session_id: @id)))
+        @broadcaster.publish(event: event_name, data: PayloadSanitizer.sanitize(data).merge(session_id: @id))
       end
     end
   end

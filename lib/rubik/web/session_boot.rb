@@ -27,7 +27,7 @@ module Rubik
 
         @approval_broker = ApprovalBroker.new(
           on_event: lambda do |event, data|
-            @broadcaster.publish(event: event, data: PayloadSanitizer.sanitize(data.merge(session_id: @id)))
+            @broadcaster.publish(event: event, data: PayloadSanitizer.sanitize(data).merge(session_id: @id))
           end
         )
         @context.on_dispose { @approval_broker.dispose! }

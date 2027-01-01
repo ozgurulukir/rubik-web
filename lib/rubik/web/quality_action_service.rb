@@ -236,15 +236,15 @@ module Rubik
         @session.broadcaster.publish(
           event: "buffer_updated",
           data: PayloadSanitizer.sanitize(
-            action: action, formatted: formatted, session_id: @session.id
-          )
+            action: action, formatted: formatted
+          ).merge(session_id: @session.id)
         )
       end
 
       def publish(event, data)
         @session.broadcaster.publish(
           event: event,
-          data: PayloadSanitizer.sanitize(data.merge(session_id: @session.id))
+          data: PayloadSanitizer.sanitize(data).merge(session_id: @session.id)
         )
       end
 

@@ -16,13 +16,13 @@ module Rubik
       def tasks
         manager = @session.task_manager
         entries = manager ? manager.list.map { |task| task_payload(manager, task) } : []
-        PayloadSanitizer.sanitize(session_id: @session.id, tasks: entries)
+        PayloadSanitizer.sanitize(tasks: entries).merge(session_id: @session.id)
       end
 
       def dmesg(limit: nil)
         ring = @session.dmesg
         entries = ring ? ring.tail(resolve_limit(limit)).map { |record| record_payload(record) } : []
-        PayloadSanitizer.sanitize(session_id: @session.id, entries: entries)
+        PayloadSanitizer.sanitize(entries: entries).merge(session_id: @session.id)
       end
 
       private

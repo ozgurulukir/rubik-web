@@ -217,11 +217,10 @@ module Rubik
 
       def handle_goal_status(session)
         PayloadSanitizer.sanitize(
-          session_id: session.id,
           active: session.goal_active?,
           goal_state: session.goal_snapshot,
           ledger_enabled: !session.context.get(Rubik::Coeffects::GOAL_LEDGER).nil?
-        )
+        ).merge(session_id: session.id)
       end
 
       def stream_session_events(session)

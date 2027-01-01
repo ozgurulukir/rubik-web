@@ -145,6 +145,49 @@ class TestHistory < Minitest::Test
     refute_includes last_response.body, "sk-leaked-in-payload"
   end
 
+  def test_transcript_and_resume_strip_sensitive_keys_from_tool_payloads
+    canaries = {
+      "cookie" => "CANARY_COOKIE_71",
+      "auth" => "CANARY_AUTH_71",
+      "private_key" => "CANARY_PRIVATE_KEY_71",
+      "passwd" => "CANARY_PASSWD_71",
+      "access_key" => "CANARY_ACCESS_KEY_71",
+      "bearer" => "CANARY_BEARER_71",
+      "session_id" => "CANARY_SESSION_ID_71",
+      "visible" => "safe-value-71"
+    }
+    write_persisted_session("spike_sess_71", [
+                              { "ts" => "2026-01-01T10:00:00Z", "type" => "user_turn", "payload" => { "role" => "user", "content" => "Run tool" } },
+                              { "ts" => "2026-01-01T10:00:01Z", "type" => "tool_call", "payload" => { "tool" => "http", "args" => canaries } },
+                              {
+                                "ts" => "2026-01-01T10:00:02Z", "type" => "tool_result",
+                                "payload" => { "tool" => "http", "status" => "ok", "output" => [{ "nested" => canaries }] }
+                              }
+                            ])
+
+    get "/sessions/spike_sess_71/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
+    assert_equal 200, last_response.status
+    canaries.each do |key, value|
+      next if key == "visible"
+
+      refute_includes last_response.body, value, "#{key} leaked via /transcript"
+    end
+    assert_includes last_response.body, "safe-value-71"
+    messages = JSON.parse(last_response.body)["messages"]
+    assert_equal({ "visible" => "safe-value-71" }, messages[1]["args"])
+    assert_equal [{ "nested" => { "visible" => "safe-value-71" } }], messages[2]["output"]
+
+    csrf = fetch_csrf_token
+    post "/sessions/spike_sess_71/resume", JSON.generate(target_session_id: @session.id), json_headers(csrf)
+    assert_equal 200, last_response.status
+    canaries.each do |key, value|
+      next if key == "visible"
+
+      refute_includes last_response.body, value, "#{key} leaked via /resume"
+    end
+    assert_includes last_response.body, "safe-value-71"
+  end
+
   def test_rejects_path_traversal_and_missing_transcript
     get "/sessions/..%2Fetc%2Fpasswd/transcript", {}, { "HTTP_HOST" => "127.0.0.1" }
     assert_equal 400, last_response.status
