@@ -47,7 +47,7 @@ module Rubik
       def begin_pre_loop_notice_capture!
         @state_mutex.synchronize do
           @pre_loop_notices = []
-          @conversation_history.map(&:dup)
+          @conversation_history.map { |row| deep_dup_row(row) }
         end
       end
 

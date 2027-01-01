@@ -17,8 +17,13 @@ module Rubik
         @state_mutex.synchronize do
           window = @conversation_history
           if harness
-            result = harness.take_applicable_plan!(window)
-            window = result[0] if result.is_a?(Array) && result[0].is_a?(Array)
+            begin
+              result = harness.take_applicable_plan!(window)
+              window = result[0] if result.is_a?(Array) && result[0].is_a?(Array)
+            rescue StandardError => e
+              log_web_warn("staged prune apply failed for session #{@id}", e)
+              window = @conversation_history
+            end
           end
 
           trimmed = Rubik::Prompt::ContextCompactor.trim_history_to_budget(
@@ -53,7 +58,8 @@ module Rubik
         return unless @event_bus.respond_to?(:post)
 
         loop_instance = result.is_a?(Hash) ? result[:loop_instance] : nil
-        tools = loop_instance.respond_to?(:activity) ? loop_instance.activity.tool_tally : ""
+        activity = loop_instance.respond_to?(:activity) ? loop_instance.activity : nil
+        tools = activity.respond_to?(:tool_tally) ? activity.tool_tally : ""
         raw_tokens = result.is_a?(Hash) ? result[:tokens] : nil
         tokens = if raw_tokens.is_a?(Hash)
                    raw_tokens.values.filter_map { |v| v.to_i if v.respond_to?(:to_i) }.sum
@@ -82,6 +88,8 @@ module Rubik
 
         first_line = PayloadSanitizer.redact_error_message(error)
         Rubik::Log.warn(:web, "[Session] #{action}: #{error.class}: #{first_line}")
+      rescue StandardError
+        nil
       end
     end
   end

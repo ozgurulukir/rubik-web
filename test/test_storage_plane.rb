@@ -166,6 +166,27 @@ class TestStoragePlane < Minitest::Test
     refute_includes names, "vakanuvis"
   end
 
+  def test_turn_finished_survives_nil_loop_activity
+    session = build_session
+    events = []
+    session.event_bus.subscribe(Rubik::Events::TURN_FINISHED) { |payload| events << payload }
+    fake_loop = Object.new
+    fake_loop.define_singleton_method(:activity) { nil }
+    session.define_singleton_method(:run_loop_with_cleanup) do |*_args, **_kw|
+      { output: "OK", loop_instance: fake_loop, tokens: { input: 5, output: 3 } }
+    end
+
+    session.run_turn("Still recorded")
+    session.event_bus.drain!
+
+    assert_equal 1, events.size
+    assert_equal "success", events.first[:kind]
+    assert_equal "Still recorded", events.first[:prompt]
+    assert_equal "OK", events.first[:outcome]
+    assert_equal "", events.first[:tools]
+    assert_equal 8, events.first[:tokens]
+  end
+
   def test_cancelled_turn_does_not_emit_turn_finished
     session = build_session
     events = []

@@ -179,7 +179,7 @@ module Rubik
 
       def record_user_prompt!(prompt)
         @recorder.record_user_turn(prompt.to_s)
-        @state_mutex.synchronize { @conversation_history << { role: "user", content: prompt.to_s } }
+        @state_mutex.synchronize { @conversation_history << deep_dup_row({ role: "user", content: prompt.to_s }) }
       end
 
       def record_step_event!(event)
@@ -213,7 +213,7 @@ module Rubik
           raise Rubik::Orchestrator::CancelledError, SessionTurns::CANCEL_REASON if @cancel_requested
 
           @recorder.record_assistant_response(assistant_text)
-          @conversation_history << { role: "assistant", content: assistant_text }
+          @conversation_history << deep_dup_row({ role: "assistant", content: assistant_text })
         end
       end
 

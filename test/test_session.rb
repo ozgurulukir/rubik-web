@@ -109,6 +109,30 @@ class TestSession < Minitest::Test
     session&.dispose!
   end
 
+  def test_conversation_history_is_isolated_from_external_mutation
+    session = Rubik::Web::Session.new(root_dir: @workspace_dir, provider: ScriptedProvider.new(["Reply"]), snapshot_dir: @snapshot_dir)
+    loaded = +"Loaded content"
+    session.load_history!([{ role: "user", content: loaded }])
+    loaded << " mutated at insert"
+
+    assert_equal [{ role: "user", content: "Loaded content" }], session.conversation_history
+
+    external = session.conversation_history
+    external[0][:content] << " mutated at read"
+    external[0][:content].replace("replaced")
+
+    assert_equal "Loaded content", session.conversation_history.first[:content]
+
+    prompt = +"Prompt content"
+    session.run_turn(prompt)
+    prompt << " mutated after turn"
+
+    assert_equal "Prompt content", session.conversation_history[1][:content]
+    assert_equal "Reply", session.conversation_history[2][:content]
+  ensure
+    session&.dispose!
+  end
+
   def test_concurrent_turn_raises_turn_in_progress_error
     entered = Queue.new
     release = Queue.new

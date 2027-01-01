@@ -120,6 +120,38 @@ class TestPrunerCompaction < Minitest::Test
     end
   end
 
+  def test_failing_pruner_plan_still_trims_history_to_ceiling
+    session = build_session
+    session.llm_registry.define_singleton_method(:effective_input_limit_for) { |*_args| 200 }
+    failing_harness = Object.new
+    failing_harness.define_singleton_method(:take_applicable_plan!) { |_window| raise "staged plan exploded" }
+    session.define_singleton_method(:pruner_harness) { failing_harness }
+
+    history = 20.times.map do |i|
+      { role: i.even? ? "user" : "assistant", content: "Payload #{i} #{'x' * 30}" }
+    end
+    session.load_history!(history)
+
+    assert_operator session.send(:compact_history_window!, apply_plan: true), :<, history.size
+    window = session.conversation_history
+    assert_operator Rubik::Text::TokenEstimator.estimate_history(window), :<=, 200
+    assert_equal "Payload 19 #{'x' * 30}", window.last[:content]
+
+    session.run_turn("Short")
+    assert_equal "Short", session.conversation_history.last(2).first[:content]
+  end
+
+  def test_shell_facade_history_copy_is_deep
+    session = build_session
+    session.load_history!([{ role: "user", content: "Keep me" }])
+
+    snapshot = session.shell.conversation_history
+    snapshot[0][:content] << " mutated"
+    snapshot[0][:content].replace("replaced")
+
+    assert_equal "Keep me", session.conversation_history.first[:content]
+  end
+
   private
 
   def assert_ok(output)
