@@ -91,12 +91,17 @@ module Rubik
       # buffer under @session's state lock so teardown cannot drain past a
       # racing notice (upstream #686). Idle: inject into conversation history
       # and arm an autonomous wake turn for wake-worthy kinds.
+      #
+      # The free-text reason is redacted at this single entry point so raw
+      # payload secrets never reach conversation history, the LLM context,
+      # persisted rows, or the active loop's notice inbox.
       def route_notice(notice)
-        status, autonomous = @session.route_loop_notice(notice)
+        safe_notice = redact_reason(notice)
+        status, autonomous = @session.route_loop_notice(safe_notice)
         return :enqueued if status == :enqueued
 
-        @session.inject_notice_into_history(notice)
-        request_wakeup(notice) if wake_kind?(notice) && !autonomous
+        @session.inject_notice_into_history(safe_notice)
+        request_wakeup(safe_notice) if wake_kind?(safe_notice) && !autonomous
         :injected
       end
 
@@ -157,6 +162,12 @@ module Rubik
       end
 
       private
+
+      def redact_reason(notice)
+        return notice unless notice.is_a?(Hash) && notice.key?(:reason) && !notice[:reason].nil?
+
+        notice.merge(reason: PayloadSanitizer.redact_text(notice[:reason].to_s))
+      end
 
       def wake_kind?(notice)
         notice.is_a?(Hash) && WAKE_KINDS.include?(notice[:kind])

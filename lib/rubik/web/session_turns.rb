@@ -37,14 +37,23 @@ module Rubik
       # prompt is never recorded as a user turn (see execute_turn);
       # the injected <subagent_notifications> rows carry the context.
       def start_autonomous_notice_turn
-        return nil if disposed? || autonomous_turn? || turn_active?
+        drained = nil
+        @state_mutex.synchronize do
+          return nil if @disposed || @autonomous_turn || @turn_active
 
-        drained = @subagent_notice_router.drain_pending_wake_notices!
-        return nil if drained.empty?
+          # Drain the wake queue and claim the turn slot in one critical
+          # section. A second concurrent drain then observes the claimed slot
+          # and leaves its notices queued for the successor wake instead of
+          # requeueing a batch that no worker is scheduled to consume.
+          drained = @subagent_notice_router.drain_pending_wake_notices!
+          return nil if drained.empty?
+
+          acquire_turn_slot_locked!(autonomous: true)
+        end
 
         roster = @subagent_notice_router.format_wake_roster(drained)
-        start_turn(autonomous_wake_prompt(roster), autonomous: true)
-      rescue Session::TurnInProgressError, Session::DisposedError
+        launch_turn_thread(autonomous_wake_prompt(roster), autonomous: true)
+      rescue Session::TurnInProgressError, Session::DisposedError, ThreadError
         @subagent_notice_router.requeue_pending_wake_notices(drained)
         nil
       end
@@ -99,29 +108,7 @@ module Rubik
 
       def start_turn(prompt, model: nil, plan_only: false, autonomous: false)
         acquire_turn_slot!(autonomous: autonomous)
-        committed = false
-        begin
-          # A real user turn settles pending wake debt: the injected notices
-          # are already in history, so an autonomous echo would be redundant.
-          @subagent_notice_router.clear_pending_wake_notices! unless autonomous
-
-          thread = Thread.new do
-            # Self-register before any turn work so dispose! can always find
-            # and join this worker, even if cancellation races ahead of it.
-            register_worker_thread(Thread.current)
-            run_async_turn(prompt, model: model, plan_only: plan_only, autonomous: autonomous)
-          ensure
-            clear_turn_state!
-            # Retry a wake refused while this turn was active (user turns
-            # only — an autonomous turn must never chain into another).
-            start_autonomous_notice_turn if !autonomous && @subagent_notice_router.pending_wake_notices?
-          end
-
-          committed = true
-          thread
-        ensure
-          release_turn_slot! unless committed
-        end
+        launch_turn_thread(prompt, model: model, plan_only: plan_only, autonomous: autonomous)
       end
 
       private
@@ -139,6 +126,34 @@ module Rubik
 
           @finalizing_turn = true
           true
+        end
+      end
+
+      # Spawns the worker for a turn whose slot has already been claimed.
+      def launch_turn_thread(prompt, model: nil, plan_only: false, autonomous: false)
+        committed = false
+        begin
+          # A real user turn settles pending wake debt: the injected notices
+          # are already in history, so an autonomous echo would be redundant.
+          @subagent_notice_router.clear_pending_wake_notices! unless autonomous
+
+          thread = Thread.new do
+            # Self-register before any turn work so dispose! can always find
+            # and join this worker, even if cancellation races ahead of it.
+            register_worker_thread(Thread.current)
+            run_async_turn(prompt, model: model, plan_only: plan_only, autonomous: autonomous)
+          ensure
+            clear_turn_state!
+            # Retry a wake whose notice landed after the wake drain (or while
+            # this turn was active). An autonomous wake only chains when real
+            # debt remains, so notices are never left waiting for a user turn.
+            start_autonomous_notice_turn if @subagent_notice_router.pending_wake_notices?
+          end
+
+          committed = true
+          thread
+        ensure
+          release_turn_slot! unless committed
         end
       end
 
@@ -222,16 +237,19 @@ module Rubik
       end
 
       def acquire_turn_slot!(autonomous: false)
-        @state_mutex.synchronize do
-          raise Session::DisposedError, "Cannot run turn because session #{@id} is disposed." if @disposed
-          raise Session::TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
+        @state_mutex.synchronize { acquire_turn_slot_locked!(autonomous: autonomous) }
+      end
 
-          @worker_thread = nil
-          @turn_active = true
-          @autonomous_turn = autonomous
-          @cancel_requested = false
-          @finalizing_turn = false
-        end
+      # Caller must hold @state_mutex.
+      def acquire_turn_slot_locked!(autonomous: false)
+        raise Session::DisposedError, "Cannot run turn because session #{@id} is disposed." if @disposed
+        raise Session::TurnInProgressError, "Cannot start turn because a turn is already active for session #{@id}." if @turn_active
+
+        @worker_thread = nil
+        @turn_active = true
+        @autonomous_turn = autonomous
+        @cancel_requested = false
+        @finalizing_turn = false
       end
 
       def release_turn_slot!

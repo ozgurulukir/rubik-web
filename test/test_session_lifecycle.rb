@@ -214,16 +214,117 @@ class TestSessionLifecycle < Minitest::Test
     session&.dispose!
   end
 
-  def test_start_autonomous_notice_turn_requeues_when_disposed_after_drain
+  def test_start_autonomous_notice_turn_keeps_wake_queue_when_session_disposed
     session = build_session(ScriptedProvider.new(["unused"]))
     notice = { kind: :completed, id: "sub-1", role: "dev", state: "completed" }
     session.subagent_notice_router.requeue_pending_wake_notices([notice])
     session.dispose!
-    session.define_singleton_method(:disposed?) { false }
 
     assert_nil session.start_autonomous_notice_turn
-    assert_equal 1, session.subagent_notice_router.drain_pending_wake_notices!.size
+    assert_predicate session.subagent_notice_router, :pending_wake_notices?
+    assert_equal [notice], session.subagent_notice_router.drain_pending_wake_notices!
+    refute_predicate session, :turn_active?
   ensure
+    session&.dispose!
+  end
+
+  def test_start_autonomous_notice_turn_requeues_when_thread_spawn_fails
+    provider = ScriptedProvider.new(["recovered"])
+    session = build_session(provider)
+    notice = { kind: :completed, id: "sub-1", role: "dev", state: "completed" }
+    session.subagent_notice_router.requeue_pending_wake_notices([notice])
+    threads_before = Thread.list.size
+
+    Thread.stub(:new, ->(*) { raise ThreadError, "simulated thread creation failure" }) do
+      assert_nil session.start_autonomous_notice_turn
+    end
+
+    assert_equal threads_before, Thread.list.size, "Spawning failure left a worker thread behind"
+    assert_equal "sub-1:completed", session.subagent_notice_router.pending_wake_roster
+    refute_predicate session, :turn_active?
+    refute_predicate session, :autonomous_turn?
+
+    # Turn slot was released: a subsequent user turn succeeds and settles the wake.
+    worker = session.start_turn("next turn")
+    assert worker.join(5)
+    refute_predicate session, :turn_active?
+    refute_predicate session.subagent_notice_router, :pending_wake_notices?
+    replies = session.conversation_history.filter_map { |row| row[:content] if row[:role] == "assistant" }
+    assert_equal ["recovered"], replies
+  ensure
+    session&.dispose!
+  end
+
+  def test_concurrent_autonomous_notice_drains_do_not_strand_wake
+    session = nil
+    notice_a = { kind: :completed, id: "sub-a", role: "dev", state: "completed" }
+    notice_b = { kind: :completed, id: "sub-b", role: "dev", state: "completed" }
+    first_drain_done = Queue.new
+    first_roster_entered = Queue.new
+    release_first_roster = Queue.new
+    provider_entered = Queue.new
+    release_winner = Queue.new
+    enqueued_second = false
+
+    winner_responder = lambda do |_messages, _opts|
+      provider_entered << true
+      release_winner.pop
+      "first wake done"
+    end
+    provider = ScriptedProvider.new([winner_responder, "second wake done"])
+    session = build_session(provider)
+    router = session.subagent_notice_router
+    session.inject_notice_into_history(notice_a)
+    session.inject_notice_into_history(notice_b)
+    router.requeue_pending_wake_notices([notice_a])
+
+    # Enqueue a second notice right after the first drain so two concurrent
+    # drains could each claim a distinct non-empty batch before start_turn.
+    router.define_singleton_method(:drain_pending_wake_notices!) do
+      drained = super()
+      unless enqueued_second || drained.empty?
+        enqueued_second = true
+        requeue_pending_wake_notices([notice_b])
+        first_drain_done << true
+      end
+      drained
+    end
+
+    roster_calls = 0
+    router.define_singleton_method(:format_wake_roster) do |notices|
+      roster_calls += 1
+      if roster_calls == 1
+        first_roster_entered << true
+        release_first_roster.pop
+      end
+      super(notices)
+    end
+
+    first = Thread.new { session.start_autonomous_notice_turn }
+    assert_equal true, first_drain_done.pop(timeout: 2)
+    assert_equal true, first_roster_entered.pop(timeout: 2)
+
+    second = Thread.new { session.start_autonomous_notice_turn }
+    # Either the guarded drain defers to the claimed slot (second finishes
+    # without a turn), or it starts the winning turn and blocks the provider.
+    wait_until(timeout: 2.0) { !second.alive? || !provider_entered.empty? }
+    release_first_roster << true
+
+    assert first.join(5), "first autonomous wake did not finish"
+    assert second.join(5), "second autonomous wake did not finish"
+    wait_until(timeout: 2.0) { !provider_entered.empty? }
+    release_winner << true
+
+    wait_until(timeout: 3.0) { !session.turn_active? && provider.calls.size == 2 }
+    refute_predicate router, :pending_wake_notices?
+
+    history = session.conversation_history.map { |row| row[:content] }.join("\n")
+    assert_includes history, "sub-a"
+    assert_includes history, "sub-b"
+    assert_includes history, "second wake done"
+  ensure
+    release_first_roster << true if release_first_roster && release_first_roster.empty?
+    release_winner << true if release_winner && release_winner.empty?
     session&.dispose!
   end
 

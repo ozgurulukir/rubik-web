@@ -8,6 +8,9 @@ require "tmpdir"
 # autonomous turn (REPL NoticeRouter parity), mid-turn notices enqueue
 # into the active loop, and stranded notices land in history.
 class TestSubagentWake < Minitest::Test
+  CANARY = "sk-ant-secretvalue1234567890"
+  MASK = Rubik::Redactor::MASK_STRING
+
   def setup
     @tmpdir = Dir.mktmpdir("rubik-web-subagent-wake-test")
     @snapshot_dir = File.join(@tmpdir, ".snapshots")
@@ -63,6 +66,39 @@ class TestSubagentWake < Minitest::Test
     assert_includes text, "<subagent_notifications>"
     assert_includes text, "maestro answered"
     refute_includes text, "[reactive subagent wake-up]"
+  end
+
+  def test_notice_reason_redacted_before_history_and_llm_context
+    build_session(["maestro answered"])
+
+    emit_question(reason: "Need Bearer #{CANARY} to continue")
+    wait_for_turn_settle
+
+    assert_equal 1, @provider.calls.size
+    text = history_text
+    refute_includes text, CANARY
+    assert_includes text, MASK
+    refute_includes @provider.calls[0][:messages].inspect, CANARY
+    assert_includes @provider.calls[0][:messages].inspect, MASK
+  end
+
+  def test_parent_message_and_unit_event_reasons_redacted_in_history
+    build_session([], reactive_wakeup: false)
+
+    @session.event_bus.emit(
+      Rubik::Events::SUBAGENT_MESSAGE_TO_PARENT,
+      { sender_id: "sub-msg", message: "api_key=#{CANARY}" }
+    )
+    @session.event_bus.emit(
+      Rubik::Events::UNIT_STATE_CHANGED,
+      { type: :task, unit_id: "unit-1", to_state: :failed, reason: "Bearer #{CANARY}" }
+    )
+
+    text = history_text
+    refute_includes text, CANARY
+    assert_equal 2, text.scan(MASK).size
+    assert_includes text, "sub-msg"
+    assert_includes text, "unit-1"
   end
 
   def test_reactive_wakeup_disabled_injects_history_without_turn
