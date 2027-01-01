@@ -140,15 +140,42 @@ module Rubik
       end
 
       def check_syntax_for(rel_path, adapter, content)
-        if content
-          Tempfile.create(["rubik-lint", File.extname(rel_path)]) do |tmp|
-            tmp.binmode
-            tmp.write(content)
-            tmp.flush
-            return adapter.check_syntax(tmp.path)
-          end
+        content = confined_disk_content(rel_path) if content.nil?
+        return { ok: false, exit_code: 1, output: "file not found" } if content.nil?
+
+        Tempfile.create(["rubik-lint", File.extname(rel_path)]) do |tmp|
+          tmp.binmode
+          tmp.write(content)
+          tmp.flush
+          adapter.check_syntax(tmp.path)
         end
-        adapter.check_syntax(File.join(@session.root_dir, rel_path))
+      end
+
+      # Re-confine immediately before touching the filesystem: resolve_targets
+      # ran under the buffer lock, but a symlink swapped in after that check
+      # (or during dispatch) could otherwise redirect the read outside root_dir.
+      # Reading the confined realpath into a temp copy also means the adapter
+      # subprocess never receives a workspace path to re-resolve.
+      def confined_disk_content(rel_path)
+        disk_path = confined_disk_path(rel_path)
+        return nil if disk_path.nil?
+        # Regular files only: directories and FIFOs would raise EISDIR or
+        # block indefinitely on binread.
+        return nil unless File.file?(disk_path)
+
+        File.binread(disk_path)
+      rescue SystemCallError
+        nil
+      end
+
+      def confined_disk_path(rel_path)
+        @buffer_service.confine_target(rel_path)
+        resolved = Rubik::Platform.resolved_path(File.expand_path(rel_path, @session.root_dir), strict: true)
+        return nil if resolved.nil?
+        return resolved if Rubik::Platform.resolved_path_under?(resolved, @session.root_dir)
+
+        label = PayloadSanitizer.redact_text(rel_path.to_s.gsub(/[[:cntrl:]]/, "?"))[0, 120].to_s
+        raise ArgumentError, "Path must stay within workspace root: '#{label}'."
       end
 
       # Format staged Ruby files in memory through rubocop --stdin and stage
@@ -188,6 +215,9 @@ module Rubik
       def format_ruby_file(rel_path, previous)
         return { ok: false, exit_code: 1, output: "file not found", changed: false } if previous.nil?
 
+        # Re-confine before handing the path to rubocop --stdin so a symlink
+        # swapped in after snapshot capture cannot redirect its path lookup.
+        @buffer_service.confine_target(rel_path)
         argv = ["rubocop", "--force-default-config", "--format", "quiet", "--autocorrect", "--stdin", rel_path]
         res = run_with_stdin(argv, previous)
         report = sanitize_output(res[:output])

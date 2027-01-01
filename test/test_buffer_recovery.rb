@@ -335,6 +335,85 @@ class TestBufferRecovery < Minitest::Test
     @session.adapter_registry.unregister("ruby")
   end
 
+  def test_lint_handles_non_file_targets_like_missing_files
+    Dir.mkdir(File.join(@workspace, "directory.rb"))
+    File.mkfifo(File.join(@workspace, "pipe.rb"))
+
+    post_json("/sessions/rec-session/quality_actions", { action: "lint", paths: ["missing.rb"] })
+    assert_equal 200, last_response.status
+    missing = JSON.parse(last_response.body)
+    assert_equal false, missing["ok"]
+    assert_equal "missing.rb: file not found", missing["output"]
+
+    ["directory.rb", "pipe.rb"].each do |path|
+      post_json("/sessions/rec-session/quality_actions", { action: "lint", paths: [path] })
+      assert_equal 200, last_response.status, "Expected no 500 for #{path}: #{last_response.body}"
+      body = JSON.parse(last_response.body)
+      assert_equal false, body["ok"]
+      assert_equal [path], body["checked"]
+      assert_equal missing["exit_code"], body["exit_code"]
+      assert_equal "#{path}: file not found", body["output"]
+    end
+  end
+
+  def test_lint_reconfines_disk_target_before_reading_after_symlink_swap
+    disk_path = File.join(@workspace, "sample.rb")
+    File.write(disk_path, "puts 'safe'\n")
+    outside = File.join(@workspace_two, "outside.rb")
+    File.write(outside, "def broken(\n\e[32msecret\e[0m\n")
+
+    checked_contents = []
+    adapter = Object.new
+    adapter.define_singleton_method(:verifies_file_path?) { true }
+    adapter.define_singleton_method(:check_syntax) do |file_path|
+      checked_contents << File.read(file_path)
+      { ok: true, exit_code: 0, output: "ok" }
+    end
+    @session.adapter_registry.register("ruby", adapter)
+
+    # Swap the captured disk target for an out-of-root symlink after the
+    # buffer snapshot is taken but before dispatch reads the file.
+    broadcaster = @session.broadcaster
+    broadcaster.define_singleton_method(:publish) do |event|
+      result = super(event)
+      if event[:event] == "quality_action_started"
+        File.delete(disk_path)
+        File.symlink(outside, disk_path)
+      end
+      result
+    end
+
+    post_json("/sessions/rec-session/quality_actions", { action: "lint", paths: ["sample.rb"] })
+    assert_equal 422, last_response.status
+    assert_empty checked_contents, "Out-of-root symlink target must never be read by the syntax checker"
+    refute_includes last_response.body, "secret"
+    assert_equal "def broken(\n\e[32msecret\e[0m\n", File.read(outside)
+  ensure
+    @session.adapter_registry.unregister("ruby")
+  end
+
+  def test_format_reconfines_path_after_snapshot_capture
+    disk_path = File.join(@workspace, "fmt.rb")
+    File.write(disk_path, "original = 1\n")
+    @session.buffer_manager.write("fmt.rb", "a=1\nputs a\n")
+    outside = File.join(@workspace_two, "outside.rb")
+    File.write(outside, "def broken(\n")
+
+    broadcaster = @session.broadcaster
+    broadcaster.define_singleton_method(:publish) do |event|
+      result = super(event)
+      if event[:event] == "quality_action_started"
+        File.delete(disk_path)
+        File.symlink(outside, disk_path)
+      end
+      result
+    end
+
+    post_json("/sessions/rec-session/quality_actions", { action: "format", paths: ["fmt.rb"] })
+    assert_equal 422, last_response.status
+    assert_equal "def broken(\n", File.read(outside)
+  end
+
   def test_format_stages_ruby_autocorrect_in_memory_without_disk_write
     disk_path = File.join(@workspace, "fmt.rb")
     File.write(disk_path, "original = 1\n")

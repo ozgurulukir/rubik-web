@@ -240,6 +240,24 @@ class TestPartialPhase2 < Minitest::Test
     assert_equal "error", JSON.parse(last_response.headers["hx-trigger"]).dig("rubik:toast", "kind")
   end
 
+  def test_quality_actions_partial_forwards_paths_and_limits_lint_targets
+    headers = csrf_headers
+    @session.buffer_manager.write("keep.rb", "puts 'ok'\n")
+    @session.buffer_manager.write("skip.rb", "def broken(\n")
+
+    post "/sessions/#{@session.id}/partials/quality_actions", { "action" => "lint", "paths" => ["keep.rb"] }, headers
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Lint passed"
+    assert_includes last_response.body, "keep.rb: Syntax OK"
+    refute_includes last_response.body, "skip.rb"
+
+    post "/sessions/#{@session.id}/partials/quality_actions", { "action" => "lint", "path" => "skip.rb" }, headers
+    assert_equal 200, last_response.status
+    assert_includes last_response.body, "Lint failed"
+    assert_includes last_response.body, "skip.rb"
+    refute_includes last_response.body, "keep.rb:"
+  end
+
   def test_quality_actions_partial_conflict_preserves_output
     headers = csrf_headers
     @session.define_singleton_method(:turn_active?) { true }

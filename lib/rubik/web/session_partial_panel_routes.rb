@@ -73,7 +73,7 @@ module Rubik
       end
 
       def handle_run_quality_action_partial(req, session)
-        result = QualityActionService.new(session).run(req.params["action"])
+        result = QualityActionService.new(session).run(req.params["action"], paths: extract_path_params(req.params))
         triggers = {
           "rubik:buffer-refresh" => {},
           "rubik:refresh-buffer-recovery" => {},
