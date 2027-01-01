@@ -212,6 +212,33 @@ class TestAutoApplySync < Minitest::Test
     end
   end
 
+  def test_persisted_allow_cmd_refreshes_sibling_session_guard
+    with_trusted_workspace do
+      shared_config = Rubik::Config.new(root_dir: @workspace, home_dir: @home_dir)
+      first = create_session(id: "allow-sib-1", config: shared_config)
+      second = create_session(id: "allow-sib-2", config: shared_config)
+
+      assert_empty second.guard.command_allowlist
+
+      add_events = run_turn_and_wait(first, '!allow-cmd add "echo rubik-sibling" --project')
+      completed = add_events.find { |ev| ev[:event] == "turn_completed" }
+      refute_nil completed
+      assert_includes completed[:data][:output], "Added command prefix: echo rubik-sibling"
+      assert_includes first.guard.command_allowlist, ["echo", "rubik-sibling"]
+      assert_includes second.guard.command_allowlist, ["echo", "rubik-sibling"]
+
+      run_turn_and_wait(first, '!allow-cmd add "echo rubik-local-only"')
+      assert_includes first.guard.command_allowlist, ["echo", "rubik-local-only"]
+      refute_includes second.guard.command_allowlist, ["echo", "rubik-local-only"]
+
+      remove_events = run_turn_and_wait(first, '!allow-cmd remove "echo rubik-sibling" --project')
+      removed = remove_events.find { |ev| ev[:event] == "turn_completed" }
+      refute_nil removed
+      assert_includes removed[:data][:output], "Removed command prefix: echo rubik-sibling"
+      refute_includes second.guard.command_allowlist, ["echo", "rubik-sibling"]
+    end
+  end
+
   def test_stub_config_without_set_does_not_crash
     stub_config = Object.new
     stub_config.define_singleton_method(:event_bus=) { |_eb| nil }
@@ -234,7 +261,7 @@ class TestAutoApplySync < Minitest::Test
     session = create_session(id: "no-deadlock", config: config)
     observed = []
 
-    config.on_change("buffer") do |key, value, _old|
+    session.config.on_change("buffer") do |key, value, _old|
       observed << [key, value, session.disposed?, session.auto_apply_mode]
       probe = Thread.new { [session.disposed?, session.auto_apply_mode] }
       observed << probe.value
@@ -253,9 +280,9 @@ class TestAutoApplySync < Minitest::Test
     session = create_session(id: "atomic-rollback", config: config)
     assert_equal "always", session.set_auto_apply_mode!("always")
 
-    orig_set = config.method(:set)
+    orig_set = session.config.method(:set)
     calls = 0
-    config.define_singleton_method(:set) do |key, value, persist: nil|
+    session.config.define_singleton_method(:set) do |key, value, persist: nil|
       calls += 1
       raise "boom on third write" if calls == 3
 
@@ -265,9 +292,10 @@ class TestAutoApplySync < Minitest::Test
     err = assert_raises(RuntimeError) { session.set_auto_apply_mode!("manual") }
     assert_equal "boom on third write", err.message
     assert_equal "always", session.auto_apply_mode
-    assert_equal true, Rubik::Config.get(config, "buffer.model_can_apply")
-    assert_equal false, Rubik::Config.get(config, "subagents.auto_apply_buffer")
-    assert_equal "always", Rubik::Config.get(config, "buffer.auto_apply")
+    assert_equal true, Rubik::Config.get(session.config, "buffer.model_can_apply")
+    assert_equal false, Rubik::Config.get(session.config, "subagents.auto_apply_buffer")
+    assert_equal "always", Rubik::Config.get(session.config, "buffer.auto_apply")
+    assert_nil config.session_layer["buffer"]
   end
 
   def test_shared_config_does_not_latch_forbid_model_apply_across_sessions
@@ -309,5 +337,50 @@ class TestAutoApplySync < Minitest::Test
     refute File.exist?(File.join(@workspace, "staged.txt")), "Manual session must not flush staged edits to disk"
   ensure
     manual_session&.broadcaster&.unsubscribe(queue) if defined?(queue) && queue
+  end
+
+  def test_shared_config_auto_apply_authority_and_event_bus_are_per_session
+    shared_config = Rubik::Config.new(root_dir: @workspace, home_dir: @home_dir)
+    shared_config.set("agent.goal_max_steps", 12)
+    caller_layer = shared_config.session_layer
+    manual_session = create_session(id: "iso-manual", config: shared_config)
+    always_session = create_session(id: "iso-always", config: shared_config)
+
+    assert_equal 12, Rubik::Config.get(manual_session.config, "agent.goal_max_steps")
+    assert_equal 12, Rubik::Config.get(always_session.config, "agent.goal_max_steps")
+    refute_same manual_session.config, always_session.config
+    assert_same manual_session.event_bus, manual_session.config.event_bus
+    assert_same always_session.event_bus, always_session.config.event_bus
+    refute_same manual_session.event_bus, always_session.event_bus
+    assert_nil shared_config.event_bus, "Session boot must not rebind the caller's event_bus"
+
+    manual_notifications = []
+    manual_session.config.on_change("buffer") { |key, val, _old| manual_notifications << [key, val] }
+
+    assert_equal "always", always_session.set_auto_apply_mode!("always")
+    assert_equal "manual", manual_session.auto_apply_mode
+    assert_equal false, manual_session.model_can_apply?
+    assert_equal false, Rubik::Config.get(manual_session.config, "buffer.model_can_apply")
+    assert_equal true, always_session.model_can_apply?
+    assert_equal true, Rubik::Config.get(always_session.config, "buffer.model_can_apply")
+    assert_empty manual_notifications, "Another session's writes must not fire this session's listeners"
+    assert_equal caller_layer, shared_config.session_layer, "Session writes must not mutate the caller's session layer"
+
+    manual_session.buffer_manager.write("hello.txt", "staged by manual\n")
+    always_session.buffer_manager.write("hello.txt", "staged by always\n")
+    manual_result = manual_session.tool_registry.get("apply_buffer").execute({})
+    assert_includes manual_result.to_s, "buffer.model_can_apply: false"
+    assert_equal "original\n", File.read(@file_path)
+
+    always_result = always_session.tool_registry.get("apply_buffer").execute({})
+    assert_includes always_result.to_s, "Successfully applied"
+    assert_equal "staged by always\n", File.read(@file_path)
+
+    assert_equal "always", manual_session.set_auto_apply_mode!("always")
+    assert_equal "manual", always_session.set_auto_apply_mode!("manual")
+    assert_equal true, Rubik::Config.get(manual_session.config, "buffer.model_can_apply")
+    assert_equal false, Rubik::Config.get(always_session.config, "buffer.model_can_apply")
+    assert_equal false, always_session.model_can_apply?
+    assert_equal caller_layer, shared_config.session_layer
   end
 end

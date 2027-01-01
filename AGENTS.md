@@ -38,12 +38,15 @@ Every change in this repository MUST preserve these invariants:
   `Rubik::Buffer::Manager`, `Rubik::Tools::Registry`, `Rubik::LLM::Router`, `Rubik::Orchestrator::Loop`,
   `Rubik::Runtime::Manager`, and `Rubik::EventBus`. The **actual** upstream coupling surface in `lib/rubik/web/**`
   is wider than that headline list: the issue-#57 audit found **73 beyond-list upstream constants**. Under that same
-  convention the current surface is **79** (the re-audit command below returns **91** unique `Rubik::…` tokens,
+  convention the current surface is **80** (the re-audit command below returns **92** unique `Rubik::…` tokens,
   minus the 7 headline entry points, the 3 internal `Rubik::Web::*` constants, and the 2 namespace aggregates
-  `Rubik::Events` / `Rubik::Coeffects`; the two latest additions are `Rubik::REPL::Commands::Base` and
+  `Rubik::Events` / `Rubik::Coeffects`; the two latest additions are `Rubik::Config::Scoped` and
   `Rubik::ProviderKey`). The categorized inventory below is the maintained record — when a change adds a new
   `Rubik::…` reference under `lib/rubik/web/`, update this inventory in the same PR (re-audit with
   `grep -rhoE 'Rubik::[A-Z][A-Za-z0-9_:]*' lib/rubik/web | sort -u`):
+  - **Config / session isolation:** `Rubik::Config::Scoped` (superclass of the per-session `SessionConfig`
+    wrapper around a caller-supplied `Rubik::Config`, `session_config.rb:13`; inherits parent values, keeps
+    in-memory writes local, forwards `:project`/`:global` persistence to the parent).
   - **Buffer / platform:** `Rubik::Buffer::ApplyContract` (`model_can_apply?`, `goal_apply_contract`,
     `unapplied_goal_warning`; `session_auto_apply.rb:61,69`, `session_goals.rb:192`),
     `Rubik::Buffer::SnapshotStore` (+`SNAPSHOT_ID_PATTERN`, `buffer_service.rb:6`),

@@ -53,8 +53,7 @@ module Rubik
 
       # True when the model is permitted to invoke apply_buffer in this session.
       # Authority lives in rubik's ApplyContract, gated by this session's own
-      # policy: a shared Rubik::Config's session_layer can be written by other
-      # sessions, so config alone must never override a manual session.
+      # policy: manual mode and explicit user forbid always win over config.
       def model_can_apply?
         return false if auto_apply_mode == "manual" || @config_forbids_model_apply == true
 

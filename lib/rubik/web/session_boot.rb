@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "workspace_warmup"
+require_relative "session_config"
 require_relative "session_coeffects"
 
 module Rubik
@@ -40,12 +41,19 @@ module Rubik
       end
 
       # Config must exist before boot_recorder! resolves the storage-aware
-      # sessions directory via Storage::Layout.sessions_dir_for.
+      # sessions directory via Storage::Layout.sessions_dir_for. Caller-supplied
+      # Rubik::Config instances are wrapped in a per-session scoped child so
+      # auto-apply writes, event_bus rebinding, and on_change listeners never
+      # leak across sessions sharing the same parent config.
       def boot_config!(config)
-        @config = config || Rubik::Config.new(root_dir: @root_dir)
+        @config = config.nil? ? Rubik::Config.new(root_dir: @root_dir) : build_session_config(config)
         @config.event_bus = @event_bus
         @config_forbids_model_apply = config_forbids_model_apply?
         sync_auto_apply_config!(@auto_apply_mode)
+      end
+
+      def build_session_config(config)
+        config.is_a?(Rubik::Config) ? SessionConfig.new(config) : config
       end
 
       # Checks non-session layers (env > project > global) so a shared
@@ -66,13 +74,13 @@ module Rubik
         end
       end
 
-      # Keeps @config's in-memory session layer synchronized with the session
+      # Keeps @config's in-memory session scope synchronized with the session
       # auto-apply policy without touching disk (persist: nil). Subagents stay
       # on buffer.auto_apply (subagents.auto_apply_buffer: false) instead of
       # forcing "always", and explicit buffer.model_can_apply: false from user
       # config is never escalated. Returns a rollback Proc for the caller.
-      # Note: callers passing a shared Rubik::Config into multiple sessions
-      # share its session_layer (and event_bus) across them.
+      # Caller-supplied Rubik::Config instances are wrapped in a per-session
+      # SessionConfig, so these writes stay local to this session.
       def sync_auto_apply_config!(mode)
         return nil unless @config.respond_to?(:set)
 

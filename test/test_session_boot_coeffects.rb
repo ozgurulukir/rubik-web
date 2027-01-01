@@ -180,6 +180,27 @@ class TestSessionBootCoeffects < Minitest::Test
     assert lsp_double.stopped
   end
 
+  def test_scoped_parent_config_exposes_layer_fallback_for_lsp_opt_in
+    scoped_parent = build_config.extend("lsp.enabled" => true)
+    wrapped = Rubik::Web::SessionConfig.new(scoped_parent)
+
+    assert_equal({ "lsp" => { "enabled" => true } }, wrapped.project_layer)
+    assert_equal({ "lsp" => { "enabled" => true } }, wrapped.global_layer)
+
+    lsp_double = Struct.new(:stopped) do
+      def stop_all
+        self.stopped = true
+      end
+    end.new(false)
+
+    Rubik::LSP::Manager.stub(:new, ->(**) { lsp_double }) do
+      session = build_session(config: scoped_parent)
+      assert_same lsp_double, session.lsp_manager
+      session.dispose!
+    end
+    assert lsp_double.stopped
+  end
+
   def test_mcp_opt_in_registers_proxy_tools_shares_guard_and_stops_on_dispose
     tool_def = {
       "name" => "echo_tool",
