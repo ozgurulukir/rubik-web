@@ -240,14 +240,18 @@ class TestApp < Minitest::Test
 
     [
       "/status", "/subagents", "/tasks", "/dmesg", "/models", "/goals",
-      "/approvals", "/events", "/buffer", "/buffer/snapshots", "/buffer/auto_apply",
-      "/partials/tasks"
+      "/approvals", "/events", "/buffer", "/buffer/snapshots", "/buffer/auto_apply"
     ].each do |path|
       get "/sessions/#{disposed.id}#{path}", {}, env
       assert_equal 410, last_response.status, "Expected 410 for disposed GET #{path}"
       assert_includes last_response.content_type, "application/json"
       assert_equal "Session disposed", JSON.parse(last_response.body)["error"]
     end
+
+    get "/sessions/#{disposed.id}/partials/tasks", {}, env
+    assert_equal 410, last_response.status
+    assert_includes last_response.content_type, "text/html"
+    assert_equal "Session disposed", JSON.parse(last_response.headers["hx-trigger"]).dig("rubik:toast", "message")
 
     post_paths = [
       ["/cancel", {}],

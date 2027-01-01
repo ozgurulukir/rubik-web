@@ -63,6 +63,8 @@ class TestFrontendAccessibility < Minitest::Test
     assert_includes toast, "info: 5000"
     assert_includes toast, '"mouseenter"'
     assert_includes toast, '"focusin"'
+    assert_includes toast, "decoder.innerHTML = message;"
+    assert_includes toast, "label.textContent = decodeHtmlEntities(String(message));"
 
     palette = read_js.call("palette.js")
     assert_includes palette, "(state.paletteIndex + 1) % count"

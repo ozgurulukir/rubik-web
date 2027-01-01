@@ -24,16 +24,25 @@ module Rubik
 
         req.on "sessions" do
           req.on "new" do
-            req.post { handle_partial_new_session(session) }
+            req.is do
+              req.post { handle_partial_new_session(session) }
+              partial_error_response(404, "Partial not found")
+            end
+
+            partial_error_response(404, "Partial not found")
           end
+
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "subagents" do
           req.get do
-            return error_response(410, "Session disposed") if session.disposed?
+            return partial_error_response(410, "Session disposed") if session.disposed?
 
             handle_get_subagents_partial(req, session)
           end
+
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "approvals" do
@@ -82,10 +91,16 @@ module Rubik
 
         req.is String do |partial_name|
           req.get do
-            return error_response(410, "Session disposed") if session.disposed?
+            return partial_error_response(410, "Session disposed") if session.disposed?
 
             handle_get_partial(req, session, partial_name)
           end
+
+          partial_error_response(404, "Partial not found")
+        end
+
+        req.is do
+          partial_error_response(404, "Partial not found")
         end
       end
 
@@ -100,7 +115,7 @@ module Rubik
           html_partial_response("dmesg", locals)
         else
           html = render_session_partial(partial_name, session)
-          return error_response(404, "Partial not found") unless html
+          return partial_error_response(404, "Partial not found") unless html
 
           write_html_headers
           html
@@ -108,7 +123,7 @@ module Rubik
       end
 
       def route_buffer_recovery_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.is do
           req.get do
@@ -117,19 +132,26 @@ module Rubik
               html_partial_response("buffer_recovery", locals)
             end
           end
+
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "undo" do
           req.post { handle_buffer_recovery_undo(session) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "rollback" do
           req.post { handle_buffer_recovery_rollback(req, session) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "auto_apply" do
           req.post { handle_buffer_recovery_auto_apply(req, session) }
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def handle_buffer_recovery_undo(session)
@@ -177,7 +199,7 @@ module Rubik
       def with_buffer_recovery_errors(session)
         yield
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
         recovery_error_html(session, 409, e)
       rescue ArgumentError => e
@@ -205,6 +227,20 @@ module Rubik
         self.class.view_renderer.render_partial(name, locals)
       end
 
+      # htmx 4 swaps 4xx/5xx response bodies into the DOM by default. Partial
+      # endpoints must never return the JSON hash produced by :json on error
+      # paths; send an empty HTML body with an escaped toast trigger instead.
+      def partial_error_response(status, message)
+        response.status = status
+        write_html_headers
+        write_hx_trigger("rubik:toast" => toast_payload(message, "error", escape: true))
+        ""
+      end
+
+      def partial_endpoint?(req)
+        req.path_info.split("/")[3] == "partials"
+      end
+
       def write_html_headers
         response["content-type"] = "text/html; charset=utf-8"
         response["cache-control"] = "no-store"
@@ -229,8 +265,9 @@ module Rubik
         }
       end
 
-      def toast_payload(message, kind)
+      def toast_payload(message, kind, escape: false)
         safe = PayloadSanitizer.error_message_for(message, limit: 300).gsub(/[[:cntrl:]]/, " ")
+        safe = Rack::Utils.escape_html(safe) if escape
         { message: safe, kind: kind }
       end
 

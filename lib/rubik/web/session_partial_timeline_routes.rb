@@ -7,17 +7,19 @@ module Rubik
       private
 
       def route_tool_card_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.post do
           is_result = ["true", true].include?(req.params["is_result"])
           locals = PartialPresenters::Timeline.tool_card_locals(req.params, is_result: is_result)
           html_partial_response("tool_card", locals)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_message_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.post do
           role = req.params["role"].to_s
@@ -29,10 +31,12 @@ module Rubik
           )
           html_partial_response("message", locals)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_transcript_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.get do
           target_id = req.params["target"].to_s
@@ -43,23 +47,27 @@ module Rubik
           locals[:preview_session_id] = target_id
           html_partial_response("transcript", locals)
         rescue HistoryService::SessionNotFoundError => e
-          error_response(404, e)
+          partial_error_response(404, e)
         rescue HistoryService::InvalidSessionIdError, ArgumentError => e
-          error_response(400, e)
+          partial_error_response(400, e)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_models_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.get do
           locals = PartialPresenters::Timeline.model_menu_locals(session)
           html_partial_response("model_menu", locals)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_model_switch_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.post do
           data = ModelService.new(session).switch_model(
@@ -73,16 +81,18 @@ module Rubik
           )
           html_partial_response("model_menu", locals)
         rescue Session::DisposedError
-          error_response(410, "Session disposed")
+          partial_error_response(410, "Session disposed")
         rescue ArgumentError, Rubik::Error => e
           write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
           locals = PartialPresenters::Timeline.model_menu_locals(session)
           html_partial_response("model_menu", locals, status: 422)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_turns_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.post do
           prompt = req.params["prompt"].to_s
@@ -101,16 +111,18 @@ module Rubik
           write_hx_trigger("rubik:turn-accepted" => { session_id: session.id, goal_mode: goal_mode })
           ""
         rescue Session::DisposedError
-          error_response(410, "Session disposed")
+          partial_error_response(410, "Session disposed")
         rescue Session::TurnInProgressError
           partial_turn_error(409, "Turn already in progress")
         rescue ArgumentError, Rubik::Error => e
           partial_turn_error(422, e)
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_cancel_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.post do
           cancelled = session.cancel_turn
@@ -119,6 +131,8 @@ module Rubik
           write_hx_trigger("rubik:turn-cancel-result" => { cancelled: cancelled })
           ""
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def partial_turn_error(status, message)

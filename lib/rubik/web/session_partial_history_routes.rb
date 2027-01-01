@@ -7,21 +7,32 @@ module Rubik
       private
 
       def route_history_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.is do
           req.get { render_history_partial(req, session) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on String do |target_id|
           req.on "resume" do
-            req.post { handle_partial_resume_session(session, target_id) }
+            req.is do
+              req.post { handle_partial_resume_session(session, target_id) }
+              partial_error_response(404, "Partial not found")
+            end
+
+            partial_error_response(404, "Partial not found")
           end
 
           req.is do
             req.delete { handle_partial_delete_session(req, session, target_id) }
+            partial_error_response(404, "Partial not found")
           end
+
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def render_history_partial(req, session, status: 200, triggers: nil)
@@ -36,7 +47,7 @@ module Rubik
       end
 
       def handle_partial_new_session(session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         with_partial_action_errors do
           created = self.class.session_manager.create_and_activate
@@ -47,7 +58,7 @@ module Rubik
       end
 
       def handle_partial_resume_session(session, target_id)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         with_partial_action_errors do
           result = handle_activate_resume(target_id)
@@ -58,7 +69,7 @@ module Rubik
       end
 
       def handle_partial_delete_session(req, session, target_id)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         self.class.history_service.delete_session(target_id)
         if target_id == session.id || target_id == req.params["viewing"].to_s
@@ -74,7 +85,7 @@ module Rubik
       rescue Session::TurnInProgressError => e
         render_history_partial(req, session, status: 409, triggers: { "rubik:toast" => toast_payload(e, "error") })
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue HistoryService::InvalidSessionIdError, ArgumentError, Rubik::Error => e
         render_history_partial(req, session, status: 400, triggers: { "rubik:toast" => toast_payload(e, "error") })
       end
@@ -100,7 +111,7 @@ module Rubik
         write_html_headers
         ""
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue HistoryService::InvalidSessionIdError, ArgumentError, Rubik::Error => e
         write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         response.status = 400

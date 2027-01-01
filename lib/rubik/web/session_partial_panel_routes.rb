@@ -9,19 +9,24 @@ module Rubik
       private
 
       def route_approvals_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.on String do |approval_id|
           req.is do
             req.get { handle_get_approval_partial(session, approval_id) }
             req.post { handle_resolve_approval_partial(req, session, approval_id) }
+            partial_error_response(404, "Partial not found")
           end
+
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def handle_get_approval_partial(session, approval_id)
         entry = session.approval_broker.pending.find { |item| item[:id].to_s == approval_id.to_s }
-        return error_response(404, "Approval not found") unless entry
+        return partial_error_response(404, "Approval not found") unless entry
 
         html_partial_response("approval_card", PartialPresenters::Panels.approval_card_locals(session, entry))
       end
@@ -40,10 +45,9 @@ module Rubik
         write_hx_trigger("rubik:toast" => toast_payload("Approval already resolved", "warning"))
         html_partial_response("approval_card", locals, status: 409)
       rescue ApprovalBroker::NotFoundError
-        error_response(404, "Approval not found")
+        partial_error_response(404, "Approval not found")
       rescue ArgumentError => e
-        write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
-        return error_response(422, e) unless entry
+        return partial_error_response(422, e) unless entry
 
         html_partial_response("approval_card", PartialPresenters::Panels.approval_card_locals(session, entry, error: e), status: 422)
       end
@@ -57,12 +61,15 @@ module Rubik
       end
 
       def route_quality_actions_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.is do
           req.get { html_partial_response("quality_actions", PartialPresenters::Panels.quality_actions_locals) }
           req.post { handle_run_quality_action_partial(req, session) }
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def handle_run_quality_action_partial(req, session)
@@ -76,7 +83,7 @@ module Rubik
         write_hx_trigger(triggers)
         html_partial_response("quality_actions", PartialPresenters::Panels.quality_actions_locals(result))
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
         quality_action_error_response(409, e)
       rescue ArgumentError, Rubik::Error => e
@@ -92,10 +99,11 @@ module Rubik
       end
 
       def route_goal_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.is do
           req.get { html_partial_response("goal_banner", PartialPresenters::Panels.goal_banner_locals(session)) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "cancel" do
@@ -104,23 +112,32 @@ module Rubik
             write_hx_trigger("rubik:toast" => toast_payload(cancelled ? "Stopping goal…" : "No active goal", cancelled ? "info" : "warning"))
             html_partial_response("goal_banner", PartialPresenters::Panels.goal_banner_locals(session))
           end
+
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def route_buffer_panel_partial(req, session)
-        return error_response(410, "Session disposed") if session.disposed?
+        return partial_error_response(410, "Session disposed") if session.disposed?
 
         req.is do
           req.get { render_buffer_panel(session) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "apply" do
           req.post { handle_buffer_panel_apply(req, session) }
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "discard" do
           req.post { handle_buffer_panel_discard(req, session) }
+          partial_error_response(404, "Partial not found")
         end
+
+        partial_error_response(404, "Partial not found")
       end
 
       def handle_buffer_panel_apply(req, session)
@@ -135,7 +152,7 @@ module Rubik
         retry_paths = conflicts.map { |item| (item[:path] || item["path"]).to_s }
         render_buffer_panel(session, conflicts: conflicts, conflict_paths: retry_paths, status: status)
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
         write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 409)
@@ -169,7 +186,7 @@ module Rubik
         )
         render_buffer_panel(session)
       rescue Session::DisposedError
-        error_response(410, "Session disposed")
+        partial_error_response(410, "Session disposed")
       rescue Session::TurnInProgressError => e
         write_hx_trigger("rubik:toast" => toast_payload(e, "error"))
         render_buffer_panel(session, status: 409)

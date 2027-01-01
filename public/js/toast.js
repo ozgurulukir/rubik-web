@@ -15,6 +15,15 @@ const TOAST_DURATIONS_MS = {
 };
 const DEFAULT_TOAST_MS = 5000;
 
+// Server error toasts escape HTML before placing it in the hx-trigger header;
+// decode entities in a detached textarea (RCDATA, never parses markup) so
+// textContent displays the original message instead of literal entity codes.
+function decodeHtmlEntities(message) {
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = message;
+  return decoder.value;
+}
+
 export function showToast(message, kind = "info") {
   if (!els.toastContainer) return;
   const duration = Object.prototype.hasOwnProperty.call(TOAST_DURATIONS_MS, kind)
@@ -24,7 +33,7 @@ export function showToast(message, kind = "info") {
   toast.className = `toast toast-${kind}`;
   const label = document.createElement("span");
   label.className = "toast-message";
-  label.textContent = message;
+  label.textContent = decodeHtmlEntities(String(message));
   toast.appendChild(label);
   let dismissed = false;
   let timer = null;

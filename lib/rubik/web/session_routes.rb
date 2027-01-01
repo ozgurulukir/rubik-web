@@ -19,8 +19,8 @@ module Rubik
           route_session_history(req, session_id)
 
           session = self.class.session_manager[session_id]
-          next error_response(404, "Session not found") unless session
-          next error_response(410, "Session disposed") if session.disposed?
+          next session_error_response(req, 404, "Session not found") unless session
+          next session_error_response(req, 410, "Session disposed") if session.disposed?
 
           route_active_session(req, session)
         end
@@ -167,6 +167,7 @@ module Rubik
 
         req.on "partials" do
           route_session_partials(req, session)
+          partial_error_response(404, "Partial not found")
         end
 
         req.on "quality_actions" do
@@ -273,6 +274,12 @@ module Rubik
       def error_response(status, message)
         response.status = status
         { error: PayloadSanitizer.error_message_for(message) }
+      end
+
+      def session_error_response(req, status, message)
+        return partial_error_response(status, message) if partial_endpoint?(req)
+
+        error_response(status, message)
       end
     end
   end
