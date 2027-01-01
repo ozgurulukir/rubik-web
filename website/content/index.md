@@ -6,7 +6,7 @@ description: "Zero-build, pure-Ruby Web UI for the Rubik AI coding agent runtime
 <section class="hero">
   <div class="hero-inner">
     <div class="hero-badges">
-      <span class="badge badge-accent">v0.6.1</span>
+      <span class="badge badge-accent">v0.7.0</span>
       <span class="badge">Ruby &gt;= 3.4</span>
       <span class="badge">Zero build step</span>
       <span class="badge">MIT License</span>

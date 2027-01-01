@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
 ### Added
 
 - **Live running-work counts in `Session#status` / `GET /sessions/:id/status`** (#92). The status payload now carries
@@ -24,6 +26,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history sidebar dispatches `POST /sessions/:id/partials/history/:target_id/activate` with an `HX-Redirect` for live
   entries. Park semantics and eviction protection are documented in [docs/DESIGN.md](docs/DESIGN.md) and
   [docs/api.md](docs/api.md).
+- **Request-size limit middleware (#48).** Mutating request bodies are now capped (default 1 MiB, `413` when
+  exceeded) so oversized payloads are rejected before reaching route handlers.
+- **Security audit logging for auth, CSRF, and host validation.** Auth outcomes, CSRF rejections, and host
+  authorization failures are now recorded in an audit log trail for incident review.
+- **`buffer_updated` broadcast on subagent auto-apply (#60, #63).** A sanitized `buffer_updated` SSE event
+  (`action: auto_apply`, `reason: subagent_auto_apply`) is published after `SUBAGENT_COMPLETED` when
+  `applied_files` is present, and on mid-run `SUBAGENT_AUTO_APPLIED` flushes, keeping the Changes drawer, file
+  strip, and recovery panels fresh without waking the main loop. This resolves the deferred live
+  `buffer_updated` event listed under Known Issues in 0.6.1 (#40).
+- **Subagent lifecycle events subscribed and busy-turn polling dropped (#62).** The frontend panel now follows
+  subagent lifecycle events over SSE instead of polling while a turn is busy.
+- **Active loop attached via the `Loop#run` `on_run_ready:` hook (#61).** The session turn attaches its active
+  loop through the upstream hook instead of polling for readiness.
+- **Goal mode reconciled with `buffer.model_can_apply: false`.** Goal runs no longer auto-apply staged edits when
+  the model must not apply; the timeline also resyncs when the SSE stream reconnects so missed events do not strand
+  the UI.
 
 ### Changed
 
@@ -42,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rubik >= 0.28.0` while user-facing docs still advertised `>= 0.26.0`, which could load a runtime lacking the
   `Rubik::Events::SUBAGENT_AUTO_APPLIED` contract used by `SessionEvents`. Follows the `rubik 0.27.0` completion-time
   `applied_files` payload and `rubik 0.28.0` mid-run `AutoApply.report_applied` / `SUBAGENT_AUTO_APPLIED` event.
+- **Stale `TASK_CANCELLATION` coeffect revoked after each turn (#54).** Cancellation state no longer leaks into the
+  next turn.
+- **Warmup/worker thread overrun warning (#56).** Disposal now warns when warmup or worker threads outlive the
+  dispose timeout instead of failing silently.
+- **Session and Server concerns split (`4145c66`, `640d395`).** Internal refactor splitting session/server
+  responsibilities and the `index.erb` shell into pane partials; no behavior change intended.
 
 ### Security
 
@@ -69,6 +93,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workspace's session dirs (the global sessions dir is no longer searched), files are opened once and confinement is
   re-verified on the descriptor before read/delete, activate-resume mints a fresh session id instead of reusing the
   source recorder id, and transcript size/lines/string lengths are capped (`422` when exceeded).
+- **Remote auth tokens require at least 16 characters and failed auth is throttled (#58).** Short remote tokens are
+  rejected and repeated failed authentication attempts are rate-limited.
+- **Blank auth tokens fail closed (#44).** An empty token no longer silently disables remote-auth protection.
+- **Fail-closed `HostAuthorization` for remote binds (#43).** Remote binds without an explicit allowlist now refuse
+  untrusted `Host` headers instead of passing requests through.
+- **Approval summaries sanitized before listing (#47).** `entry_summary` values served by the approvals API are
+  scrubbed so secrets in approval prompts do not leak through the REST listing.
+- **Secrets redacted from SSE events, error bodies, and logs (#46).** Sensitive payload keys are scrubbed before
+  events are serialized to clients or written to logs.
+- **Single-source Content-Security-Policy with `form-action` and `worker-src` (#52).** The CSP is generated from
+  one source and now restricts form submissions and workers.
 
 ### Fixed
 
@@ -124,7 +159,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only on explicit session deletion, concurrent `dispose!` callers block until teardown completes, and shutdown
   drains late registrations (`503 Server shutting down` for new work).
 - **Empty-session guard for the workspace shell on a fresh manager.** `GET /` resolves the default session through
-  the same capacity/shutdown errors as the JSON routes (`429`/`503`) instead of surfacing a `500`.
+  the same capacity/shutdown errors as the JSON routes (`429`/`503`) instead of surfacing a `500`. (Bundled in
+  `3fc0992` via `handle_root`.)
+- **`set_model!` validated against the model allowlist.** Invalid model/role selections are rejected instead of
+  being applied.
+- **Approval `drain_events` strand window closed.** A nil-shift race that could strand a pending approval during
+  drain is fixed.
+- **Markdown sanitizer forces `noopener noreferrer` on blank-target links.** New tabs opened from rendered
+  markdown can no longer reach back through `window.opener`.
+- **Vendor integrity hashes recorded.** Missing SHA-256 hashes for vendored frontend assets are now recorded in
+  `public/vendor/VERSIONS.md`.
+- **Frontend dead-state hygiene (#53).** Dead frontend state and stale references across panels, palette, and
+  transcript partials removed.
+- **Menu/sidebar scrolling and diff UI fixes.** Ancestor scrolling is contained in menus/sidebar, diff renames are
+  expanded, diff2html line numbers are contained, and scrolling targets only `#diff-viewer`.
 
 ## [0.6.1] - 2026-12-29
 
