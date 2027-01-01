@@ -91,8 +91,9 @@ flowchart LR
 - Route groups (full reference in [docs/api.md](api.md)):
   - `GET /`, `GET /sessions/:id`, `GET /workspaces/:workspace_id/sessions/:id`, `GET /health` — Main workspace UI shell (ERB) with explicit URL addressing and health check.
   - `GET /sessions`, `POST /sessions`, `GET /sessions/:id/status`, `GET /sessions/:id/transcript`,
-    `POST /sessions/:id/resume`, `DELETE /sessions/:id` — Session history listing, creating/activating a fresh session,
-    JSON status snapshot, transcript viewing, session resume, and deletion.
+    `POST /sessions/:id/resume`, `POST /sessions/:id/activate`, `DELETE /sessions/:id` — Session history listing,
+    creating a fresh session, activating/reattaching a live parked session, JSON status snapshot, transcript viewing,
+    session resume, and deletion.
   - `GET /sessions/:id/events` — Rack 3 SSE stream (`Content-Type: text/event-stream`, `Cache-Control: no-cache`,
     `X-Accel-Buffering: no`).
   - `POST /sessions/:id/turns`, `POST /sessions/:id/cancel` — Start or cancel an agent turn (`409 Conflict` on
@@ -136,6 +137,45 @@ call it directly. Instead:
    a per-client `Thread::Queue` and formats events as JSON SSE frames (`event: ...`, `data: {...}`, `\n\n`).
 4. Periodic `:keepalive` comments (`: keepalive\n\n`) every 15s keep connections healthy and detect dead clients
    quickly.
+
+### 4.5 Session Parking, Eviction Protection & Disposal
+
+`SessionManager` keeps at most `MAX_SESSIONS = 16` live `Session` instances in memory. Switching the default session
+(`SessionManager#activate` / `create_and_activate`, reached via `POST /sessions`, `POST /sessions/:id/activate`,
+`POST /sessions/:id/resume`, and the history `activate`/`resume` partials) never disposes the previous session: it
+becomes **parked**, retaining its conversation history, event bus, SSE broadcaster, approval broker, and staged
+`Rubik::Buffer::Manager` edits until explicit deletion, eviction, or disposal. `GET /sessions` marks live (reattachable)
+entries with `active: true, live: true` and embeds their `status` snapshot; persisted-only entries carry `live: false`
+and no `status`.
+
+- **Eviction protection (#93):** at capacity, only the least-recently-used **idle non-default** session is evicted. A
+  parked session is `busy` — and therefore not an LRU candidate — if `Session#turn_active?` is true or if any live
+  running-work count from `Session#status` is positive (`running_subagents`, `running_tasks`, `pending_approvals`;
+  see [api.md](api.md)). Protection and the status surface share `Session#status` as their single source of truth, so
+  a busy parked session never reports zero work while its subagents, tasks, or approvals are still in flight. If every
+  non-default candidate is protected, capacity raises `SessionManager::SessionLimitError` → `429 Too many sessions`;
+  a victim that becomes busy between selection and disposal is restored as MRU and skipped.
+- **Live reattach (#95):** `POST /sessions/:id/activate` switches the default pointer to an existing live parked session
+  under the manager lock without booting a copy or disposing other sessions, so conversations, SSE broadcasters, and
+  staged buffers stay intact (`reattached: true`). Persisted/evicted/unknown ids are not reattachable (`404`) and use
+  the fresh-copy resume path instead; disposed ids return `410`, an active default turn returns `409`, and missing CSRF
+  returns `403`.
+- **Truthful UI warning (#94):** the sidebar shows the parked-work warning only when the active session has running work
+  or pending approvals. It states that busy conversations are protected from the 16-session LRU limit (only idle ones
+  are evicted), staged changes stay with the parked conversation, and deleting that conversation cancels its parked
+  work.
+- **Upstream disposal consequence:** parking does not suspend in-flight work. Subagents/tasks keep running invisibly
+  in the parked session and pending approvals keep waiting; disposal rather than parking is what ends them. Upstream
+  `rubik` terminates background tasks via `TaskManager#dispose` / `kill_all` → `kill` → `Rubik::Platform.kill_tree` on
+  each task's pid, and unwinds subagents via `Supervisor#shutdown_all` (registered on the session context's dispose
+  hook), which stops the auto-resume reaper and runs best-effort LIFO `kill`/`cleanup` on each instance. `Instance#kill`
+  uses `Thread#kill` plus context cleanup and gives **no thread-join guarantee** for subagent worker threads;
+  rubik-web's own `SessionDisposal` serializes teardown and bounds its turn-worker join to 10s
+  (`DISPOSE_WORKER_TIMEOUT`). Eviction protection exists precisely because disposal cannot be assumed to finish parked
+  subagent work cleanly.
+- **Deferred / not recommended:** mid-turn detach (moving an active turn between sessions) and multi-session concurrent
+  execution (running several active turns at once) remain out of scope and are not recommended; each workspace session
+  is serialized by its turn mutex, and only the default session drives a turn.
 
 ---
 

@@ -120,6 +120,9 @@ Every change in this repository MUST preserve these invariants:
 - **Workspace serialization:** A single `Rubik::Buffer::Manager` and `Rubik::Orchestrator::Loop` MUST NOT be mutated
   concurrently by overlapping HTTP requests. Guard each workspace session with an explicit mutex / single-active-turn
   lock.
+- **Parked sessions keep running work:** Switching the default session parks the previous one without disposing it;
+  its staged buffer, broadcaster, and in-flight work stay attached. A parked session with `turn_active?` or any
+  `running_subagents` / `running_tasks` / `pending_approvals` > 0 is exempt from LRU eviction (`docs/DESIGN.md` §4.5).
 - **SSE stream isolation:** Run `Loop#run` on a dedicated worker thread per turn and push `on_step` events through a
   bounded `Thread::Queue` to the Rack 3 SSE stream. Keep a single `#sse-bridge` `hx-sse:connect` stream per workspace
   tab, and handle client disconnect (`IOError` / `Errno::EPIPE` / `Errno::ECONNRESET`) cleanly by unsubscribing the

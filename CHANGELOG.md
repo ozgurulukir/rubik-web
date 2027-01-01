@@ -16,9 +16,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   >= 0, computed live on every read outside the session state mutex. Disposed sessions report zeros and broken
   subsystems degrade to 0 instead of raising, so parked-session warnings and eviction protection can build on
   truthful counts without breaking existing status consumers.
+- **Live parked-session reattach via `POST /sessions/:id/activate` (#95).** Switching back to a live parked session now
+  reattaches the original `Session` under the manager lock (`200`, `{ session_id, activated: true, reattached: true,
+  status }`) instead of booting a copy, preserving conversation history, SSE broadcasters, approvals, and staged edits;
+  idempotent for the default session. Persisted/evicted/unknown ids return `404`, disposed `410`, an active default turn
+  `409`, and missing CSRF `403`. `GET /sessions` now includes `live` and a `status` snapshot for live sessions, and the
+  history sidebar dispatches `POST /sessions/:id/partials/history/:target_id/activate` with an `HX-Redirect` for live
+  entries. Park semantics and eviction protection are documented in [docs/DESIGN.md](docs/DESIGN.md) and
+  [docs/api.md](docs/api.md).
 
 ### Changed
 
+- **Busy parked sessions are protected from LRU eviction (#93).** At the 16-session in-memory cap, a parked session
+  with an active turn, running subagents/tasks, or pending approvals is no longer an LRU eviction candidate; when all
+  non-default sessions are protected, session creation raises `SessionLimitError` → `429 Too many sessions` instead of
+  disposing in-flight work. Protection reads `Session#status` (#92) as its single source of truth. This matters because
+  upstream `rubik` terminates background tasks via `TaskManager#dispose` / `kill_all` → `kill` → `kill_tree` and
+  unwinds subagents via `Supervisor#shutdown_all` (best-effort LIFO `kill`/`cleanup`, no thread-join guarantee for
+  subagent worker threads), so parked work cannot be assumed to finish cleanly on disposal.
+- **Parked-work switch warning now reflects real running work (#94).** The frontend warning appears only when the
+  active session has running subagents/tasks or pending approvals, and explains that busy conversations are protected
+  from eviction (only idle ones are evicted), staged changes stay with the parked conversation, and deleting a parked
+  conversation cancels its parked work.
 - **Bounded `rubik` dependency to `~> 0.28.0` and synced all compatibility docs.** The gemspec previously allowed any
   `rubik >= 0.28.0` while user-facing docs still advertised `>= 0.26.0`, which could load a runtime lacking the
   `Rubik::Events::SUBAGENT_AUTO_APPLIED` contract used by `SessionEvents`. Follows the `rubik 0.27.0` completion-time

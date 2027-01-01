@@ -56,9 +56,10 @@ Back to [Documentation Index](index.md) | [README](../README.md)
 
 | Method | Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/sessions` | List active and persisted historical sessions scoped to the workspace root (active sessions from other roots are omitted; duplicate transcript ids across search directories resolve to the first confined directory) |
-| `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, or `409 Conflict` if a turn is active) |
+| `GET` | `/sessions` | List active and persisted historical sessions scoped to the workspace root (active sessions from other roots are omitted; duplicate transcript ids across search directories resolve to the first confined directory). Live registered sessions carry `active: true, live: true` plus a `status` snapshot; persisted-only entries carry `live: false` and no `status` |
+| `POST` | `/sessions` | Create and activate a fresh workspace session (`201 Created`, body `{ session_id, activated: true, status }`; `409 Conflict` if a turn is active; `429 Too many sessions` if at capacity and no idle non-default session can be evicted; `503` during shutdown) |
 | `GET` | `/sessions/:id/status` | Return a JSON session status snapshot (`id`, `root_dir`, `model`, `role`, `turn_active`, `cancel_requested`, `goal_active`, `disposed`, `created_at`, `history_size`) plus live running-work counts (`running_subagents`, `running_tasks`, `pending_approvals`, integers >= 0; `0` for disposed sessions); `404` if unknown, `410` if disposed |
+| `POST` | `/sessions/:id/activate` | Reattach an existing live parked session as the default (`200`, body `{ session_id, activated: true, reattached: true, status }`); idempotent for the default session. `404` for persisted/evicted/unknown ids, `410` disposed, `409` if a turn is active in the default session, `403` without CSRF; never boots a fresh copy |
 | `GET` | `/sessions/:id/transcript` | Read persisted transcript entries for a session (`404` if not found, `422` if the transcript exceeds the bounded size/line/string limits) |
 | `POST` | `/sessions/:id/resume` | Resume a historical session into an active workspace session |
 | `DELETE` | `/sessions/:id` | Delete every confined persisted transcript matching the id and dispose the in-memory session (`400` if the id is invalid, `404` if unknown or from another root, `409` if its turn is active, CSRF required) |
@@ -67,6 +68,39 @@ History listing and transcript reads are workspace-scoped: only active sessions 
 workspace root and persisted transcripts confined to that workspace's session directories are visible. Transcript reads
 are bounded (8 MiB total, 5,000 lines, 256 KiB per line, 8,192 chars per string); oversized transcripts return
 `422 Unprocessable Entity` rather than being parsed.
+
+### Session Parking, Eviction Protection & Reattach
+
+`SessionManager` keeps at most 16 live sessions in memory. Switching the default session parks the previous one instead
+of disposing it: its conversation history, SSE broadcaster, approval broker, and staged buffer stay attached to that
+session id. `GET /sessions` exposes `live: true` and a `status` snapshot for each live registered session so callers
+can distinguish a reattachable parked conversation from a persisted-only one (`live: false`, no `status`).
+
+- **Eviction protection:** at capacity, the least-recently-used idle non-default session is evicted. A parked session
+  is exempt when `turn_active?` is true or any live running-work count from `Session#status` is positive:
+  `running_subagents` (units whose state matches the running-state set
+  (running/active/executing/pending/queued/spawning/waiting/canceling), excluding
+  error/failed/budget-exhausted/auto-apply/terminal/paused states; uncapped), `running_tasks`
+  (`TaskManager` entries with status `running`), or `pending_approvals` (pending approval broker entries).
+  Counts are computed non-mutatingly outside the session state mutex, degrade to `0` if a subsystem is unavailable,
+  and are `0` for disposed sessions. When every non-default candidate is protected, no idle session can be evicted and
+  capacity fails with `SessionManager::SessionLimitError` → `429 Too many sessions` on creation paths
+  (`POST /sessions`, `POST /sessions/:id/resume` with `activate`, `GET /`,
+  `POST /sessions/:id/partials/history/:target_id/resume`, and `POST /sessions/:id/partials/sessions/new`).
+- **Reattach semantics:** `POST /sessions/:id/activate` calls `SessionManager#activate(id, create_if_missing: false)`,
+  switching `@default_id` under the manager lock without disposing other sessions, so conversations, SSE broadcasters,
+  and staged buffer contents remain intact (`reattached: true` in the JSON response). A persisted, evicted, or unknown
+  id returns `404` and must use the fresh-copy resume path (`POST /sessions/:id/resume`); a disposed id returns `410`;
+  an active turn in the default session returns `409`; missing/invalid CSRF returns `403`. The HTML partial
+  `POST /sessions/:id/partials/history/:target_id/activate` performs the same reattach and answers with
+  `HX-Redirect: /sessions/:target_id` (or an empty HTML response with `hx-trigger: rubik:toast` error).
+- **Disposal consequence:** parking does not suspend background work — subagents/tasks keep running invisibly and
+  pending approvals keep waiting, while staged changes stay with the parked conversation. Deleting a parked session
+  disposes it and cancels its parked work. Upstream `rubik` terminates tasks via `TaskManager#dispose` / `kill_all` →
+  `kill` → `Rubik::Platform.kill_tree` on each task's pid, and unwinds subagents via `Supervisor#shutdown_all`
+  (best-effort LIFO `kill`/`cleanup`) with **no thread-join guarantee** for subagent worker threads; rubik-web's
+  `SessionDisposal` bounds only its own turn-worker join to 10s. Mid-turn detach and multi-session concurrent
+  execution remain deferred and are not recommended.
 
 ### Turns & Streaming
 
@@ -178,7 +212,7 @@ endpoints keep their JSON error shape.
 | `POST` | `/sessions/:id/partials/cancel` | Cancel the active turn or goal run (`rubik:turn-cancel-result`) |
 | `GET` / `POST` | `/sessions/:id/partials/buffer`, `/apply`, `/discard` | Staged files strip, conflict banner, and OOB toolbar/sidebar counts |
 | `GET` / `POST` | `/sessions/:id/partials/buffer_recovery`, `/undo`, `/rollback`, `/auto_apply` | Snapshot list, undo/rollback, and in-memory auto-apply controls |
-| `GET` / `POST` | `/sessions/:id/partials/history`, `POST .../history/:target_id/resume`, `DELETE .../history/:target_id`, `POST .../sessions/new` | History list with search, OOB count announcement, and `HX-Redirect` to `/sessions/:id` |
+| `GET` / `POST` | `/sessions/:id/partials/history`, `POST .../history/:target_id/resume`, `POST .../history/:target_id/activate`, `DELETE .../history/:target_id`, `POST .../sessions/new` | History list with search, OOB count announcement, live-session `activate` reattach (`HX-Redirect: /sessions/:target_id`) vs persisted `resume`, and `HX-Redirect` to `/sessions/:id` |
 | `GET` / `POST` | `/sessions/:id/partials/approvals/:approval_id` | Inline approval and `ask_user` card rendering/resolution |
 | `GET` / `POST` | `/sessions/:id/partials/quality_actions`; `GET .../goal`; `POST .../goal/cancel` | Quality status/run, goal banner, and cancellation |
 | `GET` | `/sessions/:id/partials/subagents`, `/tasks`, `/dmesg` | Review drawer live status and diagnostics panels |
@@ -244,9 +278,9 @@ Sensitive keys (API keys, tokens, secrets) are redacted before serialization.
 | `401` | Missing or invalid remote auth credentials |
 | `403` | Invalid `Host` header, missing CSRF token, or failed `Origin` check |
 | `404` | Unknown session, approval, snapshot, or transcript |
-| `409` | Overlapping turn, active-turn conflict, apply conflict, or already-resolved approval |
+| `409` | Overlapping turn, active-turn conflict (including activating a parked session while the default session's turn is active), apply conflict, or already-resolved approval |
 | `410` | Session has been disposed |
 | `413` | Request body exceeds the configured `max_request_bytes` cap (default 1 MiB) |
 | `422` | Invalid or blank payload (e.g., blank prompt/goal, malformed snapshot ID, unknown action, path outside workspace, or oversized transcript) |
-| `429` | Login throttled after repeated failed auth attempts, or `Too many sessions` when the in-memory session cap is reached and no idle non-default session can be evicted |
+| `429` | Login throttled after repeated failed auth attempts, or `Too many sessions` when the in-memory session cap is reached and all non-default sessions are protected (active turn, running subagents/tasks, or pending approvals) |
 | `503` | `Server shutting down` — new sessions/work are refused while the server drains during shutdown |
