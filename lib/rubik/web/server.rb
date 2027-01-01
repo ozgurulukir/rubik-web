@@ -41,7 +41,7 @@ module Rubik
       def initialize(app: nil, session_manager: nil, host: "127.0.0.1", port: 4567, root: Dir.pwd,
                      allow_remote: false, auth_token: nil, on_shutdown: nil,
                      open_browser: false, browser_opener: nil, allow_unsafe_tools: false,
-                     max_request_bytes: RequestSizeLimit::DEFAULT_LIMIT)
+                     max_request_bytes: RequestSizeLimit::DEFAULT_LIMIT, trust_forwarded_proto: false)
         @host = host.to_s.strip
         @port = parse_port(port)
         @root = File.expand_path(root.to_s)
@@ -56,6 +56,7 @@ module Rubik
         @open_browser = open_browser == true
         @browser_opener = browser_opener
         @max_request_bytes = max_request_bytes
+        @trust_forwarded_proto = trust_forwarded_proto == true
         @shutdown_mutex = Mutex.new
         @shutdown_called = false
         @puma_server = nil
@@ -138,7 +139,7 @@ module Rubik
         inner = if @auth_token.empty?
                   @app
                 else
-                  auth = BrowserAuth.new(@app, token: @auth_token)
+                  auth = BrowserAuth.new(@app, token: @auth_token, trust_forwarded_proto: @trust_forwarded_proto)
                   # HostAuthorization must also cover the unauthenticated /auth login page.
                   SecurityAuditMiddleware.new(auth, mode: :host_authorization, permitted_hosts: @permitted_hosts)
                 end

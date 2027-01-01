@@ -22,7 +22,10 @@ Back to [Documentation Index](index.md) | [README](../README.md)
   (`GET`, including the SSE stream) are unaffected.
 - **Remote authentication:** Loopback mode has no auth middleware. When `--allow-remote` is set with `--token <TOKEN>`
   (or `RUBIK_WEB_TOKEN`), `BrowserAuth` accepts either `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring
-  `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS). A browser gets the cookie
+  `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` when the trusted request scheme is
+  HTTPS). The trusted scheme is direct `rack.url_scheme == "https"`, or — with `--trust-forwarded-proto` (or
+  `Server.new(trust_forwarded_proto: true)`) — an `https` first hop of `X-Forwarded-Proto`; `roda.session` uses the
+  same trusted scheme. Forwarded headers are ignored by default. A browser gets the cookie
   from `GET /auth` (HTML login form when requesting `GET /` with `Accept: text/html`) and `POST /auth` (CSRF cookie +
   `Origin` check, `303` redirect to `/`). Unauthenticated requests return `401 Unauthorized`; cookie-authenticated
   state-mutating requests still require Roda's CSRF token. Auth responses also send `Content-Security-Policy`,

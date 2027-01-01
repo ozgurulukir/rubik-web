@@ -21,9 +21,11 @@ Include:
   process title immediately after parsing.
 - **Remote browser authentication:** When a token is configured, `Rubik::Web::Server::BrowserAuth` accepts either
   `Authorization: Bearer <TOKEN>` or an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL,
-  `SameSite=Strict`, `Secure` when `rack.url_scheme == "https"`). Browsers obtain the cookie through the CSRF- and
-  origin-checked `/auth` login form; unauthenticated requests receive `401 Unauthorized` (or the login form for HTML
-  `GET /`). The raw token is never placed in cookies, HTML, or logs.
+  `SameSite=Strict`, `Secure` when the trusted request scheme is HTTPS: direct `rack.url_scheme == "https"`, or with
+  `--trust-forwarded-proto` the first hop of `X-Forwarded-Proto: https`). Roda's session cookie honors the same
+  trusted scheme, so forwarded headers are ignored unless the proxy-trust flag is explicitly enabled. Browsers obtain
+  the cookie through the CSRF- and origin-checked `/auth` login form; unauthenticated requests receive
+  `401 Unauthorized` (or the login form for HTML `GET /`). The raw token is never placed in cookies, HTML, or logs.
 - **DNS rebinding protection:** `Rack::Protection::HostAuthorization` enforces strict `Host` header validation on every
   request, including the `/auth` login page. Default mode allows `localhost`, `127.0.0.1`, `[::1]`, and `::1`; wildcard
   remote binds also allow local non-loopback interface addresses derived from `Socket.ip_address_list` plus the

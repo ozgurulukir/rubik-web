@@ -13,7 +13,8 @@ options = {
   auth_token: ENV.fetch("RUBIK_WEB_TOKEN", nil),
   open: false,
   allow_unsafe_tools: false,
-  max_request_bytes: Rubik::Web::RequestSizeLimit::DEFAULT_LIMIT
+  max_request_bytes: Rubik::Web::RequestSizeLimit::DEFAULT_LIMIT,
+  trust_forwarded_proto: false
 }
 
 begin
@@ -33,6 +34,7 @@ begin
     end
     opts.on("--open", "Open the web UI in the default browser") { options[:open] = true }
     opts.on("--allow-unsafe-tools", "Opt in to runtime synthesis / REPL tools (see docs/TOOL_POLICY.md)") { options[:allow_unsafe_tools] = true }
+    opts.on("--trust-forwarded-proto", "Trust first hop of X-Forwarded-Proto: https from a TLS proxy (Secure cookies / login Origin; enable only if the proxy overwrites or strips client XFP)") { options[:trust_forwarded_proto] = true }
     opts.on("--max-request-bytes BYTES", Integer, "Maximum request body size in bytes (default: #{Rubik::Web::RequestSizeLimit::DEFAULT_LIMIT})") { |v| options[:max_request_bytes] = v }
     opts.on("-v", "--version", "Show version") do
       puts "rubik-web #{Rubik::Web::VERSION}"
@@ -50,7 +52,8 @@ begin
     auth_token: options[:auth_token],
     open_browser: options[:open],
     allow_unsafe_tools: options[:allow_unsafe_tools],
-    max_request_bytes: options[:max_request_bytes]
+    max_request_bytes: options[:max_request_bytes],
+    trust_forwarded_proto: options[:trust_forwarded_proto]
   )
 rescue OptionParser::ParseError, ArgumentError => e
   warn "Error: #{e.message}"

@@ -64,12 +64,34 @@ RUBIK_WEB_TOKEN='your-long-random-secret' \
 With remote binding enabled, `BrowserAuth` accepts either:
 
 - `Authorization: Bearer <TOKEN>`, or
-- an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` on HTTPS).
+- an HMAC-signed, expiring `HttpOnly` cookie (`rubik_web_auth`, 12-hour TTL, `SameSite=Strict`, `Secure` when the
+  trusted request scheme is HTTPS).
 
 Browsers obtain the cookie from the CSRF-guarded `/auth` login form (`GET /auth`, `POST /auth` → `303` redirect to `/`).
 This lets the `hx-sse` streaming connection (`fetch()` ReadableStream) and static assets authenticate without custom headers. The cookie carries an
 HMAC-signed session value rather than the raw token, which stays server-side. Unauthenticated requests return
 `401 Unauthorized`.
+
+### Behind a TLS-terminating proxy
+
+When a reverse proxy terminates TLS and forwards plain HTTP to `rubik-web`, `rack.url_scheme` is `http` and
+`BrowserAuth` would issue cookies without `Secure` and reject `https://` login `Origin` headers. Opt in with
+`--trust-forwarded-proto` (or `Server.new(trust_forwarded_proto: true)` /
+`BrowserAuth.new(..., trust_forwarded_proto: true)`) so the **first hop** of `X-Forwarded-Proto: https` is
+treated as the trusted request scheme for both `rubik_web_auth` and `roda.session`:
+
+```bash
+RUBIK_WEB_TOKEN='your-long-random-secret' \
+  rubik-web --host 0.0.0.0 --port 4567 --allow-remote --trust-forwarded-proto
+```
+
+The proxy must also forward an allowed `Host` header (or set `--host <public-hostname>` so that hostname is added to
+the allowlist); otherwise `HostAuthorization` rejects requests with `403 Forbidden`.
+
+This is disabled by default. Enable it **only** when the proxy overwrites or strips `X-Forwarded-Proto` on incoming
+requests; otherwise a direct client could spoof the header to influence cookie `Secure` flags and login `Origin`
+checks. Direct `https` requests are always treated as secure regardless of this flag. The flag applies to token-authenticated
+mode; loopback no-auth mode ignores forwarded headers.
 
 ## Host authorization (DNS rebinding protection)
 

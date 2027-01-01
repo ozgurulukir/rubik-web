@@ -6,6 +6,7 @@ require "rack/utils"
 require "securerandom"
 require_relative "audit_log"
 require_relative "content_security_policy"
+require_relative "request_scheme"
 
 module Rubik
   module Web
@@ -34,7 +35,7 @@ module Rubik
         "cache-control" => "no-store"
       }.freeze
 
-      def initialize(app, token:)
+      def initialize(app, token:, trust_forwarded_proto: false)
         @app = app
         @token = token.to_s
         if @token.strip.empty?
@@ -44,6 +45,10 @@ module Rubik
                 "(loopback no-auth mode) instead of supplying a blank token."
         end
 
+        # Only honor X-Forwarded-Proto when explicitly opted in (a TLS-terminating
+        # proxy that overwrites the header). Untrusted clients can otherwise spoof
+        # it to influence cookie Secure flags and login Origin checks.
+        @trust_forwarded_proto = trust_forwarded_proto == true
         @signing_key = OpenSSL::HMAC.digest("SHA256", @token, "rubik-web-auth-cookie-v1")
         @fingerprint = Digest::SHA256.hexdigest(@token)[0, 16]
         @failed_attempts = {}
@@ -51,6 +56,7 @@ module Rubik
       end
 
       def call(env)
+        RequestScheme.trust!(env, @trust_forwarded_proto)
         return handle_login(env) if env["PATH_INFO"].to_s == LOGIN_PATH
 
         bearer = extract_bearer(env)
@@ -256,14 +262,14 @@ module Rubik
         origin = env["HTTP_ORIGIN"].to_s
         return true if origin.empty?
 
-        scheme = env["rack.url_scheme"]
+        scheme = RequestScheme.scheme_for(env)
         expected = "#{scheme}://#{env['HTTP_HOST']}"
         default_port = scheme == "https" ? ":443" : ":80"
         [origin, expected].map { |value| value.delete_suffix(default_port) }.uniq.size == 1
       end
 
       def secure_request?(env)
-        env["rack.url_scheme"] == "https"
+        RequestScheme.https?(env)
       end
     end
   end

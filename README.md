@@ -74,6 +74,7 @@ Open `http://127.0.0.1:4567` in your browser.
 | `--token TOKEN` | Authentication token for `--allow-remote` (overrides `RUBIK_WEB_TOKEN`; prefer the env var to avoid argv exposure) | `RUBIK_WEB_TOKEN` |
 | `--open` | Open the web UI in the default browser | `false` |
 | `--allow-unsafe-tools` | Opt in to runtime synthesis / REPL tools (see `docs/TOOL_POLICY.md`) | `false` |
+| `--trust-forwarded-proto` | Trust first hop of `X-Forwarded-Proto: https` from a TLS proxy (only when the proxy overwrites/strips client XFP; see Configuration & Remote Access) | `false` |
 | `-v`, `--version` | Show gem version and exit | — |
 
 ## Features

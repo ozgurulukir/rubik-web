@@ -7,6 +7,7 @@ require "securerandom"
 require_relative "content_security_policy"
 require_relative "audit_log"
 require_relative "request_size_limit"
+require_relative "request_scheme"
 
 module Rubik
   module Web
@@ -22,6 +23,16 @@ module Rubik
       opts[:view_renderer] = ViewRenderer.new
       opts[:sessions_dir] = nil
       opts[:max_request_bytes] = RequestSizeLimit::DEFAULT_LIMIT
+
+      class RodaRequest
+        # Roda's sessions plugin consults #ssl? to decide whether the
+        # roda.session cookie gets Secure. Rack's default #ssl? trusts
+        # X-Forwarded-Proto unconditionally, so use the trusted scheme
+        # published by BrowserAuth (default: ignore forwarded headers).
+        def ssl?
+          RequestScheme.https?(env)
+        end
+      end
 
       def self.build(session_manager:, sse_keepalive_interval: DEFAULT_SSE_KEEPALIVE_INTERVAL,
                      sessions_dir: nil, permitted_hosts: PERMITTED_LOOPBACK_HOSTS,

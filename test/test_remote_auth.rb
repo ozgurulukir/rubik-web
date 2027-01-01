@@ -48,6 +48,10 @@ class TestRemoteAuth < Minitest::Test
     entry.split(";").first
   end
 
+  def cookie_for(response, name)
+    cookie_header(response).find { |line| line.start_with?("#{name}=") }
+  end
+
   def test_loopback_mode_is_unchanged_without_token
     server = Rubik::Web::Server.new(host: "127.0.0.1", root: @tmpdir, session_manager: @session_manager)
     session = rack_session(server.rack_app)
@@ -268,10 +272,88 @@ class TestRemoteAuth < Minitest::Test
                                          "HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
 
     _status, headers, _body = server.rack_app.call(env)
-    set_cookie = cookie_header({ "set-cookie" => headers["set-cookie"] }).find do |line|
-      line.start_with?("#{Rubik::Web::Server::BrowserAuth::COOKIE_NAME}=")
-    end
+    set_cookie = cookie_for(headers, Rubik::Web::Server::BrowserAuth::COOKIE_NAME)
     assert_includes set_cookie, "secure"
+    assert_includes cookie_for(headers, "roda.session"), "secure"
+  end
+
+  def test_trusted_forwarded_proto_sets_secure_cookies_and_allows_https_login_origin
+    server = build_server(trust_forwarded_proto: true)
+    session = rack_session(server.rack_app)
+    proxied = { "HTTP_HOST" => "127.0.0.1:443", "HTTP_X_FORWARDED_PROTO" => " https , http " }
+
+    session.get "/", {}, proxied.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+    assert_equal 200, session.last_response.status
+    assert_includes cookie_for(session.last_response, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+    assert_includes cookie_for(session.last_response, "roda.session"), "secure"
+
+    session.get "/auth", {}, proxied
+    assert_equal 401, session.last_response.status
+    csrf_cookie = cookie_for(session.last_response, Rubik::Web::Server::BrowserAuth::CSRF_COOKIE_NAME)
+    assert_includes csrf_cookie, "secure"
+    csrf = session.last_response.body[/name="csrf" value="([^"]+)"/, 1]
+    refute_nil csrf
+
+    # Rack::Test's cookie jar withholds Secure cookies on its default http URI;
+    # send the cookie explicitly to simulate the browser's HTTPS round-trip.
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                 proxied.merge("HTTP_ORIGIN" => "https://127.0.0.1", "HTTP_COOKIE" => csrf_cookie.split(";").first)
+    assert_equal 303, session.last_response.status
+    assert_includes cookie_for(session.last_response, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+  end
+
+  def test_untrusted_forwarded_proto_is_ignored_for_cookies_and_origin
+    server = build_server
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "HTTP_X_FORWARDED_PROTO" => "https" }
+
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+    assert_equal 200, session.last_response.status
+    refute_includes cookie_for(session.last_response, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+    refute_includes cookie_for(session.last_response, "roda.session"), "secure"
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                 host.merge("HTTP_ORIGIN" => "https://127.0.0.1:4567")
+    assert_equal 401, session.last_response.status
+    assert_nil auth_cookie(session.last_response)
+  end
+
+  def test_untrusted_forwarded_ssl_and_https_headers_do_not_set_secure_cookies
+    server = build_server(trust_forwarded_proto: true)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "HTTP_X_FORWARDED_SSL" => "on", "HTTPS" => "on" }
+
+    env = Rack::MockRequest.env_for("/", host.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}"))
+    _status, headers, _body = server.rack_app.call(env)
+    refute_includes cookie_for(headers, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+    refute_includes cookie_for(headers, "roda.session"), "secure"
+  end
+
+  def test_trusted_forwarded_proto_uses_first_hop_only
+    server = build_server(trust_forwarded_proto: true)
+    session = rack_session(server.rack_app)
+    host = { "HTTP_HOST" => "127.0.0.1:4567", "HTTP_X_FORWARDED_PROTO" => "http, https" }
+
+    session.get "/", {}, host.merge("HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+    assert_equal 200, session.last_response.status
+    refute_includes cookie_for(session.last_response, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+    refute_includes cookie_for(session.last_response, "roda.session"), "secure"
+
+    csrf = csrf_for(session, host)
+    session.post "/auth", { "csrf" => csrf, "token" => TOKEN },
+                 host.merge("HTTP_ORIGIN" => "https://127.0.0.1:4567")
+    assert_equal 401, session.last_response.status
+  end
+
+  def test_direct_https_remains_secure_when_forwarded_proto_trust_is_enabled
+    server = build_server(trust_forwarded_proto: true)
+    env = Rack::MockRequest.env_for("/", "rack.url_scheme" => "https", "HTTP_HOST" => "127.0.0.1:4567",
+                                         "HTTP_X_FORWARDED_PROTO" => "http",
+                                         "HTTP_AUTHORIZATION" => "Bearer #{TOKEN}")
+
+    _status, headers, _body = server.rack_app.call(env)
+    assert_includes cookie_for(headers, Rubik::Web::Server::BrowserAuth::COOKIE_NAME), "secure"
+    assert_includes cookie_for(headers, "roda.session"), "secure"
   end
 
   def test_wildcard_bind_permits_local_interface_hosts_but_not_spoofed_hosts

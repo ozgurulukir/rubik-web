@@ -23,6 +23,7 @@ class TestCli < Minitest::Test
       assert status.success?, "expected --help to succeed, got:\n#{out}"
       assert_includes out, "Usage: rubik-web [options]"
       assert_includes out, "--token"
+      assert_includes out, "--trust-forwarded-proto"
     end
   end
 
