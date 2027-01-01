@@ -1,7 +1,7 @@
 <article id="approval-card-<%= h(id) %>" class="approval-card<%= resolved ? " approval-resolved" : "" %>" data-approval-id="<%= h(id) %>">
   <div class="approval-header">
     <span class="badge badge-accent approval-kind"><%= h(kind_label) %></span>
-    <span class="badge <%= h(status_badge_class) %> approval-status"><%= h(status_label) %></span>
+    <span id="approval-status-<%= h(id) %>" class="badge <%= h(status_badge_class) %> approval-status" tabindex="-1"<%= resolved ? ' aria-live="off"' : "" %>><%= h(status_label) %></span>
   </div>
   <div class="approval-title"><%= h(title) %></div>
 <% unless error_message.empty? -%>

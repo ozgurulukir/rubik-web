@@ -16,6 +16,7 @@ import { hydrateActiveSession, bindSessions, resetConfirmTimers } from "./sessio
 import { bindEvents, disconnectEvents, resetEventBridgeState } from "./events.js";
 import { resetSubagentUiState } from "./subagents.js";
 import { bindHtmxLifecycle, registerSwapHandler } from "./htmx_lifecycle.js";
+import { bindApprovals } from "./approvals.js";
 
 export { registerSwapHandler } from "./htmx_lifecycle.js";
 
@@ -70,7 +71,7 @@ function bindGlobalKeys() {
     }
 
     let dismissed = false;
-    const conflictBanner = document.getElementById("conflict-banner");
+    const conflictBanner = document.querySelector("#conflict-banner .conflict-banner");
     if (conflictBanner && !conflictBanner.classList.contains("hidden")) {
       hideConflicts();
       dismissed = true;
@@ -109,6 +110,7 @@ function initWorkspace({ hydrate = true } = {}) {
   bindBuffer();
   bindQualityActions();
   bindPalette();
+  bindApprovals();
   bindEvents();
 
   applyTheme(readStoredTheme());

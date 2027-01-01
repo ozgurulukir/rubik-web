@@ -191,27 +191,29 @@
         </button>
       </div>
 
-      <div id="goal-banner" class="goal-banner hidden" role="status" aria-live="polite"
+      <div id="goal-banner" role="status" aria-live="polite"
            hx-get="/sessions/<%= h(session_id) %>/partials/goal"
            hx-target="this"
-           hx-swap="outerHTML"
+           hx-swap="innerHTML"
            hx-sync="this:queue last"
            hx-trigger="rubik:refresh-goal from:document, goal_started from:document, goal_progress from:document, goal_completed from:document, goal_cancelled from:document, goal_failed from:document, goal_finished from:document, goal_suspended from:document">
-        <div class="goal-banner-main">
-          <span class="goal-banner-dot" aria-hidden="true"></span>
-          <div class="goal-banner-text">
-            <div id="goal-banner-title" class="goal-banner-title">Goal in progress</div>
-            <div id="goal-banner-detail" class="goal-banner-detail"></div>
+        <div class="goal-banner hidden">
+          <div class="goal-banner-main">
+            <span class="goal-banner-dot" aria-hidden="true"></span>
+            <div class="goal-banner-text">
+              <div id="goal-banner-title" class="goal-banner-title">Goal in progress</div>
+              <div id="goal-banner-detail" class="goal-banner-detail"></div>
+            </div>
           </div>
-        </div>
-        <div class="goal-banner-actions">
-          <span id="goal-banner-progress" class="goal-banner-progress"></span>
-          <button type="button" id="btn-goal-cancel" class="btn btn-ghost btn-xs" aria-label="Stop active goal"
-                  hx-post="/sessions/<%= h(session_id) %>/partials/goal/cancel"
-                  hx-target="#goal-banner"
-                  hx-swap="outerHTML"
-                  hx-sync="#goal-banner:replace"
-                  hx-disable="this">Stop goal</button>
+          <div class="goal-banner-actions">
+            <span id="goal-banner-progress" class="goal-banner-progress"></span>
+            <button type="button" id="btn-goal-cancel" class="btn btn-ghost btn-xs" aria-label="Stop active goal"
+                    hx-post="/sessions/<%= h(session_id) %>/partials/goal/cancel"
+                    hx-target="#goal-banner"
+                    hx-swap="innerHTML"
+                    hx-sync="#goal-banner:replace"
+                    hx-disable="this">Stop goal</button>
+          </div>
         </div>
       </div>
 
@@ -333,21 +335,21 @@
                     hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
                     hx-vals='{"action":"test"}'
                     hx-target="#quality-status"
-                    hx-swap="outerHTML"
+                    hx-swap="none"
                     hx-sync="#quality-status:replace"
                     hx-disable="this">Test</button>
             <button type="button" id="btn-quality-lint" class="btn btn-ghost btn-xs" aria-label="Check syntax of staged files"
                     hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
                     hx-vals='{"action":"lint"}'
                     hx-target="#quality-status"
-                    hx-swap="outerHTML"
+                    hx-swap="none"
                     hx-sync="#quality-status:replace"
                     hx-disable="this">Lint</button>
             <button type="button" id="btn-quality-format" class="btn btn-ghost btn-xs" aria-label="Format staged Ruby files"
                     hx-post="/sessions/<%= h(session_id) %>/partials/quality_actions"
                     hx-vals='{"action":"format"}'
                     hx-target="#quality-status"
-                    hx-swap="outerHTML"
+                    hx-swap="none"
                     hx-sync="#quality-status:replace"
                     hx-disable="this">Format</button>
           </div>
@@ -363,20 +365,22 @@
            hx-sync="this:queue last"
            hx-trigger="load, rubik:refresh-buffer-panel from:document, buffer_updated from:document"></div>
 
-      <div id="conflict-banner" class="conflict-banner hidden" role="alert">
-        <div class="conflict-title">This file changed on disk</div>
-        <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
-        <ul id="conflict-list" class="conflict-list"></ul>
-        <div class="conflict-actions">
-          <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
-                hx-target="#diff-files-strip"
-                hx-swap="innerHTML"
-                hx-sync="#diff-files-strip:queue last"
-                hx-disable="find button[type=submit]">
-            <input type="hidden" name="force" value="true">
-            <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
-          </form>
-          <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+      <div id="conflict-banner" role="alert">
+        <div class="conflict-banner hidden">
+          <div class="conflict-title">This file changed on disk</div>
+          <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
+          <ul id="conflict-list" class="conflict-list"></ul>
+          <div class="conflict-actions">
+            <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+                  hx-target="#diff-files-strip"
+                  hx-swap="innerHTML"
+                  hx-sync="#diff-files-strip:queue last"
+                  hx-disable="find button[type=submit]">
+              <input type="hidden" name="force" value="true">
+              <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
+            </form>
+            <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+          </div>
         </div>
       </div>
 

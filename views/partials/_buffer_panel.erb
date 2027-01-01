@@ -60,26 +60,28 @@
 <% end -%>
   </ul>
 </section>
-<div id="conflict-banner" class="conflict-banner<%= has_conflicts ? "" : " hidden" %>" role="alert" hx-swap-oob="true">
-  <div class="conflict-title">This file changed on disk</div>
-  <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
-  <ul id="conflict-list" class="conflict-list">
+<div id="conflict-banner" role="alert" hx-swap-oob="innerHTML">
+  <div class="conflict-banner<%= has_conflicts ? "" : " hidden" %>">
+    <div class="conflict-title">This file changed on disk</div>
+    <p class="conflict-text">Someone edited it since Rubik staged the change. Overwriting will replace the newer version:</p>
+    <ul id="conflict-list" class="conflict-list">
 <% conflicts.each do |item| -%>
-    <li><%= h(item[:path]) %> (<%= h(item[:reason]) %>)</li>
+      <li><%= h(item[:path]) %> (<%= h(item[:reason]) %>)</li>
 <% end -%>
-  </ul>
-  <div class="conflict-actions">
-    <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
-          hx-target="#diff-files-strip"
-          hx-swap="innerHTML"
-          hx-sync="#diff-files-strip:queue last"
-          hx-disable="find button[type=submit]">
-      <input type="hidden" name="force" value="true">
+    </ul>
+    <div class="conflict-actions">
+      <form hx-post="/sessions/<%= h(session_id) %>/partials/buffer/apply"
+            hx-target="#diff-files-strip"
+            hx-swap="innerHTML"
+            hx-sync="#diff-files-strip:queue last"
+            hx-disable="find button[type=submit]">
+        <input type="hidden" name="force" value="true">
 <% conflict_paths.each do |rel_path| -%>
-      <input type="hidden" name="paths[]" value="<%= h(rel_path) %>">
+        <input type="hidden" name="paths[]" value="<%= h(rel_path) %>">
 <% end -%>
-      <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
-    </form>
-    <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="submit" id="btn-force-apply" class="btn btn-warning btn-sm">Overwrite anyway</button>
+      </form>
+      <button type="button" id="btn-cancel-conflict" class="btn btn-ghost btn-sm">Cancel</button>
+    </div>
   </div>
 </div>

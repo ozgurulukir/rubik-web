@@ -3,6 +3,41 @@
 import { els } from "./context.js";
 import { X_ICON, prefersReducedMotion } from "./util.js";
 
+let confirmAnnounceTimer = null;
+let pendingConfirmMessage = "";
+
+// Two-step destructive actions and resolved approvals change element text
+// without moving focus to a live node — push the change through the shared
+// polite live region so screen readers actually hear it. Messages arriving
+// inside the debounce window are combined instead of replacing the pending
+// one, so neither is dropped. Clearing before the timed write lets consecutive
+// identical messages be announced again.
+export function announceConfirmation(message) {
+  const liveRegion = els.confirmLiveRegion || document.getElementById("confirm-live-region");
+  if (!liveRegion) return;
+  if (confirmAnnounceTimer !== null) {
+    const separator = pendingConfirmMessage ? " " : "";
+    pendingConfirmMessage = `${pendingConfirmMessage}${separator}${message}`;
+    window.clearTimeout(confirmAnnounceTimer);
+  } else {
+    pendingConfirmMessage = message;
+    liveRegion.textContent = "";
+  }
+  confirmAnnounceTimer = window.setTimeout(() => {
+    confirmAnnounceTimer = null;
+    const toAnnounce = pendingConfirmMessage;
+    pendingConfirmMessage = "";
+    liveRegion.textContent = toAnnounce;
+  }, 50);
+}
+
+export function resetConfirmAnnouncement() {
+  if (confirmAnnounceTimer === null) return;
+  window.clearTimeout(confirmAnnounceTimer);
+  confirmAnnounceTimer = null;
+  pendingConfirmMessage = "";
+}
+
 // Auto-dismiss lifetimes by kind: errors stay until explicitly dismissed
 // (0 = no timer) so screen-reader and keyboard users have time to read and
 // act on them; warnings get longer than info/success. Hovering or focusing

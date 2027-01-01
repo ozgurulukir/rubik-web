@@ -169,7 +169,7 @@ export async function refreshBuffer() {
 }
 
 export function hideConflicts() {
-  const banner = document.getElementById("conflict-banner");
+  const banner = document.querySelector("#conflict-banner .conflict-banner");
   const list = document.getElementById("conflict-list");
   if (banner) banner.classList.add("hidden");
   if (list) list.innerHTML = "";

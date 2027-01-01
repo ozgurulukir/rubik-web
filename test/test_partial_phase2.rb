@@ -49,7 +49,7 @@ class TestPartialPhase2 < Minitest::Test
     refute_includes last_response.body, "<script>"
     assert_includes last_response.body, "&lt;script&gt;alert(1)&lt;/script&gt; alpha task"
     assert_includes last_response.body, "beta report"
-    assert_includes last_response.body, 'id="history-results-live" class="sr-only" aria-live="polite" hx-swap-oob="true">2 conversations in history</span>'
+    assert_includes last_response.body, 'id="history-results-live" class="sr-only" aria-live="polite" hx-swap-oob="innerHTML"><span>2 conversations in history</span></span>'
     assert_includes last_response.body, "active-dot"
     assert_includes last_response.body, "history-resume"
 
@@ -306,7 +306,8 @@ class TestPartialPhase2 < Minitest::Test
     File.write(file_path, "disk-changed\n")
     post "/sessions/#{@session.id}/partials/buffer/apply", { "path" => "demo.txt", "force" => "false" }, headers
     assert_equal 409, last_response.status
-    assert_includes last_response.body, 'id="conflict-banner" class="conflict-banner" role="alert"'
+    assert_includes last_response.body, 'id="conflict-banner" role="alert" hx-swap-oob="innerHTML"'
+    assert_includes last_response.body, '<div class="conflict-banner">'
     assert_includes last_response.body, 'name="paths[]" value="demo.txt"'
 
     post "/sessions/#{@session.id}/partials/buffer/apply", { "paths[]" => ["demo.txt"], "force" => "true" }, headers

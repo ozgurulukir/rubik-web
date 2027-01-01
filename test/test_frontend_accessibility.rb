@@ -91,7 +91,7 @@ class TestFrontendAccessibility < Minitest::Test
     history_partial = File.read(File.expand_path("../views/partials/_history.erb", __dir__))
     assert_includes history_partial, 'id="history-results-live"'
     assert_includes history_partial, 'aria-live="polite"'
-    assert_includes history_partial, 'hx-swap-oob="true"'
+    assert_includes history_partial, 'hx-swap-oob="innerHTML"'
 
     theme = read_js.call("theme.js")
     assert_includes theme, "prefers-color-scheme: light"

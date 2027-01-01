@@ -3,6 +3,9 @@
 import { els, state, getActiveSessionId } from "./context.js";
 import { clearTimelineEmpty, scrollTimeline } from "./timeline.js";
 import { isPaletteOpen } from "./palette.js";
+import { announceConfirmation } from "./toast.js";
+
+const MAX_RESOLVED_TOMBSTONES = 200;
 
 function focusApprovalCard(card) {
   if (!card || isPaletteOpen()) return;
@@ -12,9 +15,44 @@ function focusApprovalCard(card) {
   if (focusTarget) focusTarget.focus();
 }
 
+function markResolvedApproval(id) {
+  const tombstones = state.resolvedApprovalCards;
+  tombstones.delete(id);
+  tombstones.add(id);
+  while (tombstones.size > MAX_RESOLVED_TOMBSTONES) {
+    tombstones.delete(tombstones.values().next().value);
+  }
+}
+
+function focusResolvedApproval(card) {
+  if (!card || isPaletteOpen()) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && !card.contains(active)) return;
+  const statusBadge = card.querySelector(".approval-status");
+  if (statusBadge) {
+    if (!statusBadge.hasAttribute("tabindex")) statusBadge.setAttribute("tabindex", "-1");
+    statusBadge.focus({ preventScroll: true });
+    return;
+  }
+  const nextSibling = card.nextElementSibling;
+  const nextCard = nextSibling ? nextSibling.closest(".approval-card:not(.approval-resolved)") : null;
+  const focusTarget = nextCard && nextCard.querySelector(".approval-option-check input, .approval-input, .approval-actions .btn");
+  if (focusTarget) {
+    focusTarget.focus({ preventScroll: true });
+    return;
+  }
+  if (!card.hasAttribute("tabindex")) card.setAttribute("tabindex", "-1");
+  card.focus({ preventScroll: true });
+}
+
+function announceApprovalResolution(label) {
+  announceConfirmation(label ? `Approval resolved: ${label}` : "Approval resolved");
+}
+
 export async function renderApprovalCard(data) {
   const id = data && data.id ? String(data.id) : "";
-  if (!id || state.approvalCards.has(id) || document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`)) return;
+  if (!id || state.resolvedApprovalCards.has(id) || state.approvalCards.has(id) ||
+      document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`)) return;
 
   // Reserve slot before fetch so concurrent hydrate + SSE cannot double-render.
   state.approvalCards.set(id, true);
@@ -26,6 +64,12 @@ export async function renderApprovalCard(data) {
       return;
     }
     const html = await res.text();
+    // approval_resolved may have arrived while the partial fetch was in flight:
+    // never append pre-resolution HTML with live controls for a resolved id.
+    if (state.resolvedApprovalCards.has(id)) {
+      state.approvalCards.delete(id);
+      return;
+    }
     if (document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`)) return;
 
     const template = document.createElement("template");
@@ -54,7 +98,14 @@ export function resolveApprovalCard(data) {
   // block a future render with the same id (also covers the placeholder
   // `true` reserved while the partial fetch is still in flight).
   if (id) state.approvalCards.delete(id);
-  if (!card || typeof card.querySelectorAll !== "function") return;
+  const firstResolve = Boolean(id && !state.resolvedApprovalCards.has(id));
+  if (id) markResolvedApproval(id);
+  if (!card || typeof card.querySelectorAll !== "function") {
+    // The partial fetch is still in flight (placeholder `true`), so there is
+    // nothing in the DOM to focus or update — announce the decision once here.
+    if (firstResolve) announceApprovalResolution(data.decision || "resolved");
+    return;
+  }
 
   card.classList.add("approval-resolved");
   card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
@@ -74,4 +125,31 @@ export function resolveApprovalCard(data) {
   statusBadge.textContent = answerLabel ? `${decision}: ${answerLabel}` : decision;
   const isPositive = decision === "approve" || decision === "answer";
   statusBadge.className = `badge ${isPositive ? "badge-success" : "badge-error"} approval-status`;
+  if (firstResolve) {
+    focusResolvedApproval(card);
+    announceApprovalResolution(statusBadge.textContent);
+  }
+}
+
+// htmx outerHTML swaps detach the triggered control, dropping focus to <body>.
+// Restore focus to the resolved status badge and announce the decision once
+// (the SSE resolution may already have done so for the same approval).
+export function bindApprovals() {
+  if (bindApprovals._bound) return;
+  bindApprovals._bound = true;
+  document.addEventListener("htmx:after:swap", (ev) => {
+    const ctx = ev && ev.detail && ev.detail.ctx;
+    const oldTarget = ctx && ctx.target;
+    const id = oldTarget && oldTarget.dataset ? oldTarget.dataset.approvalId : "";
+    if (!id) return;
+    const card = document.querySelector(`[data-approval-id="${CSS.escape(id)}"]`);
+    if (!card || !card.classList.contains("approval-resolved")) return;
+    const firstResolve = !state.resolvedApprovalCards.has(id);
+    markResolvedApproval(id);
+    state.approvalCards.delete(id);
+    if (!firstResolve) return;
+    const statusBadge = card.querySelector(".approval-status");
+    focusResolvedApproval(card);
+    announceApprovalResolution(statusBadge ? statusBadge.textContent : "");
+  });
 }

@@ -1,14 +1,13 @@
 // Session lifecycle: hydrate, transcript preview, htmx-driven history & confirm guards.
 
 import { els, state, getActiveSessionId } from "./context.js";
-import { showToast } from "./toast.js";
+import { showToast, announceConfirmation, resetConfirmAnnouncement } from "./toast.js";
 import { setTurnBusy, showTranscriptLoading, hideTranscriptLoading } from "./timeline.js";
 import { loadTranscriptPartial, restoreEmptyHeroIfTimelineEmpty } from "./transcript.js";
 import { renderApprovalCard } from "./approvals.js";
 import { closeMobileSidebar } from "./sidebar.js";
 
 const CONFIRM_TIMEOUT_MS = 8000;
-let confirmAnnounceTimer = null;
 
 export async function hydrateActiveSession() {
   const requestId = ++state.hydrateRequestId;
@@ -81,20 +80,6 @@ export async function viewTranscript(targetSessionId) {
   }
 }
 
-// Two-step destructive actions change a button label/title, which screen
-// readers don't announce on their own — push the change through the shared
-// aria-live region so the confirmation state is actually heard.
-function announceConfirmation(message) {
-  const liveRegion = els.confirmLiveRegion || document.getElementById("confirm-live-region");
-  if (!liveRegion) return;
-  if (confirmAnnounceTimer !== null) window.clearTimeout(confirmAnnounceTimer);
-  liveRegion.textContent = "";
-  confirmAnnounceTimer = window.setTimeout(() => {
-    confirmAnnounceTimer = null;
-    liveRegion.textContent = message;
-  }, 50);
-}
-
 function resetDeleteConfirm(btn) {
   if (!btn) return;
   if (btn._confirmTimer) {
@@ -156,10 +141,7 @@ export function refreshHistory() {
 }
 
 export function resetConfirmTimers() {
-  if (confirmAnnounceTimer !== null) {
-    window.clearTimeout(confirmAnnounceTimer);
-    confirmAnnounceTimer = null;
-  }
+  resetConfirmAnnouncement();
   resetNewSessionConfirm();
   document.querySelectorAll("[data-confirm-delete='true']").forEach(resetDeleteConfirm);
 }
