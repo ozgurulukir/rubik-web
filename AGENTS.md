@@ -92,7 +92,7 @@ Every change in this repository MUST preserve these invariants:
     `session_loop_notices.rb:69`, `subagent_notice_router.rb:36,50`), `Rubik::Text::ConversationRows`
     (`session_turns.rb:32`, `session_loop_notices.rb:71,73`), and `Rubik::Error` rescued by the partial routes.
   - **Guarded / duck-typed (optional upstream surfaces):** `Rubik::Log.warn`
-    (`audit_log.rb:11,66,69`, `buffer_service.rb:262-263`, `session_context_window.rb:81,84`,
+    (`approval_broker.rb:268`, `audit_log.rb:11,66,69`, `buffer_service.rb:262-263`, `session_context_window.rb:81,84`,
     `session_coeffects.rb:179-180`, `session_turn_execution.rb:133-134`, `subagent_notice_router.rb:182,184`,
     `workspace_warmup.rb:53,55,89-90`; `session_disposal.rb` now routes its disposal-anomaly
     entries through `Rubik::Web::AuditLog` #65, so it no longer references `Rubik::Log` directly)

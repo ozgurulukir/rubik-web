@@ -130,14 +130,19 @@ class TestUiApproval < Minitest::Test
     join_or_kill(worker)
   end
 
-  def test_ui_approval_session_cancel_returns_nil_for_caller_default
+  def test_ui_approval_session_cancel_when_idle_preserves_background_approval
+    token = fetch_csrf_token
     worker = Thread.new { @session.ui_approval.call("Allow unclassified command?", default: "n") }
 
-    wait_for_pending
-    # Idle cancel still drains the approval broker.
+    pending = wait_for_pending
     assert_equal false, @session.cancel_turn
+    pending_ids = @session.approval_broker.pending.map { |entry| entry[:id] }
+    assert_equal [pending[:id]], pending_ids
 
-    assert_nil worker.value
+    post_decision(pending[:id], "approve", token: token)
+    assert_equal 200, last_response.status
+    assert worker.join(3), "UI approval worker never returned after resolve"
+    assert_equal true, worker.value
   ensure
     @session.approval_broker.cancel_all!
     join_or_kill(worker)

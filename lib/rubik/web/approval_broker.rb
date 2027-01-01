@@ -257,6 +257,22 @@ module Rubik
 
       def emit_event(event, payload)
         @on_event&.call(event, payload)
+      rescue StandardError => e
+        # A failing callback (e.g. a broken pub/sub sink) must never abort a
+        # broker state transition, strand pending entries, or leave the rest
+        # of @event_queue undelivered.
+        warn_event_callback_error(event, e)
+      end
+
+      def warn_event_callback_error(event, error)
+        return unless defined?(Rubik::Log) && Rubik::Log.respond_to?(:warn)
+
+        Rubik::Log.warn(
+          :web,
+          "[ApprovalBroker] on_event failed for #{event}: #{error.class}: #{PayloadSanitizer.redact_error_message(error)}"
+        )
+      rescue StandardError
+        nil
       end
     end
   end

@@ -52,7 +52,7 @@ module Rubik
       # rubocop:disable-next Naming/PredicateMethod
       def cancel_turn
         token = nil
-        active = @state_mutex.synchronize do
+        cancelled = @state_mutex.synchronize do
           next false unless @turn_active
 
           @cancel_requested = true
@@ -61,17 +61,19 @@ module Rubik
           # @state_mutex is deadlock-free and closes the window where a
           # worker sees @cancel_requested == false after token.cancelled?.
           token&.cancel!(CANCEL_REASON)
+          # Drain the broker only when a turn is actually being cancelled,
+          # inside the same lock so an idle /cancel cannot cancel background
+          # approvals and a turn finishing before the drain cannot let a new
+          # approval slip through.
+          @approval_broker&.cancel_all!
           true
         end
+        return false unless cancelled
+
         # Cooperative cancellation: the loop observes the token between
         # steps, streaming chunks, and tool dispatches and raises
         # Rubik::Orchestrator::CancelledError itself — no Thread#raise
         # into the worker (which could interrupt mutex/IO mid-write).
-        # Drain the broker after the token so cancellation wins over any
-        # approval that was already in flight.
-        @approval_broker&.cancel_all!
-        return false unless active
-
         cancel_owned_subagents(token)
         true
       end

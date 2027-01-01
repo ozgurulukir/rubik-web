@@ -131,6 +131,45 @@ class TestTurnCancellation < Minitest::Test
     assert_equal false, body["cancelled"]
   end
 
+  # Issue #77: an idle /cancel must not cancel background/subagent approvals
+  # that are pending outside any active turn.
+  def test_idle_cancel_preserves_pending_background_approvals
+    token = fetch_csrf_token
+    worker = Thread.new do
+      @session.request_approval(kind: "approval", title: "Background approval", timeout: 5)
+    end
+    pending = wait_until(timeout: 2.0, message: "Timed out waiting for pending approval") do
+      @session.approval_broker.pending.first
+    end
+
+    post "/sessions/sess_cancel/cancel",
+         "{}",
+         {
+           "HTTP_HOST" => "127.0.0.1",
+           "CONTENT_TYPE" => "application/json",
+           "HTTP_X_CSRF_TOKEN" => token
+         }
+
+    assert_equal 200, last_response.status
+    assert_equal false, JSON.parse(last_response.body)["cancelled"]
+    remaining_ids = @session.approval_broker.pending.map { |entry| entry[:id] }
+    assert_equal [pending[:id]], remaining_ids
+
+    post "/sessions/sess_cancel/approvals/#{pending[:id]}",
+         JSON.generate(decision: "approve"),
+         {
+           "HTTP_HOST" => "127.0.0.1",
+           "CONTENT_TYPE" => "application/json",
+           "HTTP_X_CSRF_TOKEN" => token
+         }
+    assert_equal 200, last_response.status
+    assert worker.join(3), "Background approval worker never returned after resolve"
+    assert_equal "approve", worker.value[:decision]
+  ensure
+    @session.approval_broker.cancel_all!
+    join_or_kill(worker)
+  end
+
   def test_cancel_active_turn_emits_turn_cancelled_and_allows_next_turn
     started = Queue.new
     slow_provider = SlowStreamProvider.new(started: started)

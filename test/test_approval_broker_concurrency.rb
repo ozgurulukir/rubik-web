@@ -115,6 +115,57 @@ class TestApprovalBrokerConcurrency < Minitest::Test
     assert_empty events
   end
 
+  # Regression: a raising on_event callback used to abort #request before
+  # wait_for_resolution, leaking the pending entry forever and stranding the
+  # rest of @event_queue because drain_events' ensure only reset the flag.
+  def test_raising_on_event_does_not_abort_request_or_strand_events
+    events = []
+    events_mutex = Mutex.new
+    callback_entered = Queue.new
+    release_callback = Queue.new
+    broker = Rubik::Web::ApprovalBroker.new(
+      on_event: lambda do |event, payload|
+        events_mutex.synchronize { events << [event, payload[:id]] }
+        if payload[:title] == "Raising callback"
+          callback_entered << true
+          release_callback.pop
+          raise "callback exploded"
+        end
+      end
+    )
+
+    worker = Thread.new { broker.request(kind: "approval", title: "Raising callback", timeout: 5) }
+    assert callback_entered.pop(timeout: 2), "on_event did not fire"
+
+    # Queue a second approval_requested behind the parked callback.
+    worker2 = Thread.new { broker.request(kind: "approval", title: "Second", timeout: 5) }
+    wait_until(timeout: 2.0, message: "Second approval never registered") { broker.pending.size == 2 }
+    emitted_count = events_mutex.synchronize { events.size }
+    assert_equal 1, emitted_count
+
+    release_callback << true
+
+    first_id = events_mutex.synchronize { events.first[1] }
+    second_id = broker.pending.find { |entry| entry[:title] == "Second" }[:id]
+    broker.resolve(first_id, decision: "approve")
+    broker.resolve(second_id, decision: "approve")
+
+    assert worker.join(3), "First request never returned after raising on_event"
+    assert worker2.join(3), "Second request never returned"
+    assert_equal "approve", worker.value[:decision]
+    assert_equal "approve", worker2.value[:decision]
+    assert_empty broker.pending
+    refute broker.instance_variable_get(:@draining_events)
+    emitted_events = events_mutex.synchronize { events.map(&:first) }
+    assert_equal ["approval_requested", "approval_requested", "approval_resolved", "approval_resolved"],
+                 emitted_events
+  ensure
+    release_callback << true
+    broker&.dispose!
+    join_or_kill(worker)
+    join_or_kill(worker2)
+  end
+
   # Regression: the drainer used to shift nil, then break and clear
   # @draining_events in an ensure without rechecking the queue. A producer
   # that queued an event in that window saw @draining_events still set, so
